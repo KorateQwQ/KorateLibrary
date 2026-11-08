@@ -297,7 +297,7 @@ internal static class ElementBuildupBuffRegistry
         if (maxBuildUpValue <= 0f || !float.IsFinite(newBuildUpValue) || newBuildUpValue <= 0f)
             return false;
 
-        if (!g.TryBeginAttachment(context.Target, context.Element)) return false;
+        if (!g.TryBeginAttachment(context.Target, context.Element, context.SourcePlayer)) return false;
 
         if (!g.ElementAccumulation.TryGetValue(context.Element, out ElementalGlobalNPC.BuildUpProgressContext progress))
         {

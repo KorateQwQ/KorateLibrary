@@ -44,9 +44,13 @@ public class KLGameStateManager : KLModSystem
     public const float Plantera = 12f;
     public const float Golem = 13f;
     public const float DukeFishron = 14f;
-    public const float EmpressOfLight = 15f;//这里我去掉了双足翼龙16，因为他不是一个boss，奇怪的是，火星飞碟是boss。我说tml啥比有没有懂的。
-    public const float LunaticCultist = 17f;
-    public const float Moonlord = 18f;
+    public const float EmpressOfLight = 15f;
+    // Boss Checklist 把双足翼龙（16）列为 Boss，但它是可跳过的塔防事件终点，不作为成长阶段；其后的进度整体前移 1。
+    public const float LunaticCultist = 16f;
+    public const float Moonlord = 17f;
+
+    /// <summary>Boss Checklist 中不作为成长阶段的条目，读取后从阶段中剔除，并把更高的进度前移。</summary>
+    private static readonly string[] IgnoredStageEntryKeys = ["Terraria DD2Betsy"];
     
     private static readonly Version BossChecklistAPIVersion = new Version(1, 6);
     
@@ -66,6 +70,8 @@ public class KLGameStateManager : KLModSystem
         public bool isBoss = false;
         internal bool isMiniboss = false;
         internal bool isEvent = false;
+        /// <summary>不作为成长阶段的 Boss，GetBossState 返回 -1。</summary>
+        internal bool isIgnoredStage = false;
 
         internal List<int> npcIDs = new List<int>();
         internal Func<LocalizedText> spawnInfo = null;
@@ -148,6 +154,7 @@ public class KLGameStateManager : KLModSystem
 		        });
 
 		        HasBossCheckList = true;
+		        RemoveIgnoredStages();
 		        
 		        //计算所有boss而非事件的数量
 		        TotalBossAmount = bossInfos.Count(boss => boss.Value.isBoss);
@@ -188,6 +195,28 @@ public class KLGameStateManager : KLModSystem
 
         FillSpecialBossPhaseItemTypes();
         base.PostAddRecipes();
+    }
+    /// <summary>
+    /// 剔除不作为成长阶段的条目，并把进度不低于它们的条目各前移 1（如原 16 → 15、16.5 → 15.5）。
+    /// </summary>
+    private static void RemoveIgnoredStages()
+    {
+	    List<float> ignoredProgressions = new();
+	    foreach (string key in IgnoredStageEntryKeys)
+	    {
+		    if (bossInfos.TryGetValue(key, out BossChecklistBossInfo info))
+		    {
+			    ignoredProgressions.Add(info.progression);
+			    info.isBoss = false;
+			    info.isIgnoredStage = true;
+		    }
+	    }
+
+	    foreach (BossChecklistBossInfo info in bossInfos.Values)
+	    {
+		    float progression = info.progression;
+		    info.progression -= ignoredProgressions.Count(ignored => progression >= ignored);
+	    }
     }
     #endregion
 
@@ -277,7 +306,7 @@ public class KLGameStateManager : KLModSystem
     public static int GetLevelCap(float bossState)
     {
 	    bossState = MathF.Max(bossState, 0f);
-	    if (bossState <= 18) return (int)bossState * 5+5;
+	    if (bossState <= Moonlord) return (int)bossState * 5+5;
 
 	    float fullState = MathF.Floor(bossState);
 	    float fraction = bossState - fullState;
@@ -582,7 +611,7 @@ public class KLGameStateManager : KLModSystem
     public static float GetBossState(NPC boss)
     {
 	    var bossInfo = bossInfos.Values.FirstOrDefault(info => info.npcIDs.Contains(boss.type));
-	    if (bossInfo!=null) return bossInfo.progression;
+	    if (bossInfo!=null) return bossInfo.isIgnoredStage ? -1f : bossInfo.progression;
 	    
 	    var origBossInfo = origBossInfos.GetValueOrDefault(boss.type);
 	    if (origBossInfo != null) return origBossInfo.progression;
@@ -590,7 +619,7 @@ public class KLGameStateManager : KLModSystem
 	    return -1f;
     }
     
-    ///获得当前世界击败的进度最高的boss对应的值，在原版最后一个boss月亮领主为18
+    ///获得当前世界击败的进度最高的boss对应的值，在原版最后一个boss月亮领主为17
     public static float GetWorldMaxDefeatedBossValue()
     {
 	    if (bossInfos.Count == 0)

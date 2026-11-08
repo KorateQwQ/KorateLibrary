@@ -20,7 +20,7 @@ public class ElementalGlobalNPC : KLGlobalNpc
     public override bool InstancePerEntity => true;
 
     public const uint AttachmentCooldownTicks = 2;
-    private readonly Dictionary<ElementType, uint> attachmentTicks = new();
+    private readonly Dictionary<(ElementType Element, int Player), uint> attachmentTicks = new();
 
     public override void SetDefaults(NPC npc)
     {
@@ -28,17 +28,17 @@ public class ElementalGlobalNPC : KLGlobalNpc
         base.SetDefaults(npc);
     }
 
-    /// <summary>同一主体（含所有体节）每两帧最多接受一次同属性附着，跨弹幕及玩家共用。</summary>
-    public bool TryBeginAttachment(NPC npc, ElementType element)
+    /// <summary>同一主体（含所有体节）每两帧最多接受同一玩家的一次同属性附着；不同玩家互不阻挡。</summary>
+    public bool TryBeginAttachment(NPC npc, ElementType element, int player)
     {
         if (Main.netMode == NetmodeID.MultiplayerClient) return false;
         NPC anchor = npc.GetElementAnchorNPC();
         if (anchor == null) return false;
         var state = anchor.GetGlobalNPC<ElementalGlobalNPC>();
         uint now = Main.GameUpdateCount;
-        if (state.attachmentTicks.TryGetValue(element, out uint previous) && now - previous < AttachmentCooldownTicks)
+        if (state.attachmentTicks.TryGetValue((element, player), out uint previous) && now - previous < AttachmentCooldownTicks)
             return false;
-        state.attachmentTicks[element] = now;
+        state.attachmentTicks[(element, player)] = now;
         return true;
     }
 

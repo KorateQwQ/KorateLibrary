@@ -219,7 +219,24 @@ public class DrawSystem : ModSystem
     private void FlushLayerRequests(LayerDrawRequestSystem.DrawTargetLayer layer,
         LayerDrawRequestSystem.DrawTiming timing)
     {
-        LayerDrawRequestSystem.Flush(layer, timing);
+        if (LayerDrawRequestSystem.HasRequests(layer, timing))
+        {
+            SpriteBatch spriteBatch = Main.spriteBatch;
+            SpriteBatchState? previousState = CaptureSpriteBatchState(spriteBatch);
+            EndSpriteBatchIfActive(spriteBatch);
+            spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, Main.DefaultSamplerState,
+                DepthStencilState.None, RasterizerState.CullNone, null, Main.GameViewMatrix.TransformationMatrix);
+            try
+            {
+                LayerDrawRequestSystem.Flush(layer, timing);
+            }
+            finally
+            {
+                EndSpriteBatchIfActive(spriteBatch);
+                RestoreSpriteBatchState(spriteBatch, previousState);
+            }
+        }
+
         if (!LayerDrawRequestSystem.HasBloomRequests(layer, timing))
             return;
 
@@ -404,7 +421,7 @@ public class DrawSystem : ModSystem
         }
     }
 
-    private static void EnsureSpriteBatchActive(SpriteBatch spriteBatch)
+    internal static void EnsureSpriteBatchActive(SpriteBatch spriteBatch)
     {
         if (SpriteBatchBeginCalled?.GetValue(spriteBatch) is not true)
         {

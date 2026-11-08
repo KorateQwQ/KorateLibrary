@@ -1,27 +1,28 @@
 using System;
-using System.Collections.Generic;
 using KL.Buffs.ElementalDebuff;
 using KL.Extensions;
 using KL.Utils;
 
 namespace KL.DamageSystem;
 
-/// <summary>水附着按付费脉冲积累，每个元素主体各持有一份状态；不从伤害推算潮湿。</summary>
+/// <summary>水附着按付费脉冲积累，每个元素主体共用一条积蓄；不从伤害推算潮湿。
+/// 同一脉冲/水球对同一主体只提交一次由发起端本地去重，这里只保留按玩家的主体级附着冷却。</summary>
 public sealed class WaterExposureNPC : GlobalNPC
 {
     public const int ExposureTicks = 180;
     public const int DurationTicks = 600;
     // 按十秒状态上限的百分比消耗：射线持续命中一秒足以移除满时长的异种状态。
     public const float ReactionFractionPerSecond = 1f;
-    private readonly Dictionary<int, (int Ticks, uint LastHit)> exposure = new();
-    private readonly Dictionary<(int Player, int Type, int Identity), (int Sequence, uint Tick)> pulses = new();
+    // 主体共用一条积蓄：多名玩家的有效附着相加，任意一次有效积累都重新计时。
+    private int exposure;
+    private uint lastExposureHit;
     private bool managesProgress;
     public override bool InstancePerEntity => true;
 
     public override void SetDefaults(NPC npc)
     {
-        exposure.Clear();
-        pulses.Clear();
+        exposure = 0;
+        lastExposureHit = 0;
         managesProgress = false;
     }
 
@@ -31,11 +32,11 @@ public sealed class WaterExposureNPC : GlobalNPC
     public static int ReactionTicks(int attachmentTicks) =>
         Math.Clamp((int)Math.Ceiling(DurationTicks * ReactionFractionPerSecond * attachmentTicks / 60d), 1, DurationTicks);
 
-    public static bool ApplyHit(FireBurnHit hit, int player, int attachmentTicks, int projectileType, int identity, int sequence)
+    public static bool ApplyHit(FireBurnHit hit, int player, int attachmentTicks)
     {
         if (Main.netMode == NetmodeID.MultiplayerClient || player < 0 || player >= Main.maxPlayers
             || !Main.player[player].active || Main.player[player].dead || attachmentTicks <= 0 || attachmentTicks > ExposureTicks
-            || identity < 0 || sequence <= 0 || hit.TargetIndex < 0 || hit.TargetIndex >= Main.maxNPCs
+            || hit.TargetIndex < 0 || hit.TargetIndex >= Main.maxNPCs
             || hit.AnchorIndex < 0 || hit.AnchorIndex >= Main.maxNPCs) return false;
         NPC target = Main.npc[hit.TargetIndex], anchor = Main.npc[hit.AnchorIndex];
         if (target == null || anchor is not { active: true, life: > 0 } || target.friendly || anchor.friendly
@@ -43,15 +44,12 @@ public sealed class WaterExposureNPC : GlobalNPC
             || target.GetGlobalNPC<FireBurnNPC>().InstanceId != hit.TargetGeneration
             || anchor.GetGlobalNPC<FireBurnNPC>().InstanceId != hit.AnchorGeneration) return false;
         var state = anchor.GetGlobalNPC<WaterExposureNPC>();
-        var key = (player, projectileType, identity);
-        if (state.pulses.TryGetValue(key, out var previous) && sequence <= previous.Sequence) return false;
-        state.pulses[key] = (sequence, Main.GameUpdateCount);
-        if (!anchor.GetGlobalNPC<ElementalGlobalNPC>().TryBeginAttachment(anchor, ElementType.Water)) return false;
+        if (!anchor.GetGlobalNPC<ElementalGlobalNPC>().TryBeginAttachment(anchor, ElementType.Water, player)) return false;
         state.managesProgress = true;
         // 一次水球/脉冲对同一主体只处理一次，灭火的这一击不会再积累潮湿。
         if (anchor.HasBuff<ElementalAffliction_Fire>() || hit.WasBurning)
         {
-            state.exposure.Clear();
+            state.exposure = 0;
             ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Fire>(), ReactionTicks(attachmentTicks));
             anchor.GetGlobalNPC<FireBurnNPC>().RefreshProgress(anchor);
             state.RefreshProgress(anchor);
@@ -66,15 +64,15 @@ public sealed class WaterExposureNPC : GlobalNPC
         }
         else
         {
-            state.exposure.TryGetValue(player, out var current);
-            int accumulated = Main.GameUpdateCount - current.LastHit >= ElementBuildupBuffRegistry.DefaultIdleResetTime ? 0 : current.Ticks;
+            int accumulated = Main.GameUpdateCount - state.lastExposureHit >= ElementBuildupBuffRegistry.DefaultIdleResetTime ? 0 : state.exposure;
             accumulated = Math.Min(ExposureTicks, accumulated + attachmentTicks);
-            state.exposure[player] = (accumulated, Main.GameUpdateCount);
+            state.exposure = accumulated;
+            state.lastExposureHit = Main.GameUpdateCount;
             if (accumulated >= ExposureTicks)
             {
                 anchor.GetGlobalNPC<FireBurnNPC>().ClearExposure(anchor);
                 anchor.AddBuffToAnchorParts(wet, DurationTicks, forcedAddBuff: true);
-                state.exposure.Clear();
+                state.exposure = 0;
             }
         }
         state.RefreshProgress(anchor);
@@ -110,7 +108,7 @@ public sealed class WaterExposureNPC : GlobalNPC
 
     internal void ClearExposure(NPC npc)
     {
-        exposure.Clear();
+        exposure = 0;
         RefreshProgress(npc);
     }
 
@@ -118,11 +116,9 @@ public sealed class WaterExposureNPC : GlobalNPC
     {
         int index = npc.FindBuffIndex(ModContent.BuffType<ElementalAffliction_Wet>());
         int current = 0;
-        if (index < 0)
-            foreach (var value in exposure.Values)
-                if (Main.GameUpdateCount - value.LastHit < ElementBuildupBuffRegistry.DefaultIdleResetTime)
-                    current = Math.Max(current, value.Ticks);
-        if (index >= 0 || current == 0) exposure.Clear();
+        if (index < 0 && Main.GameUpdateCount - lastExposureHit < ElementBuildupBuffRegistry.DefaultIdleResetTime)
+            current = exposure;
+        if (index >= 0 || current == 0) exposure = 0;
         var progress = npc.GetGlobalNPC<ElementalGlobalNPC>().GetOrCreateAccumulation(ElementType.Water);
         float visible = current > 0 || index >= 0 ? 120f : 0f;
         if (progress.Current != current || progress.InAffliction != (index >= 0) || progress.VisualTime != visible)
@@ -140,8 +136,5 @@ public sealed class WaterExposureNPC : GlobalNPC
     {
         if (!managesProgress || Main.netMode == NetmodeID.MultiplayerClient || FireBurnNPC.GetBurnAnchor(npc) != npc) return;
         RefreshProgress(npc);
-        if (Main.GameUpdateCount % 900 != 0) return;
-        foreach (var key in new List<(int Player, int Type, int Identity)>(pulses.Keys))
-            if (Main.GameUpdateCount - pulses[key].Tick > 1800) pulses.Remove(key);
     }
 }

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using KL.Buffs.ElementalDebuff;
 using KL.Extensions;
@@ -20,16 +19,9 @@ public sealed class FireBurnNPC : GlobalNPC
     /// <summary>与冻结共用无新增积蓄时的清空期限；每次有效积累重新计时。</summary>
     public const int ExposureIdleResetTicks = ElementBuildupBuffRegistry.DefaultIdleResetTime;
     private static int nextInstance;
-    private readonly Dictionary<int, (double Ticks, uint LastHit)> exposure = new();
-    private sealed class BeamPulse(int identity, int sequence)
-    {
-        public readonly int Identity = identity, Sequence = sequence;
-        public readonly HashSet<(int Index, int Generation)> Targets = new();
-        public double DamageTicks, AppliedTicks;
-        public int TimeTicks;
-        public bool ConsumedWater;
-    }
-    private readonly Dictionary<int, BeamPulse> lastBeamPulse = new();
+    // 主体共用一条积蓄：多名玩家的有效附着相加，任意一次有效积累都重新计时。
+    private double exposure;
+    private uint lastExposureHit;
     private bool rewarded;
     private bool managesProgress;
     private int damageClock;
@@ -42,8 +34,8 @@ public sealed class FireBurnNPC : GlobalNPC
     public override void SetDefaults(NPC npc)
     {
         InstanceId = Main.netMode == NetmodeID.MultiplayerClient ? 0 : ++nextInstance;
-        exposure.Clear();
-        lastBeamPulse.Clear();
+        exposure = 0;
+        lastExposureHit = 0;
         rewarded = false;
         managesProgress = false;
         SourcePlayer = -1;
@@ -74,12 +66,15 @@ public sealed class FireBurnNPC : GlobalNPC
             anchor.whoAmI, anchor.GetGlobalNPC<FireBurnNPC>().InstanceId, IsBurning(target));
     }
 
-    public static bool ApplyBeamHit(FireBurnHit hit, int player, int ticks, int dotDamage, int damageDone,
-        int sourceIdentity, int pulseSequence)
+    /// <summary>
+    /// 一次付费脉冲对同一主体只应提交一次（首个命中的部位），由发起端本地去重；
+    /// 这里不再按弹幕标识与序号去重，按玩家的主体级两帧附着冷却仍作为兜底。
+    /// </summary>
+    public static bool ApplyBeamHit(FireBurnHit hit, int player, int ticks, int dotDamage, int damageDone)
     {
         if (Main.netMode == NetmodeID.MultiplayerClient || player < 0 || player >= Main.maxPlayers
             || !Main.player[player].active || Main.player[player].dead || damageDone <= 0 || ticks <= 0
-            || sourceIdentity < 0 || pulseSequence <= 0 || hit.TargetIndex < 0 || hit.TargetIndex >= Main.maxNPCs
+            || hit.TargetIndex < 0 || hit.TargetIndex >= Main.maxNPCs
             || hit.AnchorIndex < 0 || hit.AnchorIndex >= Main.maxNPCs) return false;
         NPC target = Main.npc[hit.TargetIndex], anchor = Main.npc[hit.AnchorIndex];
         if (target == null || anchor == null || !target.TryGetGlobalNPC<FireBurnNPC>(out var targetState)
@@ -89,48 +84,28 @@ public sealed class FireBurnNPC : GlobalNPC
             || (!target.active && target.life > 0) || (!anchor.active && anchor.life > 0)) return false;
         // damageDone 为实际命中结算值；以主体最大生命为分母，50% 对应整条180点积累。
         double damageTicks = Math.Min(ExposureTicks, damageDone * (ExposureTicks / DamageIgnitionFraction) / anchor.lifeMax);
-        return anchorState.ApplyToAnchor(anchor, player, ticks, dotDamage, false,
-            sourceIdentity, pulseSequence, damageTicks, hit.TargetIndex, hit.TargetGeneration, true, hit.WasBurning);
+        return anchorState.ApplyToAnchor(anchor, player, ticks, dotDamage, false, damageTicks, true, hit.WasBurning);
     }
 
-    public bool ApplyExposure(NPC npc, int player, int ticks, int damage, bool ignite = false,
-        int sourceIdentity = -1, int pulseSequence = 0)
+    public bool ApplyExposure(NPC npc, int player, int ticks, int damage, bool ignite = false)
     {
         if (Main.netMode == NetmodeID.MultiplayerClient || !npc.active || npc.life <= 0
             || npc.friendly || npc.dontTakeDamage || npc.immortal || player < 0 || player >= Main.maxPlayers
             || !Main.player[player].active || Main.player[player].dead || ticks <= 0) return false;
         NPC anchor = GetBurnAnchor(npc);
         if (anchor is not { active: true } || anchor.life <= 0) return false;
-        return anchor.GetGlobalNPC<FireBurnNPC>().ApplyToAnchor(anchor, player, ticks, damage, ignite, sourceIdentity, pulseSequence);
+        return anchor.GetGlobalNPC<FireBurnNPC>().ApplyToAnchor(anchor, player, ticks, damage, ignite);
     }
 
-    private bool ApplyToAnchor(NPC npc, int player, int ticks, int damage, bool ignite, int sourceIdentity, int pulseSequence,
-        double damageTicks = 0, int hitIndex = -1, int hitGeneration = 0, bool allowDefeated = false, bool wasBurningAtHit = false)
+    private bool ApplyToAnchor(NPC npc, int player, int ticks, int damage, bool ignite,
+        double damageTicks = 0, bool allowDefeated = false, bool wasBurningAtHit = false)
     {
+        // 时间保底与伤害补偿取较大值，不相加；体节合并由发起端按主体只提交一次保证。
         double gain = Math.Max(Math.Clamp(ticks, 1, ExposureTicks), damageTicks);
-        BeamPulse currentPulse = null;
-        // 每次脉冲只提供首个有效部位的一份附着，后续体节与重复包均不再提供积累。
-        if (!ignite && sourceIdentity >= 0 && pulseSequence > 0)
-        {
-            if (!lastBeamPulse.TryGetValue(player, out var pulse) || pulse.Identity != sourceIdentity || pulseSequence > pulse.Sequence)
-                lastBeamPulse[player] = pulse = new(sourceIdentity, pulseSequence);
-            else if (pulseSequence < pulse.Sequence) return false;
-            // 同一脉冲的体节只接受首份附着，不能叠加各体节伤害补偿瞬间点燃。
-            if (pulse.Targets.Count > 0 || !pulse.Targets.Add((hitIndex, hitGeneration))) return false;
-            if (pulse.ConsumedWater) return false;
-            currentPulse = pulse;
-            pulse.TimeTicks = Math.Max(pulse.TimeTicks, Math.Clamp(ticks, 1, ExposureTicks));
-            pulse.DamageTicks = Math.Min(ExposureTicks, pulse.DamageTicks + damageTicks);
-            double budget = Math.Max(pulse.TimeTicks, pulse.DamageTicks);
-            gain = budget - pulse.AppliedTicks;
-            pulse.AppliedTicks = budget;
-            if (gain <= 0) return false;
-        }
-        if (!npc.GetGlobalNPC<ElementalGlobalNPC>().TryBeginAttachment(npc, ElementType.Fire)) return false;
+        if (!npc.GetGlobalNPC<ElementalGlobalNPC>().TryBeginAttachment(npc, ElementType.Fire, player)) return false;
         if (WaterExposureNPC.ConsumeWet(npc, ignite ? ExposureTicks : ticks))
         {
-            if (currentPulse != null) currentPulse.ConsumedWater = true;
-            exposure.Clear();
+            exposure = 0;
             RefreshProgress(npc);
             return false;
         }
@@ -138,12 +113,11 @@ public sealed class FireBurnNPC : GlobalNPC
         managesProgress = true;
         if (!ignite && !npc.HasBuff(buff))
         {
-            exposure.TryGetValue(player, out var current);
-            // 使用与冻结相同的闲置期限；同一 tick 的重复回调不能重复积蓄。
-            if ((sourceIdentity < 0 || pulseSequence <= 0) && current.Ticks > 0 && current.LastHit == Main.GameUpdateCount) return false;
-            double accumulated = Main.GameUpdateCount - current.LastHit >= ExposureIdleResetTicks ? 0 : current.Ticks;
+            // 使用与冻结相同的闲置期限；同一玩家同一 tick 的重复回调已由按玩家的两帧附着冷却拦截。
+            double accumulated = Main.GameUpdateCount - lastExposureHit >= ExposureIdleResetTicks ? 0 : exposure;
             accumulated += gain;
-            exposure[player] = (accumulated, Main.GameUpdateCount);
+            exposure = accumulated;
+            lastExposureHit = Main.GameUpdateCount;
             if (npc.active && npc.life > 0) RefreshProgress(npc);
             if (accumulated + 1e-9 < ExposureTicks) return false;
         }
@@ -151,7 +125,7 @@ public sealed class FireBurnNPC : GlobalNPC
         if (!npc.active || npc.life <= 0)
         {
             if (!allowDefeated) return false;
-            exposure.Clear();
+            exposure = 0;
             NotifyFirstIgnition(npc, player, wasBurning);
             return true;
         }
@@ -161,7 +135,7 @@ public sealed class FireBurnNPC : GlobalNPC
         SourcePlayer = player;
         DamagePerTick = Math.Clamp(damage, 1, 1000);
         if (!wasBurning) damageClock = 0;
-        exposure.Clear();
+        exposure = 0;
         RefreshProgress(npc);
         npc.netUpdate = true;
         NotifyFirstIgnition(npc, player, wasBurning);
@@ -183,10 +157,9 @@ public sealed class FireBurnNPC : GlobalNPC
             RefreshProgress(npc);
     }
 
-    // 战斗积蓄仍按各玩家分别累计；旧元素圈显示最接近点燃的有效积蓄，不把多人进度相加。
     internal void ClearExposure(NPC npc)
     {
-        exposure.Clear();
+        exposure = 0;
         RefreshProgress(npc);
     }
 
@@ -195,10 +168,8 @@ public sealed class FireBurnNPC : GlobalNPC
         int buffIndex = npc.FindBuffIndex(ModContent.BuffType<ElementalAffliction_Fire>());
         bool burning = buffIndex >= 0;
         double current = 0;
-        if (!burning)
-            foreach (var value in exposure.Values)
-                if (Main.GameUpdateCount - value.LastHit < ExposureIdleResetTicks) current = Math.Max(current, value.Ticks);
-        if (burning || current == 0) exposure.Clear();
+        if (!burning && Main.GameUpdateCount - lastExposureHit < ExposureIdleResetTicks) current = exposure;
+        if (burning || current == 0) exposure = 0;
 
         var progress = npc.GetGlobalNPC<ElementalGlobalNPC>().GetOrCreateAccumulation(ElementType.Fire);
         float visible = current > 0 || burning ? 120f : 0f;
@@ -211,7 +182,7 @@ public sealed class FireBurnNPC : GlobalNPC
         progress.Duration = burning ? npc.buffTime[buffIndex] : 0;
         progress.MaxDuration = DurationTicks;
         progress.VisualTime = visible;
-        // 本类按 LastHit 清除过期积蓄，禁止另一套通用闲置计时提前清空或延后清空显示。
+        // 本类按最后一次有效积累清除过期积蓄，禁止另一套通用闲置计时提前清空或延后清空显示。
         progress.IdleResetTime = 0;
         progress.IdleTime = 0;
     }

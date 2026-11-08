@@ -79,6 +79,7 @@ public sealed class LayerDrawRequestSystem : ModSystem
     private static readonly Dictionary<(DrawTargetLayer Layer, DrawTiming Timing), Dictionary<(string Id, int Order), DrawRequestGroup>> BloomRequests = new();
     private static readonly Dictionary<(DrawTargetLayer Layer, DrawTiming Timing), List<(string Id, int Order)>> BloomIdOrder = new();
 
+    /// <summary>Queues a draw callback on the requested layer. The callback runs with an active SpriteBatch.</summary>
     public static void Request(string id, DrawTargetLayer layer, DrawTiming timing, Action drawAction, int order = 0)
     {
         if (drawAction == null)
@@ -89,6 +90,7 @@ public sealed class LayerDrawRequestSystem : ModSystem
         Request(id, layer, timing, _ => drawAction(), order);
     }
 
+    /// <inheritdoc cref="Request(string, DrawTargetLayer, DrawTiming, Action, int)" />
     public static void Request(string id, DrawTargetLayer layer, DrawTiming timing, Action<DrawRequestContext> drawAction, int order = 0)
     {
         if (string.IsNullOrWhiteSpace(id) || drawAction == null)
@@ -99,10 +101,18 @@ public sealed class LayerDrawRequestSystem : ModSystem
         AddRequest(Requests, IdOrder, id, layer, timing, drawAction, order);
     }
 
+    /// <summary>Returns whether the layer has ordinary draw requests waiting to be flushed.</summary>
+    public static bool HasRequests(DrawTargetLayer layer, DrawTiming timing)
+    {
+        return Requests.TryGetValue((layer, timing), out var groups) && groups.Count > 0;
+    }
+
     /// <summary>
     /// Requests a complete visual draw that is collected with other bloom requests at the same layer.
     /// KL renders the callback once into an isolated target, then composites its normal appearance
     /// and its blurred bloom back into the requested layer.
+    /// Like ordinary requests, the callback runs with an active SpriteBatch; Bloom additionally
+    /// captures it to an isolated target and applies the configured post-process.
     /// Lower order values draw first within the same layer/timing target; they do not add a bloom pass.
     /// Draw through KL helpers, or pass direct device blend states through
     /// DrawSystem.GetBlendStateForBloom, so additive light and alpha coverage remain distinct.
@@ -242,6 +252,7 @@ public sealed class LayerDrawRequestSystem : ModSystem
             for (int i = 0; i < actionCount; i++)
             {
                 DrawRequestContext context = new(key.Id, layer, timing, i, actionCount) { Order = key.Order };
+                DrawSystem.EnsureSpriteBatchActive(Main.spriteBatch);
                 group.Entries[i].DrawAction?.Invoke(context);
             }
         }
