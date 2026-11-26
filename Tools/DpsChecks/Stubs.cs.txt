@@ -1,0 +1,91 @@
+// Only game state / host APIs are stubbed. The ledger, classifier, hooks and renderer are linked unchanged.
+namespace Terraria
+{
+    public class NPC
+    {
+        public int type, whoAmI, realLife = -1;
+        public bool boss, active = true, friendly;
+        public struct HitInfo { }
+    }
+    public class Player { public int whoAmI; }
+    public class Projectile { public int type, owner; }
+    public class Item { public int type; }
+    public static class Main
+    {
+        public const int maxNPCs = 200;
+        public static NPC[] npc = new NPC[maxNPCs];
+        public static int myPlayer;
+        public static bool dedServ, gameMenu, gamePaused, drawingPlayerChat, editSign, editChest;
+    }
+}
+namespace Terraria.ID
+{
+    public static class NPCID
+    {
+        public const int EaterofWorldsHead=13, EaterofWorldsBody=14, EaterofWorldsTail=15, SkeletronHand=36,
+            WallofFleshEye=114, PrimeCannon=128, PrimeSaw=129, PrimeVice=130, PrimeLaser=131,
+            TheDestroyerBody=135, TheDestroyerTail=136, GolemHead=246, GolemFistLeft=247,
+            GolemFistRight=248, GolemHeadFree=249, MoonLordHead=396, MoonLordHand=397;
+        public static class Sets { public static bool[] ShouldBeCountedAsBoss = new bool[1200]; }
+    }
+}
+namespace Terraria.GameInput
+{
+    public class TriggersSet { }
+    public static class PlayerInput { public static bool WritingText; }
+}
+namespace Terraria.ModLoader
+{
+    public enum ModSide { Client }
+    public class AutoloadAttribute : System.Attribute { public ModSide Side { get; set; } }
+    public static class NPCLoader { public const int NPCCount=1200; }
+    public class ModKeybind { public bool JustPressed; }
+    public static class KeybindLoader
+    {
+        public static ModKeybind RegisterKeybind(object mod, string name, string key) => new();
+    }
+    public class ModSystem
+    {
+        public object Mod;
+        public virtual void Load() { }
+        public virtual void Unload() { }
+        public virtual void OnWorldLoad() { }
+        public virtual void OnWorldUnload() { }
+        public virtual void PostUpdateEverything() { }
+    }
+    public class ModPlayer
+    {
+        public Terraria.Player Player = new();
+        public virtual void ProcessTriggers(Terraria.GameInput.TriggersSet triggers) { }
+        public virtual void OnHitNPCWithProj(Terraria.Projectile p, Terraria.NPC n, Terraria.NPC.HitInfo h, int damage) { }
+        public virtual void OnHitNPCWithItem(Terraria.Item i, Terraria.NPC n, Terraria.NPC.HitInfo h, int damage) { }
+    }
+}
+namespace SilkyUIFramework
+{
+    public static class SilkyUISystem { public static object ServiceProvider = new(); }
+    public class SilkyUIRenderSystem
+    {
+        public static SilkyUIRenderSystem Instance = new();
+        public KL.Diagnostics.Dps.DpsPanel Panel = new();
+        public bool TryGetInstance<T>(out T panel) { panel = (T)(object)Panel; return true; }
+    }
+}
+namespace KL.Diagnostics.Dps { public class DpsPanel { public bool Enabled; } }
+namespace KL.Utils
+{
+    public static class KLGameStateManager
+    {
+        public delegate void NpcLootEvent(Terraria.NPC npc, System.Collections.Generic.List<int> killers, int realMaxHp);
+        public static event NpcLootEvent OnBossLoot;
+        internal static void RaiseBossLoot(Terraria.NPC npc, params int[] killers) => OnBossLoot?.Invoke(npc, new(killers), 1000);
+        internal static int LootSubscribers => OnBossLoot?.GetInvocationList().Length ?? 0;
+        public class BossChecklistBossInfo
+        {
+            public bool isBoss, isMiniboss, isEvent;
+            public System.Collections.Generic.List<int> npcIDs = new();
+        }
+        private static readonly System.Collections.Generic.Dictionary<string, BossChecklistBossInfo> bosses = new();
+        public static System.Collections.Generic.Dictionary<string, BossChecklistBossInfo> GetBossInfos() => bosses;
+    }
+}

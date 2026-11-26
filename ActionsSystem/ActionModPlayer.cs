@@ -135,14 +135,8 @@ public class ActionModPlayer : KLModPlayer
             return;
         }
 
-        try
-        {
-            animAction.SetTotalFrame(totalFrame);
-        }
-        catch (ArgumentOutOfRangeException)
-        {
-            return;
-        }
+        // 合法客户端不会发出非正的总时长，收到即为缺陷：直接抛出，保留原始调用栈
+        animAction.SetTotalFrame(totalFrame);
 
         StartActionLocal(animAction, interruptCurrentAction, rotation, actionToken);
     }

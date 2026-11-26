@@ -58,9 +58,10 @@ float4 PixelShaderFunction(PSInput input) : COLOR0
     
     if (!shouldClip)
     {
+        // coord.z controls opacity only, matching the clipped branch below.
         if (useRforAlpha)
-            return float4((input.Color * coord.z).rgb, coord.z * c.r);
-        return c * input.Color * float4(coord.z, coord.z, coord.z, coord.z);
+            return float4(input.Color.rgb, coord.z * c.r);
+        return c * float4(input.Color.rgb, input.Color.a * coord.z);
     }
     
     float2 move = float2(coord.x, coord.y) - float2(0.5, 0.5);
@@ -90,11 +91,44 @@ PSInput VertexShaderFunction(VSInput input)
 }
 
 
+// Carry the local signed cross distance and section width separately across each triangle.
+struct RibbonInput {
+    float2 Pos : POSITION0;
+    float4 Color : COLOR0;
+    float4 Texcoord : TEXCOORD0; // U, V, opacity, full section width
+};
+struct RibbonOutput {
+    float4 Pos : SV_POSITION;
+    float4 Color : COLOR0;
+    float4 Texcoord : TEXCOORD0;
+};
+RibbonOutput RibbonVertex(RibbonInput input) {
+    RibbonOutput output;
+    output.Pos = mul(float4(input.Pos, 0, 1), uTransform);
+    output.Color = input.Color;
+    output.Texcoord = input.Texcoord;
+    output.Texcoord.y = (input.Texcoord.y - .5) * input.Texcoord.w;
+    return output;
+}
+float4 RibbonPixel(RibbonOutput ribbon) : COLOR0 {
+    PSInput input;
+    input.Pos = ribbon.Pos;
+    input.Color = ribbon.Color;
+    input.Texcoord = ribbon.Texcoord.xyz;
+    input.Texcoord.y = .5 + ribbon.Texcoord.y / max(ribbon.Texcoord.w, .000001);
+    return PixelShaderFunction(input);
+}
+
 technique Technique1
 {
     pass ColorBar
     {
         VertexShader = compile vs_3_0 VertexShaderFunction();
         PixelShader = compile ps_3_0 PixelShaderFunction();
+    }
+    pass Ribbon
+    {
+        VertexShader = compile vs_3_0 RibbonVertex();
+        PixelShader = compile ps_3_0 RibbonPixel();
     }
 }

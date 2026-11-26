@@ -79,6 +79,22 @@ public sealed class LayerDrawRequestSystem : ModSystem
     private static readonly Dictionary<(DrawTargetLayer Layer, DrawTiming Timing), Dictionary<(string Id, int Order), DrawRequestGroup>> BloomRequests = new();
     private static readonly Dictionary<(DrawTargetLayer Layer, DrawTiming Timing), List<(string Id, int Order)>> BloomIdOrder = new();
 
+    // Null means at least one contributor has unrestricted coverage. Bounds refer to HDR capture pixels.
+    private static readonly Dictionary<(DrawTargetLayer, DrawTiming), Rectangle?> BloomBounds = new();
+
+    internal static Rectangle? GetBloomBounds(DrawTargetLayer layer, DrawTiming timing) =>
+        BloomBounds.TryGetValue((layer, timing), out var bounds) ? bounds : null;
+
+    public static void RequestBoundedBloom(string id, DrawTargetLayer layer, DrawTiming timing,
+        Rectangle bounds, Action draw, int order = 0)
+    {
+        if (string.IsNullOrWhiteSpace(id) || draw == null) return;
+        var key = (layer, timing);
+        if (!BloomBounds.TryGetValue(key, out var previous)) BloomBounds[key] = bounds;
+        else if (previous.HasValue) BloomBounds[key] = Rectangle.Union(previous.Value, bounds);
+        AddRequest(BloomRequests, BloomIdOrder, id, layer, timing, _ => draw(), order);
+    }
+
     /// <summary>Queues a draw callback on the requested layer. The callback runs with an active SpriteBatch.</summary>
     public static void Request(string id, DrawTargetLayer layer, DrawTiming timing, Action drawAction, int order = 0)
     {
@@ -136,6 +152,7 @@ public sealed class LayerDrawRequestSystem : ModSystem
             return;
         }
 
+        BloomBounds[(layer, timing)] = null;
         AddRequest(BloomRequests, BloomIdOrder, id, layer, timing, drawAction, order);
     }
 
@@ -167,6 +184,7 @@ public sealed class LayerDrawRequestSystem : ModSystem
     {
         Requests.Clear();
         IdOrder.Clear();
+        BloomBounds.Clear();
         BloomRequests.Clear();
         BloomIdOrder.Clear();
     }
@@ -182,6 +200,7 @@ public sealed class LayerDrawRequestSystem : ModSystem
     /// </summary>
     public static bool FlushBloom(DrawTargetLayer layer, DrawTiming timing)
     {
+        BloomBounds.Remove((layer, timing));
         return Flush(BloomRequests, BloomIdOrder, layer, timing);
     }
 

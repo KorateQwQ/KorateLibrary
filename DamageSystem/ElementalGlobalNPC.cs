@@ -19,27 +19,13 @@ public class ElementalGlobalNPC : KLGlobalNpc
 {
     public override bool InstancePerEntity => true;
 
-    public const uint AttachmentCooldownTicks = 2;
-    private readonly Dictionary<(ElementType Element, int Player), uint> attachmentTicks = new();
-
     public override void SetDefaults(NPC npc)
     {
-        attachmentTicks.Clear();
+        freezeCooldown = 0;
+        freezeWasActive = false;
+        burningFrostTicks = 0;
+        freezeReductionRemainder = 0;
         base.SetDefaults(npc);
-    }
-
-    /// <summary>同一主体（含所有体节）每两帧最多接受同一玩家的一次同属性附着；不同玩家互不阻挡。</summary>
-    public bool TryBeginAttachment(NPC npc, ElementType element, int player)
-    {
-        if (Main.netMode == NetmodeID.MultiplayerClient) return false;
-        NPC anchor = npc.GetElementAnchorNPC();
-        if (anchor == null) return false;
-        var state = anchor.GetGlobalNPC<ElementalGlobalNPC>();
-        uint now = Main.GameUpdateCount;
-        if (state.attachmentTicks.TryGetValue((element, player), out uint previous) && now - previous < AttachmentCooldownTicks)
-            return false;
-        state.attachmentTicks[(element, player)] = now;
-        return true;
     }
 
     /// <summary>
@@ -177,6 +163,9 @@ public class ElementalGlobalNPC : KLGlobalNpc
 
     // 距离可以再次积累冻结还需要多久，仅在冻结结束后开始计时。
     private int freezeCooldown;
+    // 每两帧点燃多消耗一帧霜裂；余数不跨霜裂或熄火保留。
+    private int burningFrostTicks;
+    private double freezeReductionRemainder;
 
     // 上一帧是否处于冻结中，用于捕捉“冻结刚好结束”的那一帧。
     private bool freezeWasActive;
@@ -208,7 +197,7 @@ public class ElementalGlobalNPC : KLGlobalNpc
 
         NPC anchor = npc.GetElementAnchorNPC();
         if (anchor == null || anchor.whoAmI == npc.whoAmI)
-            return freezeCooldown <= 0 && !GetAffliction(ElementType.Ice);
+            return freezeCooldown <= 0 && !freezeWasActive && !npc.HasBuff<ElementalAffliction_Freeze>() && !GetAffliction(ElementType.Ice);
 
         return anchor.GetGlobalNPC<ElementalGlobalNPC>().IsFreezeAccumulating(anchor);
     }
@@ -226,20 +215,45 @@ public class ElementalGlobalNPC : KLGlobalNpc
         if (anchor == null || anchor.whoAmI == npc.whoAmI)
         {
             ReduceFreezeCooldownLocal(seconds);
+            npc.netUpdate = true;
             return;
         }
 
         anchor.GetGlobalNPC<ElementalGlobalNPC>().ReduceFreezeCooldownLocal(seconds);
+        anchor.netUpdate = true;
+    }
+
+    /// <summary>点燃立即清空冰积蓄并解冻；本帧尚未经过 NPC 更新的冻结也必须进入霜裂。</summary>
+    internal void ClearFreezeForIgnition(NPC anchor)
+    {
+        bool frozen = anchor.HasBuff<ElementalAffliction_Freeze>();
+        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Freeze>(), int.MaxValue);
+        foreach (NPC part in Main.ActiveNPCs)
+        {
+            if (part != anchor && part.GetElementAnchorNPC() != anchor) continue;
+            var state = part.GetGlobalNPC<ElementalGlobalNPC>();
+            state.SetCurrentAccumulation(ElementType.Ice, 0);
+            state.SetAffliction(ElementType.Ice, false);
+            state.IsLogicFrozen = false;
+            part.netUpdate = true;
+        }
+        if (frozen || freezeWasActive)
+        {
+            freezeCooldown = FreezeCooldownDuration;
+            freezeWasActive = false;
+            freezeReductionRemainder = 0;
+            burningFrostTicks = 0;
+        }
     }
 
     private void ReduceFreezeCooldownLocal(float seconds)
     {
-        if (seconds <= 0f) return;
-
-        int ticks = (int)MathF.Round(seconds * 60f, MidpointRounding.AwayFromZero);
-        if (ticks <= 0) return;
-
+        if (!float.IsFinite(seconds) || seconds <= 0f || freezeCooldown <= 0) return;
+        double total = freezeReductionRemainder + seconds * 60d;
+        int ticks = (int)Math.Min(freezeCooldown, Math.Floor(total + .0001));
+        freezeReductionRemainder = Math.Max(0, total - ticks);
         freezeCooldown = Math.Max(0, freezeCooldown - ticks);
+        if (freezeCooldown == 0) freezeReductionRemainder = 0;
     }
 
     private void UpdateFreezeCooldown(NPC npc)
@@ -251,13 +265,15 @@ public class ElementalGlobalNPC : KLGlobalNpc
         if (anchor == null || anchor.whoAmI != npc.whoAmI)
             return;
 
-        bool frozenNow = GetAffliction(ElementType.Ice) || IsLogicFrozen;
+        bool frozenNow = npc.HasBuff<ElementalAffliction_Freeze>() || GetAffliction(ElementType.Ice) || IsLogicFrozen;
 
         if (frozenNow)
         {
             // 冻结中：CD 不推进，并记下“曾处于冻结”。
             freezeWasActive = true;
             freezeCooldown = 0;
+            burningFrostTicks = 0;
+            freezeReductionRemainder = 0;
             return;
         }
 
@@ -265,12 +281,26 @@ public class ElementalGlobalNPC : KLGlobalNpc
         {
             // 冻结刚结束的这一帧，CD 从此刻开始计时。
             freezeWasActive = false;
+            burningFrostTicks = 0;
             freezeCooldown = FreezeCooldownDuration;
+            freezeReductionRemainder = 0;
             return;
         }
 
         if (freezeCooldown > 0)
+        {
             freezeCooldown--;
+            if (FireBurnNPC.IsBurning(npc))
+            {
+                if (++burningFrostTicks >= 2)
+                {
+                    freezeCooldown = Math.Max(0, freezeCooldown - 1);
+                    burningFrostTicks = 0;
+                }
+            }
+            else burningFrostTicks = 0;
+        }
+        else burningFrostTicks = 0;
     }
 
     #endregion
@@ -391,6 +421,8 @@ public class ElementalGlobalNPC : KLGlobalNpc
 
         binaryWriter.Write(freezeCooldown);
         binaryWriter.Write(freezeWasActive);
+        binaryWriter.Write(burningFrostTicks);
+        binaryWriter.Write(freezeReductionRemainder);
 
         base.SendExtraAI(npc, bitWriter, binaryWriter);
     }
@@ -434,6 +466,8 @@ public class ElementalGlobalNPC : KLGlobalNpc
 
         freezeCooldown = binaryReader.ReadInt32();
         freezeWasActive = binaryReader.ReadBoolean();
+        burningFrostTicks = binaryReader.ReadInt32();
+        freezeReductionRemainder = binaryReader.ReadDouble();
 
         base.ReceiveExtraAI(npc, bitReader, binaryReader);
     }
@@ -665,10 +699,18 @@ public class ElementalGlobalNPC : KLGlobalNpc
         => OnHitByElement(element, npc, hit, sourcePlayer, null);
 
     public void OnHitByElement(ElementType element, NPC npc, NPC.HitInfo hit, int sourcePlayer, float? hitCountGain)
+        => OnHitByElement(element, npc, hit, sourcePlayer, hitCountGain, null);
+
+    public void OnHitByElement(ElementType element, NPC npc, NPC.HitInfo hit, int sourcePlayer, float? hitCountGain, ElementBuildupBatch attack)
     {
-        NPC realNpc = npc.GetRealNpc();
-        ElementBuildupContext context = new ElementBuildupContext(realNpc, element, hit, sourcePlayer, hitCountGain);
-        ElementBuildupBuffRegistry.TryApply(context);
+        if (Main.netMode == NetmodeID.MultiplayerClient || hitCountGain is not > 0 or > 100 || hit.Damage <= 0
+            || FireBurnNPC.CaptureHit(npc) is not { } receipt) return;
+        var anchor = Main.npc[receipt.AnchorIndex];
+        if (!ElementBuildupBuffRegistry.CanAttachAtHit(anchor, element)) return;
+        if (element == ElementType.Fire) FireBurnNPC.ApplyPoints(receipt, sourcePlayer, hitCountGain.Value, 1, hit.Damage, attack);
+        else if (element == ElementType.Water) WaterExposureNPC.ApplyPoints(receipt, sourcePlayer, hitCountGain.Value, hit.Damage, attack);
+        else if (attack?.TryClaim(receipt, element) != false)
+            anchor.netUpdate |= ElementBuildupBuffRegistry.TryApply(new(anchor, element, hit, sourcePlayer, hitCountGain, receipt.WasWet));
     }
 
     /// <summary>
@@ -687,10 +729,7 @@ public class ElementalGlobalNPC : KLGlobalNpc
         if (Main.netMode == NetmodeID.MultiplayerClient || target is not { active: true }
             || damage <= 0 || target.life <= 0 || target.dontTakeDamage || target.immortal) return;
         var hit = new NPC.HitInfo { Damage = damage, SourceDamage = damage, DamageType = DamageClass.Default };
-        if (ElementTables.TryGetId((ElementType)element, out byte id))
-            hit.Knockback = ElementTagCodec.EncodeIntoKnockback(0, (byte)(id + ElementTables.NoBuildupOffset));
-        target.StrikeNPC(hit, noPlayerInteraction: true);
-        if (Main.netMode == NetmodeID.Server) NetMessage.SendStrikeNPC(target, hit);
+        ElementStrikeSystem.StrikeAffliction(target, hit, (ElementType)element);
     }
 
     #region 异常条绘制
@@ -746,6 +785,7 @@ public class ElementalGlobalNPC : KLGlobalNpc
         if (npc.GetRealNpc() is {} realNpc && realNpc.whoAmI!=npc.whoAmI) return base.DrawHealthBar(npc, hbPosition, ref scale, ref position);
 
         bool wormRoot = npc.GetGlobalNPC<MainParentGlobalNpc>().IsWormMainParent;
+        BuildUpProgressContext iceProgress = GetIceHealthBarProgress(npc);
         BuildUpProgressContext fireProgress = GetFireHealthBarProgress(npc);
         if (fireProgress != null) GetOrCreateAccumulation(ElementType.Fire);
         BuildUpProgressContext waterProgress = GetWaterHealthBarProgress(npc);
@@ -776,7 +816,8 @@ public class ElementalGlobalNPC : KLGlobalNpc
         //Todo: 改为反向绘制，避免最先出现的异常改变位置
         foreach (var accumulationPair in ElementAccumulation)
         {
-            BuildUpProgressContext displayProgress = accumulationPair.Key == ElementType.Fire
+            BuildUpProgressContext displayProgress = accumulationPair.Key == ElementType.Ice
+                ? iceProgress : accumulationPair.Key == ElementType.Fire
                 ? fireProgress ?? accumulationPair.Value : accumulationPair.Key == ElementType.Water
                     ? waterProgress ?? accumulationPair.Value : accumulationPair.Value;
             if(displayProgress.VisualTime<=0)continue;
@@ -827,7 +868,8 @@ public class ElementalGlobalNPC : KLGlobalNpc
         offset = new Vector2(0, 17 + 12.0f * scale);
         foreach (var accumulationPair in ElementAccumulation)
         {
-            BuildUpProgressContext displayProgress = accumulationPair.Key == ElementType.Fire
+            BuildUpProgressContext displayProgress = accumulationPair.Key == ElementType.Ice
+                ? iceProgress : accumulationPair.Key == ElementType.Fire
                 ? fireProgress ?? accumulationPair.Value : accumulationPair.Key == ElementType.Water
                     ? waterProgress ?? accumulationPair.Value : accumulationPair.Value;
             if(displayProgress.VisualTime<=0)continue;
@@ -847,6 +889,15 @@ public class ElementalGlobalNPC : KLGlobalNpc
         return base.DrawHealthBar(npc, hbPosition, ref scale, ref position);
     }
     
+
+    // 非蠕虫的每个部位各自绘制，但积蓄、冻结持续状态和可视时间统一读取元素主体。
+    // 冷却也由同一主体持有；补齐空条目以覆盖只有霜裂冷却的状态。
+    internal BuildUpProgressContext GetIceHealthBarProgress(NPC npc)
+    {
+        NPC anchor = npc.GetElementAnchorNPC();
+        ElementalGlobalNPC owner = anchor == null || anchor == npc ? this : anchor.GetGlobalNPC<ElementalGlobalNPC>();
+        return owner.GetOrCreateAccumulation(ElementType.Ice);
+    }
 
     // 显示与实际点燃判定读取同一个元素主体，不再从独立体节中挑选进度。
     internal BuildUpProgressContext GetFireHealthBarProgress(NPC npc)

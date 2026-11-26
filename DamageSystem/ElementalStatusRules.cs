@@ -1,0 +1,37 @@
+using KL.Buffs.ElementalDebuff;
+using KL.Utils;
+
+namespace KL.DamageSystem;
+
+/// <summary>水、火、冰的公共异常规则；附着与状态转换由权威端处理。</summary>
+public static class ElementalStatusRules
+{
+    public const float Capacity = 100f;
+    public const float FrostSecondsPerFirePoint = .05f;
+
+    public static bool IsFrozen(NPC npc) => npc.GetElementAnchorNPC() is { } anchor
+        && anchor.HasBuff<ElementalAffliction_Freeze>();
+
+    public static bool IsFrozenOrFrostFractured(NPC npc) => IsFrozen(npc) || npc.GetFreezeCooldown() > 0;
+
+    internal static void OnWet(NPC anchor)
+    {
+        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Fire>(), int.MaxValue);
+        anchor.GetGlobalNPC<FireBurnNPC>().ClearExposure(anchor);
+    }
+
+    internal static void OnIgnited(NPC anchor)
+    {
+        anchor.GetGlobalNPC<ElementalGlobalNPC>().ClearFreezeForIgnition(anchor);
+        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Wet>(), int.MaxValue);
+        anchor.GetGlobalNPC<WaterExposureNPC>().ClearExposure(anchor);
+    }
+
+    internal static void OnFrozen(NPC anchor)
+    {
+        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Fire>(), int.MaxValue);
+        anchor.GetGlobalNPC<FireBurnNPC>().ClearExposure(anchor);
+        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Wet>(), int.MaxValue);
+        anchor.GetGlobalNPC<WaterExposureNPC>().ClearExposure(anchor);
+    }
+}

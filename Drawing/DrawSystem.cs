@@ -71,7 +71,30 @@ public class DrawSystem : ModSystem
 
     private static Vector2 bloomDrawOffset = Vector2.Zero;
 
+    private static RasterizerState bloomScissor;
     private static bool capturingBloom;
+
+    public override void Unload()
+    {
+        var state = bloomScissor;
+        bloomScissor = null;
+        if (state != null) Main.QueueMainThreadAction(state.Dispose);
+    }
+
+    private static Rectangle? GetFilterRegion(LayerDrawRequestSystem.DrawTargetLayer layer,
+        LayerDrawRequestSystem.DrawTiming timing)
+    {
+        var bounds = LayerDrawRequestSystem.GetBloomBounds(layer, timing);
+        var source = RenderHelper.BloomRender;
+        var presentation = Main.instance.GraphicsDevice.PresentationParameters;
+        if (!bounds.HasValue || bloomDrawOffset != Vector2.Zero || source.Width != presentation.BackBufferWidth ||
+            source.Height != presentation.BackBufferHeight) return null;
+        // Bilinear Gaussian support across all down/up levels, including rounded odd-sized levels.
+        int halo = 6 * (1 << (Math.Clamp(bloomItr, 2, RenderHelper.BloomDownSample.Length) - 1)) + 8;
+        var area = bounds.Value;
+        area.Inflate(halo, halo);
+        return Rectangle.Intersect(area, source.Bounds);
+    }
     // RGB follows the caller's blend mode; alpha records how much destination color is occluded.
     // Additive light never occludes the destination, even where several HDR draws overlap.
     private static readonly BlendState BloomAdditiveBlend = new()
@@ -290,6 +313,8 @@ public class DrawSystem : ModSystem
             RenderBloomRequestsWithoutPostProcess(layer, timing);
             return;
         }
+        Rectangle? region = GetFilterRegion(layer, timing);
+        Rectangle previousScissor = graphicsDevice.ScissorRectangle;
         SpriteBatch spriteBatch = Main.spriteBatch;
         SpriteBatchState? previousState = CaptureSpriteBatchState(spriteBatch);
         SamplerState previousAuxiliarySampler = graphicsDevice.SamplerStates[1];
@@ -311,28 +336,30 @@ public class DrawSystem : ModSystem
         // The callback draws once. Its normal appearance and bloom are both derived from this source.
         EnsureSpriteBatchActive(spriteBatch);
 
-        BeginBloomPass(RenderHelper.Render);
-        // Keep the original HDR RGB. Normalizing it by luminance changes the base visual
-        // even when bloom strength is zero; only the glow extraction applies a threshold.
-        spriteBatch.Draw(RenderHelper.BloomRender, Vector2.Zero, Color.White);
-
         // Blur only HDR pixels above the bloom threshold, not the complete visual.
         // Render2 is scratch space here; the final scene composite is built after UpSampler.
-        BeginBloomPass(RenderHelper.Render2);
+        BeginBloomPass(RenderHelper.Render2, region: region);
         DrawOverflowColorEffect();
         spriteBatch.Draw(RenderHelper.BloomRender, Vector2.Zero, Color.White);
 
         int iterationCount = Math.Clamp(bloomItr, 2, RenderHelper.BloomDownSample.Length);
-        DownSampler(RenderHelper.Render2, iterationCount);
-        UpSampler(iterationCount);
+        DownSampler(RenderHelper.Render2, iterationCount, region: region);
+        UpSampler(iterationCount, region: region);
 
         // These targets already contain premultiplied results. Multiplying by alpha again
         // lowers scene coverage, so subsequent bloom layers darken the earlier visuals.
-        BeginBloomPass(RenderHelper.Render2);
+        BeginBloomPass(RenderHelper.Render2, region: region);
         spriteBatch.Draw(RenderHelper.SaveScreenRender, Vector2.Zero, Color.White);
-        spriteBatch.Draw(RenderHelper.Render, Vector2.Zero, Color.White);
+        // The capture already holds premultiplied HDR color; a full-screen copy adds no information.
+        spriteBatch.Draw(RenderHelper.BloomRender, Vector2.Zero, Color.White);
 
+        // Rebinding a DiscardContents target loses the outside scene. Restore it once, then shade only the glow area.
         BeginBloomPass(sceneTarget);
+        if (region.HasValue)
+        {
+            spriteBatch.Draw(RenderHelper.SaveScreenRender, Vector2.Zero, Color.White);
+            BeginBloomPass(sceneTarget, BlendState.Opaque, clearTarget: false, region: region, alreadyBound: true);
+        }
         ReColorEffect(Vector4.One * bloomStr, ReColorState.Bloom, RenderHelper.Render2);
         spriteBatch.Draw(RenderHelper.BloomUpSample[5],
             bloomDrawOffset, null, Color.White, 0, Vector2.Zero,
@@ -340,6 +367,7 @@ public class DrawSystem : ModSystem
                 new Vector2(RenderHelper.BloomUpSample[5].Width, RenderHelper.BloomUpSample[5].Height), SpriteEffects.None, 0);
         EndSpriteBatchIfActive(spriteBatch);
         graphicsDevice.SamplerStates[1] = previousAuxiliarySampler;
+        graphicsDevice.ScissorRectangle = previousScissor;
         RestoreSpriteBatchState(spriteBatch, previousState);
     }
 
@@ -349,6 +377,7 @@ public class DrawSystem : ModSystem
     private void RenderBloomRequestsWithoutSceneTarget(LayerDrawRequestSystem.DrawTargetLayer layer,
         LayerDrawRequestSystem.DrawTiming timing)
     {
+        Rectangle? region = GetFilterRegion(layer, timing);
         GraphicsDevice graphicsDevice = Main.instance.GraphicsDevice;
         SpriteBatch spriteBatch = Main.spriteBatch;
         SpriteBatchState? previousState = CaptureSpriteBatchState(spriteBatch);
@@ -370,22 +399,16 @@ public class DrawSystem : ModSystem
             CaptureBloomRequests(layer, timing);
             EnsureSpriteBatchActive(spriteBatch);
 
-            BeginBloomPass(RenderHelper.Render);
-            spriteBatch.Draw(RenderHelper.BloomRender, Vector2.Zero, Color.White);
-
-            BeginBloomPass(RenderHelper.Render2);
+            BeginBloomPass(RenderHelper.Render2, region: region);
             DrawOverflowColorEffect();
             spriteBatch.Draw(RenderHelper.BloomRender, Vector2.Zero, Color.White);
 
             int iterationCount = Math.Clamp(bloomItr, 2, RenderHelper.BloomDownSample.Length);
-            DownSampler(RenderHelper.Render2, iterationCount, ignoreCanUseRender: true);
-            UpSampler(iterationCount, ignoreCanUseRender: true);
+            DownSampler(RenderHelper.Render2, iterationCount, ignoreCanUseRender: true, region: region);
+            UpSampler(iterationCount, ignoreCanUseRender: true, region: region);
 
-            BeginBloomPass(RenderHelper.Render2);
-            spriteBatch.Draw(RenderHelper.Render, Vector2.Zero, Color.White);
-
-            BeginBloomPass(null, clearTarget: false);
-            ReColorEffect(Vector4.One * bloomStr, ReColorState.Bloom, RenderHelper.Render2);
+            BeginBloomPass(null, clearTarget: false, region: region);
+            ReColorEffect(Vector4.One * bloomStr, ReColorState.Bloom, RenderHelper.BloomRender);
             spriteBatch.Draw(RenderHelper.BloomUpSample[5], bloomDrawOffset, Color.White);
         }
         finally
@@ -641,35 +664,49 @@ public class DrawSystem : ModSystem
     // Bloom samples radiance, not pixel art. Set the destination before Begin so the
     // SpriteBatch projection belongs to this viewport, and explicitly filter both inputs.
     // Do not change the world's default sampler or the callbacks' own material choices.
-    private static void BeginBloomPass(RenderTarget2D target, BlendState blend = null, bool clearTarget = true)
+    private static void BeginBloomPass(RenderTarget2D target, BlendState blend = null, bool clearTarget = true, Rectangle? region = null, bool alreadyBound = false)
     {
         var device = Main.instance.GraphicsDevice;
         var batch = Main.spriteBatch;
         EndSpriteBatchIfActive(batch);
-        device.SetRenderTarget(target);
+        // Rebinding the *same* destination can discard its contents on some backends.
+        if (!alreadyBound)
+            device.SetRenderTarget(target);
         if (clearTarget) device.Clear(Color.Transparent);
+        RasterizerState rasterizer = RasterizerState.CullNone;
+        if (region is Rectangle area)
+        {
+            var screen = RenderHelper.BloomRender;
+            var vp = device.Viewport;
+            int x = (int)((long)area.Left * vp.Width / screen.Width);
+            int y = (int)((long)area.Top * vp.Height / screen.Height);
+            int right = (int)Math.Ceiling(area.Right * (double)vp.Width / screen.Width);
+            int bottom = (int)Math.Ceiling(area.Bottom * (double)vp.Height / screen.Height);
+            device.ScissorRectangle = new Rectangle(x, y, right - x, bottom - y);
+            rasterizer = bloomScissor ??= new RasterizerState { CullMode = CullMode.None, ScissorTestEnable = true };
+        }
         batch.Begin(SpriteSortMode.Immediate, blend ?? BlendState.AlphaBlend, SamplerState.LinearClamp,
-            DepthStencilState.None, RasterizerState.CullNone);
+            DepthStencilState.None, rasterizer);
         device.SamplerStates[1] = SamplerState.LinearClamp;
     }
 
-    private void DownSampler(Texture2D bloomSource, int time = 5, bool ignoreCanUseRender = false)
+    private void DownSampler(Texture2D bloomSource, int time = 5, bool ignoreCanUseRender = false, Rectangle? region = null)
     {
         if (!ignoreCanUseRender && !CanUseRender) return;
         Texture2D source = bloomSource;
         for (int i = 0; i < time; i++)
         {
             var target = RenderHelper.BloomDownSample[i];
-            BeginBloomPass(target, BlendState.Opaque);
+            BeginBloomPass(target, BlendState.Opaque, region: region);
             // Contiguous source texels prefilter thin HDR features before each reduction.
             // targetSize/4 used to skip 4–8 source pixels and replicate separated lobes.
-            GaussianBlur(new Vector2(source.Width, source.Height), i == 0 ? 1.2f : 1f);
+            GaussianBlur(true, new Vector2(source.Width, source.Height), i == 0 ? 1.2f : 1f);
             Main.spriteBatch.Draw(source, new Rectangle(0, 0, target.Width, target.Height), Color.White);
             source = target;
         }
     }
 
-    private void UpSampler(int time = 5, bool ignoreCanUseRender = false)
+    private void UpSampler(int time = 5, bool ignoreCanUseRender = false, Rectangle? region = null)
     {
         if (!ignoreCanUseRender && !CanUseRender) return;
         int startIndex = 7 - time;
@@ -678,8 +715,8 @@ public class DrawSystem : ModSystem
         {
             float scale = MathHelper.Lerp(0.5f, 0.2f, (float)i / 5);
             var target = RenderHelper.BloomUpSample[i];
-            BeginBloomPass(target, BlendState.Opaque);
-            GaussianBlurTwice(new Vector2(source.Width, source.Height), TotalBloomBackGroundStrength * scale,
+            BeginBloomPass(target, BlendState.Opaque, region: region);
+            GaussianBlurTwice(true, new Vector2(source.Width, source.Height), TotalBloomBackGroundStrength * scale,
                 TotalBloomStrength, RenderHelper.BloomDownSample[5 - i]);
             Main.spriteBatch.Draw(source, new Rectangle(0, 0, target.Width, target.Height), Color.White);
             source = target;

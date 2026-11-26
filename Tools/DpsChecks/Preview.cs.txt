@@ -1,0 +1,101 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using ReLogic.Graphics;
+using SDL2;
+using KL.Diagnostics.Dps;
+
+internal sealed class Preview : Game
+{
+    private readonly string root, output;
+    private Texture2D pixel;
+    private DynamicSpriteFont font;
+    private bool done;
+    private Preview(string root, string output)
+    {
+        this.root=root; this.output=output;
+        new GraphicsDeviceManager(this) { PreferredBackBufferWidth=640, PreferredBackBufferHeight=480,
+            GraphicsProfile=GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace=false };
+        IsFixedTimeStep=false;
+        SDL.SDL_HideWindow(Window.Handle);
+    }
+    protected override void LoadContent()
+    {
+        Content.RootDirectory=root;
+        font=Content.Load<DynamicSpriteFont>("Fonts/HarmonyOS_Sans_SC");
+        // Preview-only stand-in for Terraria's prepackaged TextureAssets.MagicPixel.
+        pixel=new Texture2D(GraphicsDevice,1,1);
+        pixel.SetData(new[] { Color.White });
+    }
+    private static Dictionary<string,string> ReadLabels(string path) => File.ReadAllLines(path)
+        .Where(line => !string.IsNullOrWhiteSpace(line)).Select(line => line.Split(':',2))
+        .ToDictionary(parts=>parts[0].Trim(),parts=>parts[1].Trim());
+
+    protected override void Update(GameTime time)
+    {
+        if(done) return; done=true;
+        SDL.SDL_HideWindow(Window.Handle);
+        Checks.Run();
+        Checks.Builds(root);
+        Directory.CreateDirectory(output);
+        var chinese=ReadLabels(Path.Combine(root,"Localization/zh-Hans_Mods.KL.DebugDps.hjson"));
+        var english=ReadLabels(Path.Combine(root,"Localization/en-US_Mods.KL.DebugDps.hjson"));
+        Checks.Assert(chinese.Keys.Order().SequenceEqual(english.Keys.Order()),"localization key parity");
+        foreach(var language in new[]{"zh-Hans","en-US"})
+        {
+            var labels=language=="zh-Hans"?chinese:english;
+            var drawing=new DpsDrawing(pixel,font,key=>labels[key]);
+            using var batch=new SpriteBatch(GraphicsDevice);
+            foreach(var config in new[]{(1366,768,1f),(1864,977,1.25f),(1920,1080,1.125f),(2560,1440,1.5f),(3840,2160,2f)})
+                Render(batch,drawing,language,config.Item1,config.Item2,config.Item3,"populated");
+            foreach(string state in new[]{"empty-boss","empty-all","paused","scrolled","long"})
+                Render(batch,drawing,language,1366,768,1f,state);
+        }
+        Console.WriteLine("PASS: 20 FNA previews from the production renderer; " + output);
+        Exit();
+    }
+    private void Render(SpriteBatch batch,DpsDrawing drawing,string language,int width,int height,float scale,string state)
+    {
+        var capture=new DamageCapture { Recording=true, BossOnly=state!="empty-all" };
+        int count=state=="scrolled"?18:5;
+        if(!state.StartsWith("empty"))
+        {
+            for(int i=0;i<count;i++)
+            {
+                for(int hit=0;hit<7;hit++) capture.Record(new(i!=4,801+i),state=="long"?int.MaxValue:3900/(i+1),true,true);
+            }
+            for(int i=0;i<1659;i++) capture.Advance();
+        }
+        capture.Recording=state!="paused";
+        string[] cn=["伊蕾娜的法杖","冰锥术","火焰射线","水球","近战物品"];
+        string[] en=["Elaina's staff","Ice Lance","Flame Ray","Water Orb","Melee weapon"];
+        (string,string) Describe(DamageSource s)
+        {
+            int i=(s.Type-801)%5;
+            string name=(language=="zh-Hans"?cn:en)[i];
+            if(state=="long") name+=language=="zh-Hans"?" · 持续旋转的超长名称测试弹幕":" / A deliberately long projectile display name";
+            string kind = s.IsProjectile ? (language=="zh-Hans"?"弹幕":"Projectile") : (language=="zh-Hans"?"物品":"Item");
+            return(name,$"{kind} #{s.Type} · ExampleMod/Source_{s.Type}");
+        }
+        using var target=new RenderTarget2D(GraphicsDevice,width,height,false,SurfaceFormat.Color,DepthFormat.None);
+        GraphicsDevice.SetRenderTarget(target);
+        GraphicsDevice.Clear(new Color(42,50,63));
+        int panelWidth=Math.Min(680,(int)(width/scale)-24), panelHeight=Math.Min(566,(int)(height/scale)-24);
+        var origin=new Vector2((width/scale-panelWidth)/2,(height/scale-panelHeight)/2);
+        batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearClamp,DepthStencilState.None,RasterizerState.CullNone,null,Matrix.CreateScale(scale));
+        drawing.Draw(batch,origin,panelWidth,panelHeight,scale,capture,state=="scrolled"?10:0,Describe,new Vector2(-100));
+        batch.End();
+        GraphicsDevice.SetRenderTarget(null);
+        using var stream=File.Create(Path.Combine(output,$"{language}-{width}x{height}-{scale:0.###}-{state}.png"));
+        target.SaveAsPng(stream,width,height);
+    }
+    protected override void UnloadContent() { pixel.Dispose(); base.UnloadContent(); }
+    public static void Main(string[] args)
+    {
+        using var preview=new Preview(args[0],args[1]);
+        preview.Run();
+    }
+}

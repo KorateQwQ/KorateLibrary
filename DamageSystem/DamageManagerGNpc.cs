@@ -21,7 +21,7 @@ public class DamageManagerGNpc : GlobalNPC
     {
         if (hitDamageClass is ElementalDamage damageClass)
         {
-            PrintText(damageClass.DisplayName);
+            //PrintText(damageClass.DisplayName);
         }
     }
 }

@@ -1,0 +1,193 @@
+using System;
+using System.Linq;
+using System.IO;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using KL.Diagnostics.Dps;
+using Terraria;
+using Terraria.ID;
+
+internal static class Checks
+{
+    private static int count;
+    internal static void Assert(bool value, string message)
+    {
+        count++;
+        if (!value) throw new InvalidOperationException(message);
+    }
+
+    internal static void Builds(string root)
+    {
+        foreach (string configuration in new[] { "Debug", "Release" })
+        {
+            string path = Path.Combine(root,"bin",configuration,"net8.0/KL.dll");
+            if (!File.Exists(path))
+            {
+                Console.WriteLine($"SKIP: {configuration} assembly check; build KL first.");
+                continue;
+            }
+            using var file = File.OpenRead(path);
+            using var pe = new PEReader(file);
+            var metadata = pe.GetMetadataReader();
+            var types = metadata.TypeDefinitions.Select(handle=>metadata.GetTypeDefinition(handle))
+                .Where(type=>metadata.GetString(type.Namespace)=="KL.Diagnostics.Dps")
+                .Select(type=>metadata.GetString(type.Name)).ToArray();
+            Assert(configuration=="Debug" ? types.Contains("DpsPlayer") && types.Contains("DpsPanel") && types.Contains("DpsSystem") : types.Length==0,
+                configuration + " compile-time gate");
+            Console.WriteLine($"PASS: {configuration} assembly has {types.Length} DPS types.");
+        }
+    }
+
+    internal static void Run()
+    {
+        Main.npc[0] = new NPC { whoAmI = 0, type = 900, boss = true };
+        var segment = new NPC { whoAmI = 1, type = 901, realLife = 0 };
+        Assert(BossTargets.IsBoss(segment), "mod worm body, boss at slot zero");
+        Assert(!segment.boss, "boss-field-only implementation must fail this case");
+        Main.npc[0].active = false;
+        segment.active = false;
+        Assert(BossTargets.IsBoss(segment), "killing blow after target and root become inactive");
+        foreach (int id in new[] { 13,14,15,36,114,128,129,130,131,135,136,246,247,248,249,396,397 })
+            Assert(BossTargets.IsBoss(new NPC { type=id, realLife=-1 }), "independent vanilla boss part " + id);
+        Assert(!BossTargets.IsBoss(new NPC { type=1 }), "slime during boss fight is not a boss");
+        Assert(!BossTargets.IsBoss(new NPC { type=139 }), "Destroyer probe is an add");
+        Assert(!BossTargets.IsBoss(new NPC { type=115 }), "Hungry is an add");
+        Assert(!BossTargets.IsBoss(new NPC { type=902, realLife=201 }), "invalid parent index");
+        Main.npc[2] = new NPC { whoAmI=2, type=902, realLife=3 };
+        Main.npc[3] = new NPC { whoAmI=3, type=903, realLife=2 };
+        Assert(!BossTargets.IsBoss(Main.npc[2]), "cycle terminates");
+        NPCID.Sets.ShouldBeCountedAsBoss[904] = true;
+        Assert(BossTargets.IsBoss(new NPC { type=904 }), "tML boss classification set");
+        BossTargets.RegisterPart(905);
+        Assert(BossTargets.IsBoss(new NPC { type=905 }), "registered unusual mod part");
+        BossTargets.Clear();
+        Assert(!BossTargets.IsBoss(new NPC { type=905 }), "registration cleaned on unload");
+
+        var checklist = KL.Utils.KLGameStateManager.GetBossInfos();
+        checklist.Add("Boss",new() { isBoss=true, npcIDs=[906,907] });
+        checklist.Add("Event",new() { isBoss=true, isEvent=true, npcIDs=[908] });
+        checklist.Add("Mini",new() { isBoss=true, isMiniboss=true, npcIDs=[909] });
+        BossTargets.ImportChecklist();
+        Assert(BossTargets.IsBoss(new NPC { type=907 }), "Boss Checklist declares non-realLife mod part");
+        Assert(!BossTargets.IsBoss(new NPC { type=908 }) && !BossTargets.IsBoss(new NPC { type=909 }), "checklist events and minibosses excluded");
+        checklist.Clear();
+        BossTargets.ImportChecklist();
+        Assert(!BossTargets.IsBoss(new NPC { type=907 }), "checklist cache refreshed");
+
+        var system = new DpsSystem();
+        system.Load();
+        system.OnWorldLoad();
+        var player = new DpsPlayer();
+        var projectile = new Projectile { type=1, owner=0 };
+        var target = new NPC { type=900, boss=true };
+        player.OnHitNPCWithProj(projectile,target,default,999);
+        Assert(DpsSystem.Capture.All.TotalDamage==0, "closed initial UI does not capture");
+        DpsSystem.Toggle();
+        var capture = DpsSystem.Capture;
+        Assert(capture.Recording && capture.BossOnly, "open starts capture with boss filter enabled");
+        player.OnHitNPCWithProj(projectile,segment,default,600);
+        player.OnHitNPCWithItem(new Item { type=1 },target,default,300);
+        player.OnHitNPCWithProj(projectile,new NPC { type=1 },default,100);
+        Assert(capture.All.TotalDamage==1000 && capture.Bosses.TotalDamage==900, "both views retained");
+        Assert(capture.All.SortedEntries.Count==2, "projectile and item with same numeric ID are distinct");
+        Assert(capture.Bosses.TotalHits==2, "one hook invocation means one hit");
+        projectile.owner=1;
+        player.OnHitNPCWithProj(projectile,target,default,8000);
+        projectile.owner=0;
+        player.Player.whoAmI=1;
+        player.OnHitNPCWithProj(projectile,target,default,8000);
+        player.OnHitNPCWithItem(new Item { type=1 },target,default,8000);
+        player.Player.whoAmI=0;
+        target.friendly=true;
+        player.OnHitNPCWithProj(projectile,target,default,8000);
+        target.friendly=false;
+        Main.dedServ=true;
+        player.OnHitNPCWithProj(projectile,target,default,8000);
+        Main.dedServ=false;
+        Assert(capture.All.TotalDamage==1000, "remote owner, remote player, friendly NPC and server excluded");
+        for(int i=0;i<59;i++) system.PostUpdateEverything();
+        Assert(capture.Bosses.Dps(capture.Tick)==900, "900 damage / 60 game ticks = 900 DPS");
+        Main.gamePaused=true;
+        system.PostUpdateEverything();
+        Main.gamePaused=false;
+        Assert(capture.Tick==59, "game pause does not advance combat time");
+        capture.Recording=false;
+        for(int i=0;i<100;i++) system.PostUpdateEverything();
+        player.OnHitNPCWithProj(projectile,target,default,999);
+        Assert(capture.Tick==59 && capture.All.TotalDamage==1000, "manual pause freezes duration and capture");
+        capture.BossOnly=false;
+        Assert(capture.Selected.TotalDamage==1000, "filter reveals earlier ordinary-target hits");
+        DpsSystem.Toggle();
+        DpsSystem.Toggle();
+        Assert(!capture.Recording, "reopen preserves paused state");
+        capture.Clear();
+        Assert(capture.All.TotalDamage==0 && capture.Bosses.TotalDamage==0 && capture.Tick==0, "clear both books");
+        capture.Recording=true;
+        player.OnHitNPCWithProj(projectile,target,default,int.MaxValue);
+        player.OnHitNPCWithProj(projectile,target,default,int.MaxValue);
+        player.OnHitNPCWithProj(projectile,target,default,0);
+        Assert(capture.All.TotalDamage==2L*int.MaxValue && capture.All.TotalHits==2, "64-bit totals and zero-damage exclusion");
+        system.OnWorldUnload();
+        Assert(!DpsSystem.Capture.Recording && DpsSystem.Capture.BossOnly && DpsSystem.Capture.All.TotalHits==0, "world reset");
+
+        // Reproduce the actual single-player order: StrikeNPC -> loot/rewards -> OnHit -> end of tick.
+        system.OnWorldLoad();
+        DpsSystem.Toggle();
+        // The SUI stub persists across worlds; explicitly start this isolated capture.
+        capture = DpsSystem.Capture;
+        capture.Recording = true;
+        player.OnHitNPCWithProj(projectile, target, default, 600);
+        for (int i = 0; i < 59; i++) system.PostUpdateEverything();
+        KL.Utils.KLGameStateManager.RaiseBossLoot(target, Main.myPlayer);
+        Assert(capture.Recording, "reward event must not discard the pending killing hit");
+        player.OnHitNPCWithProj(projectile, target, default, 300);
+        system.PostUpdateEverything();
+        Assert(!capture.Recording && capture.Bosses.TotalDamage == 900 && capture.Bosses.TotalHits == 2,
+            "boss rewards pause after the final projectile hit");
+        Assert(capture.Tick == 59 && capture.Bosses.Dps(capture.Tick) == 900,
+            "boss reward completion adds no idle tick");
+        for (int i = 0; i < 600; i++) system.PostUpdateEverything();
+        player.OnHitNPCWithProj(projectile, target, default, 500);
+        Assert(capture.Tick == 59 && capture.Bosses.TotalDamage == 900 && capture.Bosses.Dps(capture.Tick) == 900,
+            "DPS and damage remain frozen after boss rewards");
+
+        capture.Clear();
+        capture.Recording = true;
+        KL.Utils.KLGameStateManager.RaiseBossLoot(target, Main.myPlayer);
+        player.OnHitNPCWithItem(new Item { type=1 }, target, default, 1200);
+        system.PostUpdateEverything();
+        Assert(!capture.Recording && capture.Bosses.TotalDamage == 1200 && capture.Bosses.TotalHits == 1,
+            "one-shot item kill is recorded even when rewards precede the first hit");
+
+        capture.Clear();
+        capture.Recording = true;
+        capture.BossOnly = false;
+        KL.Utils.KLGameStateManager.RaiseBossLoot(target, Main.myPlayer);
+        player.OnHitNPCWithProj(projectile, target, default, 100);
+        system.PostUpdateEverything();
+        Assert(!capture.Recording && capture.All.TotalDamage == 100,
+            "boss reward completion also pauses the all-target view");
+
+        capture.Clear();
+        capture.Recording = true;
+        player.OnHitNPCWithProj(projectile, new NPC { type=36, active=false }, default, 200);
+        system.PostUpdateEverything();
+        Assert(capture.Recording, "independent boss part death without reward event does not pause");
+        KL.Utils.KLGameStateManager.RaiseBossLoot(target, 1);
+        system.PostUpdateEverything();
+        Assert(capture.Recording, "reward for another player does not pause local capture");
+
+        KL.Utils.KLGameStateManager.RaiseBossLoot(target, Main.myPlayer);
+        capture.Clear();
+        system.PostUpdateEverything();
+        Assert(capture.Recording, "clear cancels a pending pause from the previous capture");
+        KL.Utils.KLGameStateManager.RaiseBossLoot(target, Main.myPlayer);
+        system.OnWorldUnload();
+        DpsSystem.Capture.Recording = true;
+        system.PostUpdateEverything();
+        Assert(DpsSystem.Capture.Recording, "pending reward pause does not cross worlds");
+        system.Unload();
+        Assert(KL.Utils.KLGameStateManager.LootSubscribers == 0, "unload removes reward event subscription");
+        Console.WriteLine($"PASS: {count} production ledger/classifier/hook checks (stub game host).");
+    }
+}

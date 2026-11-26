@@ -19,15 +19,14 @@ public class LineSparkle : KLBasicDust
     {
         int type = dust.type;
         object data = dust.customData;
-        // 同组只切换一次批次；与弹幕和其他粒子共用 Projectiles.After 的 Bloom。
-        LayerDrawRequestSystem.RequestBloom(RequestId, LayerDrawRequestSystem.DrawTargetLayer.Projectiles,
-            LayerDrawRequestSystem.DrawTiming.After, context =>
+        // 同组只切换一次批次；与弹幕和其他粒子共用 指定图层 的 Bloom。
+        RequestDustBloom(dust, RequestId, context =>
         {
             if (context.IsFirst) EndBeginDraw(0, 1, ss: SamplerState.LinearClamp);
             if (dust.active && dust.type == type && ReferenceEquals(dust.customData, data))
                 DrawLine(dust);
             if (context.IsLast) EndBeginDraw();
-        }, order: LayerDrawRequestSystem.DustOrder);
+        });
     }
 
     private static void DrawLine(Dust dust)

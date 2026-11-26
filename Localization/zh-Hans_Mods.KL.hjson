@@ -1,4 +1,4 @@
-Projectiles: {
+﻿Projectiles: {
 	DrawTestProj.DisplayName: Draw Test Proj
 	WindCircle.DisplayName: Wind Circle
 	FireWind.DisplayName: Fire Wind
@@ -69,7 +69,13 @@ Buffs: {
 Terms: {
 	Wet: {
 		Name: 潮湿
-		Description: 水附着积满后触发，继续施加水附着可维持持续时间。水火会快速消耗彼此的状态，消耗期间不积累新的状态。冰攻击不消耗潮湿。
+		Description: 潮湿值积满{0}点时触发，清除燃烧及其积蓄。继续水附着可续时。潮湿使冻结积蓄翻倍。
+		Duration: 持续上限
+	}
+
+	Burning: {
+		Name: 燃烧
+		Description: 燃烧值积满{0}点时点燃，持续造成伤害，并清除潮湿、冻结及两者的积蓄。继续火附着可续时。点燃期间每秒额外消耗0.5秒霜裂。生命上限较低的敌人更容易被点燃。
 		Duration: 持续上限
 	}
 
@@ -82,8 +88,8 @@ Terms: {
 
 	Freeze: {
 		Name: 冻结
-		Description: 冻结值积满{0}点时，敌人被冻结，期间无法行动。解冻后进入冻结冷却，冷却中不会积累冻结值。生命上限较低的敌人更容易被冻结。
+		Description: 冻结值积满{0}点时冻结敌人，使其无法行动，并清除燃烧、潮湿及两者的积蓄。冻结期间无法积累潮湿。解冻后进入霜裂，期间不能再次积累冻结。每100点有效火积蓄削减5秒霜裂。生命上限较低的敌人更容易被冻结。
 		Duration: 冻结时长
-		Cooldown: 冻结冷却
+		Cooldown: 霜裂时长
 	}
 }

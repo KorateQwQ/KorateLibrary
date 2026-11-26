@@ -217,6 +217,9 @@ namespace KL
 			KLNetModule.NetMessageType type = (KLNetModule.NetMessageType)reader.ReadByte();
 			switch (type)
 			{
+				case KLNetModule.NetMessageType.ElementStrike:
+                    DamageSystem.ElementStrikeSystem.Receive(reader, whoAmI);
+                    break;
 				case KLNetModule.NetMessageType.RPCFunction:
 				{
 					KLNetModule.HandleRPCFunction(reader,whoAmI);

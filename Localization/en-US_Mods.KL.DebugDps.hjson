@@ -1,0 +1,19 @@
+Title: Damage analysis
+AverageDps: Average DPS
+TotalDamage: Total damage
+Duration: Duration
+BossOnly: Boss damage only
+Pause: Pause
+Resume: Resume
+Clear: Clear
+Source: Damage source
+DamageHits: Damage / hits
+Share: Share
+Hits: hits
+Empty: No hits recorded
+EmptyBoss: Hit a boss or one of its parts to begin.
+EmptyAll: Hit an enemy to begin.
+Recording: Recording
+Paused: Paused
+Projectile: Projectile
+Item: Item

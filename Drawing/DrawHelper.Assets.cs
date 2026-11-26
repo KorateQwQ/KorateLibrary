@@ -145,23 +145,34 @@ public partial class DrawHelper : ModSystem
         {
             new VertexElement(0, VertexElementFormat.Vector2, VertexElementUsage.Position, 0),
             new VertexElement(8, VertexElementFormat.Vector4, VertexElementUsage.Color, 0),
-            new VertexElement(24, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 0)
+            new VertexElement(24, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 0)
         });
         public Vector2 Position;
         public Vector4 Color;
         public Vector3 TexCoord;
+        private float sectionWidth; // fourth component of TEXCOORD0 in Ribbon pass
 
         public CustomVertexInfo(Vector2 position, Color color, Vector3 texCoord)
         {
             Position = position;
             Color = color.ToVector4();
             TexCoord = texCoord;
+            sectionWidth = 1f;
         }
         public CustomVertexInfo(Vector2 position, Vector4 color, Vector3 texCoord)
         {
             Position = position;
             Color = color;
             TexCoord = texCoord;
+            sectionWidth = 1f;
+        }
+
+        public static void AddRibbonSection(List<CustomVertexInfo> bars, Vector2 top, Vector2 bottom,
+            Vector4 color, float u, float opacity)
+        {
+            float width = Vector2.Distance(top, bottom);
+            bars.Add(new CustomVertexInfo(top, color, new Vector3(u, 1, opacity)) { sectionWidth = width });
+            bars.Add(new CustomVertexInfo(bottom, color, new Vector3(u, 0, opacity)) { sectionWidth = width });
         }
 
         public VertexDeclaration VertexDeclaration

@@ -488,14 +488,19 @@ public partial class DrawHelper : ModSystem
     /// <param name="imageSize"></param>
     /// <param name="strength"></param>
     /// <param name="iteration"></param>
-    public static void GaussianBlur(Vector2 imageSize,float strength=1)
+    public static void GaussianBlur(Vector2 imageSize,float strength=1) => GaussianBlur(false, imageSize, strength);
+
+    internal static void GaussianBlur(bool linearSampling, Vector2 imageSize, float strength=1)
     {
         bloom.Parameters["ImageSize"].SetValue(imageSize);
         bloom.Parameters["strength"].SetValue(strength);
-        bloom.CurrentTechnique.Passes[0].Apply();
+        bloom.CurrentTechnique.Passes[linearSampling ? 4 : 0].Apply();
     }
     
     public static void GaussianBlurTwice(Vector2 imageSize,float strength=1,float strength2 = 1,Texture2D LastResult = null, float LastResultScale = 1)
+        => GaussianBlurTwice(false, imageSize, strength, strength2, LastResult, LastResultScale);
+
+    internal static void GaussianBlurTwice(bool linearSampling, Vector2 imageSize,float strength=1,float strength2 = 1,Texture2D LastResult = null, float LastResultScale = 1)
     {
         bloom.Parameters["ImageSize"].SetValue(imageSize);
         bloom.Parameters["strength"].SetValue(strength);
@@ -503,7 +508,7 @@ public partial class DrawHelper : ModSystem
         bloom.Parameters["scale"].SetValue(LastResultScale);
 
         Main.graphics.GraphicsDevice.Textures[1] = LastResult;
-        bloom.CurrentTechnique.Passes[1].Apply();
+        bloom.CurrentTechnique.Passes[linearSampling ? 5 : 1].Apply();
     }
 
     internal static void DrawOverflowColorEffect()

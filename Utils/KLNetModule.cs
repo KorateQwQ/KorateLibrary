@@ -30,7 +30,8 @@ public static class KLNetModule
     public enum NetMessageType : byte
     {
         RPCFunction,
-        Property
+        Property,
+        ElementStrike
     }
     
     public enum NetSendType : byte

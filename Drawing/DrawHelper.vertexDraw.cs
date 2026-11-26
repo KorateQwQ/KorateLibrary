@@ -371,6 +371,22 @@ public partial class DrawHelper : ModSystem
         //绘制调试相关
         bool useRforAlpha = false /*使用颜色R通道作为透明度，这对纯灰度图来说可以正确的使用non模式绘制*/, bool debugPoint = false)
     {
+        TrailEffect(mainTex, topPoints, null, startColor, endColor, maxWidth, endWidth, startAlpha, endAlpha,
+            drawTimes, blendState, uTime, imageScale, attachPoint, attachRotation, threshold, edge, edgeColor,
+            clipMask, maskScale, maskTime, useRforAlpha, debugPoint);
+    }
+
+    // 可选的逐点半宽；保留原重载的签名与默认行为，供时间采样轨迹额外按空间距离收尖。
+    public static void TrailEffect(Texture2D mainTex, Vector2[] topPoints, float[] widths, Vector4 startColor, Vector4 endColor,
+        float maxWidth = 5f, float endWidth = 5f, float startAlpha = 1f,
+        float endAlpha = 1f, int drawTimes = 1, int blendState = 0, Vector2? uTime = null, Vector2? imageScale = null,
+        Vector2 attachPoint = default, float attachRotation = 0f,
+        float threshold = 0.5f, float edge = 0, Vector4? edgeColor = null, Texture2D clipMask = null,
+        Vector2? maskScale = null, Vector2 maskTime = default,
+        bool useRforAlpha = false, bool debugPoint = false, bool premultiplyOpacity = false)
+    {
+        if (widths != null && widths.Length != topPoints.Length)
+            throw new ArgumentException("Trail widths must match the point count.", nameof(widths));
         if (mainTex == null)
         {
             Main.NewText("Get Null Tex in TrailEffect", Color.Red);
@@ -382,6 +398,19 @@ public partial class DrawHelper : ModSystem
         maskScale ??= Vector2.One;
         edgeColor ??= Vector4.One;
 
+        // A stationary trail has no ribbon. Repeated samples remain in the history
+        // (their indices represent age), but must never produce NaN normals.
+        Vector2 firstTangent = Vector2.Zero;
+        for (int i = 1; i < topPoints.Length; i++)
+        {
+            firstTangent = topPoints[i - 1] - topPoints[i];
+            if (firstTangent.LengthSquared() > 0.000001f)
+                break;
+        }
+        if (firstTangent.LengthSquared() <= 0.000001f)
+            return;
+        Vector2 lastTangent = firstTangent;
+
         // 把所有的点都生成出来，按照顺序
         List<CustomVertexInfo> bars = new List<CustomVertexInfo>();
         List<CustomVertexInfo> triangleList = new List<CustomVertexInfo>();
@@ -390,7 +419,8 @@ public partial class DrawHelper : ModSystem
         {
             //if (坐标组[i] == Vector2.Zero) break;
 
-            float width = MathHelper.Lerp(maxWidth, endWidth, (float)i / topPoints.Length);
+            float factor = i / (float)(topPoints.Length - 1);
+            float width = widths == null ? MathHelper.Lerp(maxWidth, endWidth, factor) : widths[i];
 
             var normalDir = Vector2.Zero;
             //if (normalDir == Vector2.Zero) break;
@@ -402,16 +432,27 @@ public partial class DrawHelper : ModSystem
             {
                 normalDir = topPoints[i - 1] - topPoints[i];
             }
+            if (normalDir.LengthSquared() <= 0.000001f)
+                normalDir = lastTangent;
+            else
+                lastTangent = normalDir;
             normalDir = normalDir.RotatedBy(attachRotation);
 
             {
                 normalDir = Vector2.Normalize(new Vector2(-normalDir.Y, normalDir.X));
                 
-                var factor = i / (float)topPoints.Length; //(float)坐标组.Length;
                 //var color = new Color(255, 123, 35, 255);//Color.Lerp(Color.White,Color.Red , factor);//Projectile.GetFairyQueenWeaponsColor(0f)//从头部到尾部渐变颜色
                 var lerpAlpha = MathHelper.Lerp(startAlpha, endAlpha, factor); //从头部到尾部越来越透明
                 if(lerpAlpha<0) lerpAlpha = 0;
                 var color = Vector4.Lerp(startColor, endColor, factor);
+                // VertexDraw applies Texcoord.z to alpha only. Premultiplied callers
+                // also apply that spatial opacity to RGB, exactly once.
+                if (premultiplyOpacity)
+                {
+                    color.X *= lerpAlpha;
+                    color.Y *= lerpAlpha;
+                    color.Z *= lerpAlpha;
+                }
 
                 var trans = Main.GameViewMatrix != null ? Main.GameViewMatrix.TransformationMatrix : Matrix.Identity;
                 if (debugPoint)
@@ -430,10 +471,9 @@ public partial class DrawHelper : ModSystem
                         new Rectangle(0, 0, 1, 1), Color.Blue, 0f, new Vector2(0.5f, 0.5f), 5f, SpriteEffects.None, 0f);
                 }
 
-                bars.Add(new CustomVertexInfo(attachPoint + topPoints[i].RotatedBy(attachRotation) + normalDir* width * trans.M11, color,
-                    new Vector3(factor, 1, lerpAlpha))); //最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
-                bars.Add(new CustomVertexInfo(attachPoint + topPoints[i].RotatedBy(attachRotation) + normalDir * -width * trans.M11, color,
-                    new Vector3(factor, 0, lerpAlpha))); //(float)Math.Sqrt(factor)
+                CustomVertexInfo.AddRibbonSection(bars,
+                    attachPoint + topPoints[i].RotatedBy(attachRotation) + normalDir* width * trans.M11,
+                    attachPoint + topPoints[i].RotatedBy(attachRotation) + normalDir * -width * trans.M11, color, factor, lerpAlpha);
             }
         }
 
@@ -503,7 +543,7 @@ public partial class DrawHelper : ModSystem
             vertexDraw.Parameters["useRforAlpha"].SetValue(useRforAlpha);
 
             Main.graphics.GraphicsDevice.Textures[0] = mainTex;
-            vertexDraw.CurrentTechnique.Passes[0].Apply();
+            vertexDraw.CurrentTechnique.Passes["Ribbon"].Apply();
 
             for (int i = 0; i < drawTimes; i++)
                 Main.graphics.GraphicsDevice.DrawUserPrimitives(PrimitiveType.TriangleList, triangleList.ToArray(), 0,
@@ -520,6 +560,19 @@ public partial class DrawHelper : ModSystem
 
     //顶点绘制，通过上下两组顶点确定贴图绘制位置从而绘制条带。
     public static void VertexDrawEffect(Texture2D mainTex, Vector2[] topPoints,Vector2[] bottomPoints,  Color startColor, Color endColor, 
+        float startAlpha = 1f, float endAlpha = 0.1f, int drawTimes = 1, int blendState = 0, Vector2? uTime = null, Vector2? imageScale = null,
+        Vector2 attachPoint = default, float attachRotation = 0f,
+        float threshold = 0.5f, float edge = 0, Vector4? edgeColor = null, Texture2D clipMask = null,
+        Vector2? maskScale = null, Vector2 maskTime = default,
+        bool useRforAlpha = false, bool debugPoint = false)
+    {
+        VertexDrawEffect(mainTex, topPoints, bottomPoints, startColor.ToVector4(), endColor.ToVector4(),
+            startAlpha, endAlpha, drawTimes, blendState, uTime, imageScale, attachPoint, attachRotation,
+            threshold, edge, edgeColor, clipMask, maskScale, maskTime, useRforAlpha, debugPoint);
+    }
+
+    // 浮点颜色保留大于 1 的 RGB，供 HDR bloom 使用。
+    public static void VertexDrawEffect(Texture2D mainTex, Vector2[] topPoints, Vector2[] bottomPoints, Vector4 startColor, Vector4 endColor,
         float startAlpha = 1f, float endAlpha = 0.1f, int drawTimes = 1, int blendState = 0, Vector2? uTime = null, Vector2? imageScale = null,
         //可以附着于某个位置。如果附着对象还涉及旋转时，这个参数很有用
         Vector2 attachPoint = default,float attachRotation = 0f,
@@ -549,7 +602,7 @@ public partial class DrawHelper : ModSystem
             var factor = i / (float)topPoints.Length; //(float)坐标组.Length;
             //var color = new Color(255, 123, 35, 255);//Color.Lerp(Color.White,Color.Red , factor);//Projectile.GetFairyQueenWeaponsColor(0f)//从头部到尾部渐变颜色
             var lerpAlpha = MathHelper.Lerp(startAlpha, endAlpha, factor); //从头部到尾部越来越透明
-            var color = Color.Lerp(startColor, endColor, factor);
+            var color = Vector4.Lerp(startColor, endColor, factor);
 
             var trans = Main.GameViewMatrix != null ? Main.GameViewMatrix.TransformationMatrix : Matrix.Identity;
             if (debugPoint)
@@ -564,10 +617,9 @@ public partial class DrawHelper : ModSystem
                     new Rectangle(0, 0, 1, 1), Color.Blue, 0f, new Vector2(0.5f, 0.5f), 5f, SpriteEffects.None, 0f);
             }
 
-            bars.Add(new CustomVertexInfo(attachPoint + topPoints[i].RotatedBy(attachRotation), color,
-                new Vector3(/*贴图uv，factor取值从0到1意味着uv的x坐标为0-1*/factor, /*贴图uv，固定为1意味着是上端顶点*/1, lerpAlpha))); //最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
-            bars.Add(new CustomVertexInfo(attachPoint + bottomPoints[i].RotatedBy(attachRotation) , color,
-                new Vector3(/*贴图uv，factor取值从0到1意味着uv的x坐标为0-1*/factor, /*贴图uv，固定为0意味着是下端顶点*/0, lerpAlpha))); //(float)Math.Sqrt(factor)
+            CustomVertexInfo.AddRibbonSection(bars,
+                attachPoint + topPoints[i].RotatedBy(attachRotation),
+                attachPoint + bottomPoints[i].RotatedBy(attachRotation), color, factor, lerpAlpha);
         }
 
         if (bars.Count > 2)
@@ -636,7 +688,7 @@ public partial class DrawHelper : ModSystem
             vertexDraw.Parameters["useRforAlpha"].SetValue(useRforAlpha);
 
             Main.graphics.GraphicsDevice.Textures[0] = mainTex;
-            vertexDraw.CurrentTechnique.Passes[0].Apply();
+            vertexDraw.CurrentTechnique.Passes["Ribbon"].Apply();
 
             for (int i = 0; i < drawTimes; i++)
                 Main.graphics.GraphicsDevice.DrawUserPrimitives(PrimitiveType.TriangleList, triangleList.ToArray(), 0,
@@ -653,6 +705,42 @@ public partial class DrawHelper : ModSystem
     
     //需要手动计算出所有顶点的位置。只包含一组顶点，每间隔一个对于顶点的上下位置。
     public static void VertexDrawEffect(Texture2D mainTex, Vector2[] topPoints, Color startColor, Color endColor,
+        float startAlpha = 1f, float endAlpha = 0.1f, int drawTimes = 1, int blendState = 0, Vector2? uTime = null, Vector2? imageScale = null,
+        Vector2 attachPoint = default, float attachRotation = 0f,
+        float threshold = 0.5f, float edge = 0, Vector4? edgeColor = null, Texture2D clipMask = null,
+        Vector2? maskScale = null, Vector2 maskTime = default,
+        bool useRforAlpha = false, bool debugPoint = false)
+    {
+        VertexDrawEffect(mainTex, topPoints, startColor.ToVector4(), endColor.ToVector4(),
+            startAlpha, endAlpha, drawTimes, blendState, uTime, imageScale, attachPoint, attachRotation,
+            threshold, edge, edgeColor, clipMask, maskScale, maskTime, useRforAlpha, debugPoint);
+    }
+
+    // 交错排列的上下顶点同样支持 HDR 颜色。
+    public static void VertexDrawEffect(Texture2D mainTex, Vector2[] topPoints, Vector4 startColor, Vector4 endColor,
+        float startAlpha = 1f, float endAlpha = 0.1f, int drawTimes = 1, int blendState = 0, Vector2? uTime = null, Vector2? imageScale = null,
+        Vector2 attachPoint = default, float attachRotation = 0f,
+        float threshold = 0.5f, float edge = 0, Vector4? edgeColor = null, Texture2D clipMask = null,
+        Vector2? maskScale = null, Vector2 maskTime = default, bool useRforAlpha = false, bool debugPoint = false)
+    {
+        DrawRibbonWithTailFade(mainTex, topPoints, startColor, endColor, 1f, startAlpha, endAlpha, drawTimes, blendState,
+            uTime, imageScale, attachPoint, attachRotation, threshold, edge, edgeColor, clipMask, maskScale, maskTime, useRforAlpha, debugPoint);
+    }
+
+    // tailFadeStart 为归一化截面序号。1 保留原透明度，较小的值使尾段平滑淡出。
+    public static void DrawRibbonWithTailFade(Texture2D mainTex, Vector2[] topPoints, Vector4 startColor, Vector4 endColor, float tailFadeStart,
+        float startAlpha = 1f, float endAlpha = 0.1f, int drawTimes = 1, int blendState = 0, Vector2? uTime = null, Vector2? imageScale = null,
+        Vector2 attachPoint = default, float attachRotation = 0f,
+        float threshold = 0.5f, float edge = 0, Vector4? edgeColor = null, Texture2D clipMask = null,
+        Vector2? maskScale = null, Vector2 maskTime = default, bool useRforAlpha = false, bool debugPoint = false)
+    {
+        DrawRibbonWithOpacity(mainTex, topPoints, startColor, endColor, tailFadeStart, null, startAlpha, endAlpha, drawTimes, blendState,
+            uTime, imageScale, attachPoint, attachRotation, threshold, edge, edgeColor, clipMask, maskScale, maskTime, useRforAlpha, debugPoint);
+    }
+
+    // sectionOpacity 按局部空间的截面中点取样，只调制透明度。
+    public static void DrawRibbonWithOpacity(Texture2D mainTex, Vector2[] topPoints, Vector4 startColor, Vector4 endColor, float tailFadeStart,
+        Func<Vector2, float> sectionOpacity,
         float startAlpha = 1f, float endAlpha = 0.1f, int drawTimes = 1, int blendState = 0, Vector2? uTime = null, Vector2? imageScale = null,
         //可以附着于某个位置。如果附着对象还涉及旋转时，这个参数很有用
         Vector2 attachPoint = default,float attachRotation = 0f,
@@ -682,7 +770,7 @@ public partial class DrawHelper : ModSystem
             var factor = i / (float)topPoints.Length; //(float)坐标组.Length;
             //var color = new Color(255, 123, 35, 255);//Color.Lerp(Color.White,Color.Red , factor);//Projectile.GetFairyQueenWeaponsColor(0f)//从头部到尾部渐变颜色
             var lerpAlpha = MathHelper.Lerp(startAlpha, endAlpha, factor); //从头部到尾部越来越透明
-            var color = Color.Lerp(startColor, endColor, factor);
+            var color = Vector4.Lerp(startColor, endColor, factor);
 
             var trans = Main.GameViewMatrix != null ? Main.GameViewMatrix.TransformationMatrix : Matrix.Identity;
             if (debugPoint)
@@ -697,10 +785,15 @@ public partial class DrawHelper : ModSystem
                     new Rectangle(0, 0, 1, 1), Color.Blue, 0f, new Vector2(0.5f, 0.5f), 5f, SpriteEffects.None, 0f);
             }
 
-            bars.Add(new CustomVertexInfo(attachPoint + topPoints[i].RotatedBy(attachRotation), color,
-                new Vector3(1-factor, 1, lerpAlpha))); //最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
-            bars.Add(new CustomVertexInfo(attachPoint +topPoints[i+1].RotatedBy(attachRotation) , color,
-                new Vector3(1-factor, 0, lerpAlpha))); //(float)Math.Sqrt(factor)
+            float fadeStartIndex = tailFadeStart * (topPoints.Length - 2);
+            if (i > fadeStartIndex)
+                lerpAlpha *= MathHelper.SmoothStep(1f, 0f, (i - fadeStartIndex) / (topPoints.Length - 2 - fadeStartIndex));
+            if (sectionOpacity != null)
+                lerpAlpha *= sectionOpacity((topPoints[i] + topPoints[i + 1]) * 0.5f);
+
+            CustomVertexInfo.AddRibbonSection(bars,
+                attachPoint + topPoints[i].RotatedBy(attachRotation),
+                attachPoint +topPoints[i+1].RotatedBy(attachRotation), color, 1 - factor, lerpAlpha);
         }
 
         if (bars.Count > 2)
@@ -769,7 +862,7 @@ public partial class DrawHelper : ModSystem
             vertexDraw.Parameters["useRforAlpha"].SetValue(useRforAlpha);
 
             Main.graphics.GraphicsDevice.Textures[0] = mainTex;
-            vertexDraw.CurrentTechnique.Passes[0].Apply();
+            vertexDraw.CurrentTechnique.Passes["Ribbon"].Apply();
 
             for (int i = 0; i < drawTimes; i++)
                 Main.graphics.GraphicsDevice.DrawUserPrimitives(PrimitiveType.TriangleList, triangleList.ToArray(), 0,
@@ -822,10 +915,9 @@ public partial class DrawHelper : ModSystem
                     new Rectangle(0, 0, 1, 1), Color.Blue, 0f, new Vector2(0.5f, 0.5f), 5f, SpriteEffects.None, 0f);
             }
 
-            bars.Add(new CustomVertexInfo(topPoints[i], color * lerpAlpha,
-                new Vector3(factor, 1, lerpAlpha))); //最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
-            bars.Add(new CustomVertexInfo(bottomPoints[i], color * lerpAlpha,
-                new Vector3(factor, 0, lerpAlpha))); //(float)Math.Sqrt(factor)
+            CustomVertexInfo.AddRibbonSection(bars,
+                topPoints[i],
+                bottomPoints[i], (color * lerpAlpha).ToVector4(), factor, lerpAlpha);
         }
 
         if (bars.Count > 2)
@@ -880,7 +972,7 @@ public partial class DrawHelper : ModSystem
             }
 
             Main.graphics.GraphicsDevice.Textures[0] = mainTex;
-            vertexDraw.CurrentTechnique.Passes[0].Apply();
+            vertexDraw.CurrentTechnique.Passes["Ribbon"].Apply();
 
             for (int i = 0; i < drawTimes; i++)
                 Main.graphics.GraphicsDevice.DrawUserPrimitives(PrimitiveType.TriangleList, triangleList.ToArray(), 0,
@@ -1011,10 +1103,9 @@ public partial class DrawHelper : ModSystem
                     new Rectangle(0, 0, 1, 1), Color.Blue, 0f, new Vector2(0.5f, 0.5f), 5f, SpriteEffects.None, 0f);
             }
 
-            bars.Add(new CustomVertexInfo(attachPoint + torwardsVector[i].RotatedBy(attachRotation)+move, color,
-                new Vector3(/*贴图uv，factor取值从0到1意味着uv的x坐标为0-1*/factor, /*贴图uv，固定为1意味着是上端顶点*/1, lerpAlpha))); //最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
-            bars.Add(new CustomVertexInfo(attachPoint + torwardsVector[i].RotatedBy(attachRotation)-move , color,
-                new Vector3(/*贴图uv，factor取值从0到1意味着uv的x坐标为0-1*/factor, /*贴图uv，固定为0意味着是下端顶点*/0, lerpAlpha))); //(float)Math.Sqrt(factor)
+            CustomVertexInfo.AddRibbonSection(bars,
+                attachPoint + torwardsVector[i].RotatedBy(attachRotation)+move,
+                attachPoint + torwardsVector[i].RotatedBy(attachRotation)-move, color.ToVector4(), factor, lerpAlpha);
         }
 
         if (bars.Count > 2)
@@ -1083,7 +1174,7 @@ public partial class DrawHelper : ModSystem
             vertexDraw.Parameters["useRforAlpha"].SetValue(useRforAlpha);
 
             Main.graphics.GraphicsDevice.Textures[0] = mainTex;
-            vertexDraw.CurrentTechnique.Passes[0].Apply();
+            vertexDraw.CurrentTechnique.Passes["Ribbon"].Apply();
 
             for (int i = 0; i < drawTimes; i++)
                 Main.graphics.GraphicsDevice.DrawUserPrimitives(PrimitiveType.TriangleList, triangleList.ToArray(), 0,

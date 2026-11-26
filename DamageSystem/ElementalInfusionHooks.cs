@@ -1,114 +1,63 @@
-using KL.Buffs.ElementalDebuff;
+using KL.Utils;
 
 namespace KL.DamageSystem;
 
-/// <summary>
-/// 玩家元素附着会影响没有附着的弹幕以及武器。
-/// </summary>
+/// <summary>一次攻击的元素和基础积蓄。只指定元素时只产生元素伤害。</summary>
+public readonly record struct ElementInfusion
+{
+    public ElementType Element { get; }
+    public float Buildup { get; }
+
+    public ElementInfusion(ElementType element, float buildup = 0)
+    {
+        if (!Enum.IsDefined(element) || element == ElementType.None && buildup != 0)
+            throw new ArgumentOutOfRangeException(nameof(element));
+        if (!float.IsFinite(buildup) || buildup is < 0 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(buildup));
+        Element = element;
+        Buildup = buildup;
+    }
+
+    public static implicit operator ElementInfusion(ElementType element) => new(element);
+}
+
 public class ElementalInfusionPlayer : ModPlayer
 {
-    public ElementType InfusionElement;
+    internal readonly ElementBuildupBatch MeleeAttack = new();
+    internal ulong LastReceivedStrike;
+    public ElementInfusion InfusionElement;
+    public int BurnDamage = 1;
+    public override void ResetEffects() { InfusionElement = default; BurnDamage = 1; }
+}
 
-    public override void ResetEffects()
-    {
-        InfusionElement = ElementType.None;
-        //InfusionElement = ElementType.Fire;
-        base.ResetEffects();
-    }
+/// <summary>一次攻击共用的积蓄记录。体节按主体和生成代次合并，各元素独立。</summary>
+public sealed class ElementBuildupBatch
+{
+    private HashSet<(int Anchor, int Generation, ElementType Element)> claims;
 
-    public override void ModifyHitNPCWithItem(Item item, NPC target, ref NPC.HitModifiers modifiers)
-    {
-        // 规则：只有当攻击本体没有元素时，才补全为玩家附着元素
-        if (item.GetGlobalItem<ElementalGlobalItem>().InfusionElement == ElementType.None)
-        {
-            ElementHitInfoHelper.TryAttachElementTag(ref modifiers, InfusionElement);
-        }
-        
-        base.ModifyHitNPCWithItem(item, target, ref modifiers);
-    }
-
-    public override void ModifyHitNPCWithProj(Projectile proj, NPC target, ref NPC.HitModifiers modifiers)
-    {
-        //modifiers.FlatBonusDamage += 500;
-        // 规则：只有当攻击本体没有元素时，才补全为玩家附着元素
-        if (proj.GetGlobalProjectile<ElementalGlobalProjectile>().InfusionElement == ElementType.None)
-        {
-            ElementHitInfoHelper.TryAttachElementTag(ref modifiers, InfusionElement, proj.GetGlobalProjectile<ElementalGlobalProjectile>().SuppressBuildup);
-        }
-        
-        
-        /*//测试效果。
-        if (target.HasBuff<ElementalAffliction_Electrocuted>())
-        {
-            modifiers.FinalDamage *= 2;
-        }
-        
-        if (proj.DamageType == DamageClass.Melee)
-        {
-            //modifiers.FlatBonusDamage += target.lifeMax / 10f;
-
-            ElementHitInfoHelper.TryAttachElementTag(ref modifiers, ElementType.Fire);
-        }
-        if (proj.DamageType == DamageClass.Magic)
-        {
-            ElementHitInfoHelper.TryAttachElementTag(ref modifiers, ElementType.Ice);
-        }
-
-        if (proj.DamageType == DamageClass.Ranged)
-        {
-            ElementHitInfoHelper.TryAttachElementTag(ref modifiers, ElementType.Water);
-        }*/
-
-        base.ModifyHitNPCWithProj(proj, target, ref modifiers);
-    }
+    public void Reset() => claims?.Clear();
+    internal bool TryClaim(FireBurnHit hit, ElementType element) =>
+        (claims ??= new()).Add((hit.AnchorIndex, hit.AnchorGeneration, element));
+    internal void Release(FireBurnHit hit, ElementType element) =>
+        claims.Remove((hit.AnchorIndex, hit.AnchorGeneration, element));
 }
 
 public class ElementalGlobalProjectile : GlobalProjectile
 {
-    public ElementType InfusionElement;
-    public bool SuppressBuildup;
-    /// <summary>每次有效命中增加的冻结点数（0..100），由技能赋值；默认0，不从伤害推算。</summary>
-    public float FreezeBuildup;
-
+    public ElementInfusion InfusionElement;
     public override bool InstancePerEntity => true;
+    private ElementBuildupBatch attack;
+    public ElementBuildupBatch BuildupBatch => attack ??= new();
+    /// <summary>一个弹幕默认算一次攻击。持续射线在每次付费脉冲开始时调用。</summary>
+    public void BeginBuildupBatch() => attack?.Reset();
 
-    public override void ModifyHitNPC(Projectile projectile, NPC target, ref NPC.HitModifiers modifiers)
-    {
-        // 规则：攻击本体自带元素时，优先使用本体元素
-        ElementHitInfoHelper.TryAttachElementTag(ref modifiers, InfusionElement, SuppressBuildup);
-        base.ModifyHitNPC(projectile, target, ref modifiers);
-    }
-
-    public override void OnHitNPC(Projectile projectile, NPC target, NPC.HitInfo hit, int damageDone)
-    {
-        if (projectile.owner != Main.myPlayer || FreezeBuildup <= 0) return;
-        Player owner = Main.player[projectile.owner];
-        ElementType element = InfusionElement == ElementType.None
-            ? owner.GetModPlayer<ElementalInfusionPlayer>().InfusionElement : InfusionElement;
-        if (element == ElementType.Ice)
-            owner.GetModPlayer<FreezeBuildupPlayer>().Request(target, FreezeBuildup, damageDone);
-    }
+    internal static ElementInfusion Resolve(ElementInfusion own, int owner) => own.Element == ElementType.None && (uint)owner < Main.maxPlayers
+        ? Main.player[owner].GetModPlayer<ElementalInfusionPlayer>().InfusionElement : own;
 }
 
 public class ElementalGlobalItem : GlobalItem
 {
-    public ElementType InfusionElement;
-    public float FreezeBuildup;
-
+    public override void UseAnimation(Item item, Player player) => player.GetModPlayer<ElementalInfusionPlayer>().MeleeAttack.Reset();
+    public ElementInfusion InfusionElement;
     public override bool InstancePerEntity => true;
-
-    public override void ModifyHitNPC(Item item, Player player, NPC target, ref NPC.HitModifiers modifiers)
-    {
-        // 规则：攻击本体自带元素时，优先使用本体元素
-        ElementHitInfoHelper.TryAttachElementTag(ref modifiers, InfusionElement);
-        base.ModifyHitNPC(item, player, target, ref modifiers);
-    }
-
-    public override void OnHitNPC(Item item, Player player, NPC target, NPC.HitInfo hit, int damageDone)
-    {
-        ElementType element = InfusionElement == ElementType.None
-            ? player.GetModPlayer<ElementalInfusionPlayer>().InfusionElement : InfusionElement;
-        if (element == ElementType.Ice)
-            player.GetModPlayer<FreezeBuildupPlayer>().Request(target, FreezeBuildup, damageDone);
-    }
 }

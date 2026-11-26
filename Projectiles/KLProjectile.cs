@@ -11,7 +11,11 @@ public abstract class KLProjectile : ModProjectile
     /// <summary>
     /// 弹幕默认元素元素
     /// </summary>
-    public ElementType InfusionElement;
+    public ElementInfusion InfusionElement
+    {
+        get => Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().InfusionElement;
+        set => Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().InfusionElement = value;
+    }
 
     //拖尾位置，弹幕的中心
     public Vector2 [] OldCenter;
@@ -55,10 +59,6 @@ public abstract class KLProjectile : ModProjectile
     {
         if (!_born)
         {
-            if (InfusionElement != ElementType.None)
-            {
-                Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().InfusionElement = InfusionElement;
-            }
             _born = true;
             OnSpawn_AllClient();
             if (HeldInfo.IsHeld && HasAuthority())

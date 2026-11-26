@@ -3,7 +3,7 @@ namespace KL.Dusts.Fire;
 public class FireDust : KLBasicDust
 {
     private const string RequestId = "KL:FireDust";
-    // 序列帧本体乘 HDR 倍率，柔光交给与弹幕共用的 Projectiles.After Bloom
+    // 序列帧本体乘 HDR 倍率，柔光交给与弹幕共用的 指定图层 Bloom
     private static float Hdr => 2.2f;
 
     public override bool PreDraw(Dust dust) => false;
@@ -12,15 +12,14 @@ public class FireDust : KLBasicDust
     {
         int type = dust.type;
         object data = dust.customData;
-        // 同组只切换一次批次；与弹幕和其他粒子共用 Projectiles.After 的 Bloom
-        LayerDrawRequestSystem.RequestBloom(RequestId, LayerDrawRequestSystem.DrawTargetLayer.Projectiles,
-            LayerDrawRequestSystem.DrawTiming.After, context =>
+        // 同组只切换一次批次；与弹幕和其他粒子共用 指定图层 的 Bloom
+        RequestDustBloom(dust, RequestId, context =>
         {
             if (context.IsFirst) EndBeginDraw(0, 1, ss: SamplerState.LinearClamp);
             if (dust.active && dust.type == type && ReferenceEquals(dust.customData, data))
                 DrawFire(dust);
             if (context.IsLast) EndBeginDraw();
-        }, order: LayerDrawRequestSystem.DustOrder);
+        });
     }
 
     private void DrawFire(Dust dust)

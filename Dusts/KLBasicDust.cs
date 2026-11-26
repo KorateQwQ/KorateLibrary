@@ -9,6 +9,18 @@ public abstract class KLBasicDust : ModDust
     public Texture2D MainTexture = null;
     public TextureTowards textureTowards = TextureTowards.Right;
     public bool ShouldBloom = false;
+
+    public readonly record struct BloomPlacement(LayerDrawRequestSystem.DrawTargetLayer Layer, LayerDrawRequestSystem.DrawTiming Timing)
+    {
+        public static BloomPlacement AfterProjectiles => new(LayerDrawRequestSystem.DrawTargetLayer.Projectiles, LayerDrawRequestSystem.DrawTiming.After);
+        public static BloomPlacement BeforeOverPlayers => new(LayerDrawRequestSystem.DrawTargetLayer.OverPlayers, LayerDrawRequestSystem.DrawTiming.Before);
+    }
+
+    protected static void RequestDustBloom(Dust dust, string id, Action<LayerDrawRequestSystem.DrawRequestContext> draw)
+    {
+        var placement = dust.customData is DustInfo info ? info.Bloom : BloomPlacement.AfterProjectiles;
+        LayerDrawRequestSystem.RequestBloom(id, placement.Layer, placement.Timing, draw, order: LayerDrawRequestSystem.DustOrder);
+    }
     
     public enum TextureTowards
     {
@@ -37,6 +49,13 @@ public abstract class KLBasicDust : ModDust
     public static void SpawnDustsCircle(Vector2 position, int dustType,int spawnAmount, Vector2? velocity = null, float rotRange = 1,
         float lifeTime = 60, Color? color = null, Vector2? scale = null,float startDistance = 0, float startOffset = 0,
         Vector2 scaleOffset = default, int lifeOffset = 0, float velocityOffset = 0,Entity attachedEntity = null,object dustData = null)
+        => SpawnDustsCircle(BloomPlacement.AfterProjectiles, position, dustType, spawnAmount, velocity, rotRange, lifeTime,
+            color, scale, startDistance, startOffset, scaleOffset, lifeOffset, velocityOffset, attachedEntity, dustData);
+
+    public static void SpawnDustsCircle(BloomPlacement bloom, Vector2 position, int dustType, int spawnAmount, Vector2? velocity = null,
+        float rotRange = 1, float lifeTime = 60, Color? color = null, Vector2? scale = null, float startDistance = 0,
+        float startOffset = 0, Vector2 scaleOffset = default, int lifeOffset = 0, float velocityOffset = 0,
+        Entity attachedEntity = null, object dustData = null)
     {
         velocity??=Vector2.Zero;
         color??=Color.White;
@@ -54,12 +73,16 @@ public abstract class KLBasicDust : ModDust
             
             Vector2 finalScale = scale.Value +Main.rand.NextVector2Circular(scaleOffset.X,scaleOffset.Y);
             
-            SpawnDust(position + move * (startDistance+Main.rand.NextFloat(0,startOffset)),dustType,velocity * Main.rand.NextFloat(1-velocityOffset,1+velocityOffset),lifeTime+Main.rand.Next(-lifeOffset,lifeOffset),color,finalScale,attachedEntity,dustData);
+            SpawnDust(bloom, position + move * (startDistance+Main.rand.NextFloat(0,startOffset)),dustType,velocity * Main.rand.NextFloat(1-velocityOffset,1+velocityOffset),lifeTime+Main.rand.Next(-lifeOffset,lifeOffset),color,finalScale,attachedEntity,dustData);
         }
     }
     
     
     public static void SpawnDust(Vector2 position,int dustType,Vector2? velocity=null,float lifeTime = 60, Color? color = null,Vector2? scale = null,Entity attachedEntity = null,object dustData = null)
+        => SpawnDust(BloomPlacement.AfterProjectiles, position, dustType, velocity, lifeTime, color, scale, attachedEntity, dustData);
+
+    public static void SpawnDust(BloomPlacement bloom, Vector2 position, int dustType, Vector2? velocity = null,
+        float lifeTime = 60, Color? color = null, Vector2? scale = null, Entity attachedEntity = null, object dustData = null)
     {
         velocity??=Vector2.Zero;
         color??=Color.White;
@@ -68,7 +91,7 @@ public abstract class KLBasicDust : ModDust
         Dust dust =Dust.NewDustDirect(position, 0, 0, dustType, velocity.Value.X, velocity.Value.Y, 0, color.Value, 1);
         dust.velocity = velocity.Value;
         dust.position = position;
-        dust.customData = new DustInfo(lifeTime,scale.Value,attachedEntity);
+        dust.customData = new DustInfo(lifeTime,scale.Value,attachedEntity) { Bloom = bloom };
         
         ModDust modDust = DustLoader.GetDust(dust.type);
         if (modDust != null)
@@ -86,6 +109,7 @@ public abstract class KLBasicDust : ModDust
     
     public class DustInfo
     {
+        public BloomPlacement Bloom = BloomPlacement.AfterProjectiles;
         public float CurrentLifeTime = 0;
         public float LifeTime = 0;
         public float LifeProgress = 0;
@@ -127,12 +151,11 @@ public abstract class KLBasicDust : ModDust
         if (!ShouldBloom) return;
         int type = dust.type;
         object data = dust.customData;
-        LayerDrawRequestSystem.RequestBloom(GetType().FullName,
-            LayerDrawRequestSystem.DrawTargetLayer.Projectiles, LayerDrawRequestSystem.DrawTiming.After, () =>
+        RequestDustBloom(dust, GetType().FullName, _ =>
             {
                 if (dust.active && dust.type == type && ReferenceEquals(dust.customData, data))
                     DrawBloom(dust);
-            }, order: LayerDrawRequestSystem.DustOrder);
+            });
     }
 
     public override bool PreDraw(Dust dust) => false;

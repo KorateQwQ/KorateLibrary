@@ -26,45 +26,10 @@ public class ElementBuildUpSystem : ModSystem
     /// </summary>
     public override void Load()
     {
-        ElementBuildupBuffRegistry.Register(
-            ElementType.Fire,
-            ModContent.BuffType<ElementalAffliction_Fire>(),
-            600,
-            CommonPredict,
-            x => x,
-            0.05f,
-            ModifyFireBuildUp,
-            OnHit_Fire);
-
-        // 冰：标准100点条。攻击来源传入各自积蓄量；未配置来源默认不积蓄。
-        // 积蓄与 CD 统一挂到元素锚点，多部位 Boss 共享一套冻结状态。
-        ElementBuildupBuffRegistry.RegisterHitCount(
-            ElementType.Ice,
-            ModContent.BuffType<ElementalAffliction_Freeze>(),
-            FreezeDuration,
-            FreezeCapacity,
-            0f,
-            FreezePredict,
-            ModifyFreezeBuildUp,
-            routeToAnchor: true);
-
-        ElementBuildupBuffRegistry.Register(
-            ElementType.Lightning,
-            ModContent.BuffType<ElementalAffliction_Electrocuted>(),
-            600,
-            CommonPredict,
-            x => x,
-            0.05f,
-            ModifyLightningBuildUp);
-
-        ElementBuildupBuffRegistry.Register(
-            ElementType.Water,
-            ModContent.BuffType<ElementalAffliction_Wet>(),
-            600,
-            CommonPredict,
-            x => x,
-            0.05f,
-            ModifyWetBuildUp);
+        ElementBuildupBuffRegistry.Register(ElementType.Fire, ModContent.BuffType<ElementalAffliction_Fire>(), FireBurnNPC.DurationTicks, CommonPredict);
+        ElementBuildupBuffRegistry.Register(ElementType.Ice, ModContent.BuffType<ElementalAffliction_Freeze>(), FreezeDuration, FreezePredict, routeToAnchor: true);
+        ElementBuildupBuffRegistry.Register(ElementType.Lightning, ModContent.BuffType<ElementalAffliction_Electrocuted>(), 600, CommonPredict);
+        ElementBuildupBuffRegistry.Register(ElementType.Water, ModContent.BuffType<ElementalAffliction_Wet>(), WaterExposureNPC.DurationTicks, CommonPredict);
 
         KLTerms.Register(new KLTerm(FreezeTermIcon, new Color(143, 227, 255),
             () => Language.GetTextValue("Mods.KL.Terms.Freeze.Name"),
@@ -78,36 +43,17 @@ public class ElementBuildUpSystem : ModSystem
 
         KLTerms.Register(new KLTerm("KL/Drawing/Snippets/Icons/WaterIcon", new Color(102, 195, 232),
             () => Language.GetTextValue("Mods.KL.Terms.Wet.Name"),
-            () => Language.GetTextValue("Mods.KL.Terms.Wet.Description"),
+            () => Language.GetTextValue("Mods.KL.Terms.Wet.Description", WaterExposureNPC.Capacity),
             () => [(Language.GetTextValue("Mods.KL.Terms.Wet.Duration"), (WaterExposureNPC.DurationTicks / 60f).ToString("0.##"), Language.GetTextValue("Mods.KL.Terms.Seconds"))],
             () => Language.GetTextValue("Mods.KL.Terms.Categories.Mechanic")));
 
+        KLTerms.Register(new KLTerm("KL/Drawing/Snippets/Icons/FireIcon", new Color(255, 143, 90),
+            () => Language.GetTextValue("Mods.KL.Terms.Burning.Name"),
+            () => Language.GetTextValue("Mods.KL.Terms.Burning.Description", FireBurnNPC.Capacity),
+            () => [(Language.GetTextValue("Mods.KL.Terms.Burning.Duration"), (FireBurnNPC.DurationTicks / 60f).ToString("0.##"), Language.GetTextValue("Mods.KL.Terms.Seconds"))],
+            () => Language.GetTextValue("Mods.KL.Terms.Categories.Mechanic")));
+
         base.Load();
-    }
-
-    void ModifyFireBuildUp(ElementBuildupContext context, ref ElementBuildupBuffRegistry.BuildUpApplyInfo applyInfo)
-    {
-        // 默认逻辑会根据注册信息施加 debuff；如需自定义可在此修改 applyInfo
-    }
-
-    void OnHit_Fire(ElementBuildupContext context)
-    {
-        
-    }
-
-    void ModifyFreezeBuildUp(ElementBuildupContext context, ref ElementBuildupBuffRegistry.BuildUpApplyInfo applyInfo)
-    {
-        // 默认逻辑会根据注册信息施加 debuff；如需自定义可在此修改 applyInfo
-    }
-
-    void ModifyLightningBuildUp(ElementBuildupContext context, ref ElementBuildupBuffRegistry.BuildUpApplyInfo applyInfo)
-    {
-        // 默认逻辑会根据注册信息施加 debuff；如需自定义可在此修改 applyInfo
-    }
-
-    void ModifyWetBuildUp(ElementBuildupContext context, ref ElementBuildupBuffRegistry.BuildUpApplyInfo applyInfo)
-    {
-        // 默认逻辑会根据注册信息施加 debuff；如需自定义可在此修改 applyInfo
     }
 
     /// <summary>

@@ -1,4 +1,4 @@
-Projectiles: {
+﻿Projectiles: {
 	DrawTestProj.DisplayName: Draw Test Proj
 	WindCircle.DisplayName: Wind Circle
 	FireWind.DisplayName: Fire Wind
@@ -69,7 +69,13 @@ Buffs: {
 Terms: {
 	Wet: {
 		Name: Wet
-		Description: Triggers when Water buildup is full. Further Water hits maintain its duration. Water and Fire rapidly consume each other's status without building up a new one during the reaction. Ice attacks do not consume Wet.
+		Description: At {0} Wet buildup, removes Burning and its buildup. Further Water application renews Wet. Wet doubles Freeze buildup.
+		Duration: Duration cap
+	}
+
+	Burning: {
+		Name: Burning
+		Description: At {0} Burning buildup, ignites the enemy for damage over time and clears Wet, Freeze and both buildups. Further Fire application renews Burning. Burning removes an extra 0.5s of Frost Fracture per second. Enemies with lower maximum health ignite more easily.
 		Duration: Duration cap
 	}
 
@@ -82,8 +88,8 @@ Terms: {
 
 	Freeze: {
 		Name: Freeze
-		Description: When freeze buildup reaches {0}, the enemy is frozen and cannot act. Thawing starts a freeze cooldown, during which no buildup accumulates. Enemies with lower maximum health are easier to freeze.
+		Description: At {0} Freeze buildup, freezes the enemy, preventing actions and clearing Burning, Wet and both buildups. Wet cannot build up while frozen. Thawing starts Frost Fracture, which prevents further Freeze buildup. Every 100 effective Fire buildup removes 5s of Frost Fracture. Enemies with lower maximum health freeze more easily.
 		Duration: Duration
-		Cooldown: Cooldown
+		Cooldown: Frost Fracture
 	}
 }

@@ -123,26 +123,46 @@ float4 GaussianblurTwice(float2 coords : TEXCOORD0, float4 inputColor : COLOR0) 
 
 }
 
-//提取render中亮度大于1的像素
+// Pair adjacent taps through LinearClamp. The rounded legacy 5x5 kernel is
+// almost separable; these nine reads retain its total weight (0.9997).
+// Keep the original passes for callers that use Point sampling or spaced texels.
+float4 GaussianLinear(float2 uv)
+{
+    float2 texel = 1.0 / ImageSize;
+    float2 axis = texel * (1.0 + 0.0219 / 0.1202);
+    float2 corner = texel * (1.0 + 0.0133 / 0.0729);
+    float4 value = tex2D(uImage0, uv) * 0.1621;
+    value += (tex2D(uImage0, uv + float2(axis.x, 0))
+            + tex2D(uImage0, uv - float2(axis.x, 0))
+            + tex2D(uImage0, uv + float2(0, axis.y))
+            + tex2D(uImage0, uv - float2(0, axis.y))) * 0.1202;
+    value += (tex2D(uImage0, uv + corner) + tex2D(uImage0, uv - corner)
+            + tex2D(uImage0, uv + float2(corner.x, -corner.y))
+            + tex2D(uImage0, uv + float2(-corner.x, corner.y))) * 0.0892;
+    return value;
+}
+
+float4 GaussianLinearDown(float2 coords : TEXCOORD0, float4 inputColor : COLOR0) : COLOR0
+{
+    return GaussianLinear(coords) * inputColor * strength;
+}
+
+float4 GaussianLinearUp(float2 coords : TEXCOORD0, float4 inputColor : COLOR0) : COLOR0
+{
+    float inverseScale = scale != 0 ? 1.0 / scale : 0;
+    return GaussianLinear(coords) * strength2
+        + tex2D(uImage1, 0.5 + (coords - 0.5) * inverseScale) * strength;
+}
+
+// RGB in the capture is already weighted by coverage. For a covered sample,
+// max(alpha * rgb - alpha, 0) == alpha * max(rgb - 1, 0), channel by channel.
 float4 DrawOverflowColor(float2 coords : TEXCOORD0, float4 inputColor : COLOR0) : COLOR0
 {
     float4 color = tex2D(uImage0, coords);
-
-    // 计算感知亮度
-    float brightness = Luminance(color);
-    if (brightness>1)
-    {
-        // 提取大于1的亮度部分，使用smooth过渡避免硬边缘
-        float bloomFactor = saturate((brightness - 1.0) * 0.5); // 0.5控制过渡柔和度
-        float4 bloomColor = color * bloomFactor;
-    
-        // 保持alpha通道
-        bloomColor.a = color.a;
-        return color;
-    }
-
-    return float4(0, 0, 0, 0);
-
+    // Zero coverage with nonzero RGB is legacy additive radiance. Its alpha
+    // denotes zero occlusion, so it cannot be used to recover a source color.
+    float white = color.a > 0.0 ? color.a : 1.0;
+    return float4(max(color.rgb - white, 0.0), 0.0);
 }
 
 //提取render中小于等于1的像素
@@ -182,5 +202,13 @@ technique Technique1
     pass Underflow
     {
         PixelShader = compile ps_3_0 DrawUnderflowColor();
+    }
+    pass LinearDown
+    {
+        PixelShader = compile ps_3_0 GaussianLinearDown();
+    }
+    pass LinearUp
+    {
+        PixelShader = compile ps_3_0 GaussianLinearUp();
     }
 }

@@ -26,5 +26,6 @@ public class ElementalAffliction_Wet : ElementaiAffictionDebuff
         npc.GetGlobalNPC<ElementalGlobalNPC>().SetAffliction(ElementType.Water, true);
         base.Update(npc, ref buffIndex);
     }
+
     
 }

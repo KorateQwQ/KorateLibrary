@@ -176,3 +176,9 @@ D:\Documents\My Games\Terraria\tModLoader\ModSources\KL\Effects\Content\ThreeD\I
 Message at 2026/6/6 16:18:26: Importing IceCone3D.fx with Microsoft.Xna.Framework.Content.Pipeline.EffectImporter
 Message at 2026/6/6 16:18:26: Processing IceCone3D.fx with Microsoft.Xna.Framework.Content.Pipeline.Processors.EffectProcessor
 Message at 2026/6/6 16:18:26: Compiling IceCone3D.xnb
+Message at 2026/11/21 17:33:21: Importing Bloom.fx with Microsoft.Xna.Framework.Content.Pipeline.EffectImporter
+Message at 2026/11/21 17:33:21: Processing Bloom.fx with Microsoft.Xna.Framework.Content.Pipeline.Processors.EffectProcessor
+Message at 2026/11/21 17:33:21: Compiling Bloom.xnb
+Message at 2026/11/21 17:33:21: Importing VertexDraw.fx with Microsoft.Xna.Framework.Content.Pipeline.EffectImporter
+Message at 2026/11/21 17:33:21: Processing VertexDraw.fx with Microsoft.Xna.Framework.Content.Pipeline.Processors.EffectProcessor
+Message at 2026/11/21 17:33:21: Compiling VertexDraw.xnb

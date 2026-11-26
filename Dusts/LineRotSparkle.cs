@@ -27,14 +27,13 @@ public class LineRotSparkle : KLBasicDust
         int type = dust.type;
         object data = dust.customData;
         // 同 id 的请求合并成一组：首项切到 Immediate 以便逐个设置 HDR，末项恢复默认批次
-        LayerDrawRequestSystem.RequestBloom(RequestId, LayerDrawRequestSystem.DrawTargetLayer.Projectiles,
-            LayerDrawRequestSystem.DrawTiming.After, context =>
+        RequestDustBloom(dust, RequestId, context =>
             {
                 if (context.IsFirst) EndBeginDraw(0, 1, ss: SamplerState.LinearClamp);
                 if (dust.active && dust.type == type && ReferenceEquals(dust.customData, data))
                     DrawLine(dust);
                 if (context.IsLast) EndBeginDraw();
-            }, order: LayerDrawRequestSystem.DustOrder);
+            });
     }
 
     private static void DrawLine(Dust dust)

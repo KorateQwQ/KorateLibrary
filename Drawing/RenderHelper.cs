@@ -46,6 +46,7 @@ public class RenderHelper : ModSystem
         GraphicsDevice device = Main.graphics.GraphicsDevice;
         int width = Math.Max(1, Main.screenWidth);
         int height = Math.Max(1, Main.screenHeight);
+        bool complete = false;
         try
         {
             Render = new RenderTarget2D(device, width, height,
@@ -59,27 +60,26 @@ public class RenderHelper : ModSystem
 
             width = Math.Max(1, device.PresentationParameters.BackBufferWidth);
             height = Math.Max(1, device.PresentationParameters.BackBufferHeight);
+            // Only the filtered glow pyramid uses FP16. Keep captures and shared scene
+            // scratch targets at FP32, preserving their coverage and other postprocess users.
             for (int i = 0; i < BloomDownSample.Length; i++)
             {
                 BloomDownSample[i] = new RenderTarget2D(device, Math.Max(1, width >> i), Math.Max(1, height >> i),
-                    false, SurfaceFormat.Vector4, DepthFormat.None);
+                    false, SurfaceFormat.HalfVector4, DepthFormat.None);
             }
 
             for (int i = 0; i < BloomUpSample.Length; i++)
             {
                 int shift = BloomUpSample.Length - 1 - i;
                 BloomUpSample[i] = new RenderTarget2D(device, Math.Max(1, width >> shift), Math.Max(1, height >> shift),
-                    false, SurfaceFormat.Vector4, DepthFormat.None);
+                    false, SurfaceFormat.HalfVector4, DepthFormat.None);
             }
-        }
-        catch
-        {
-            // A failed allocation must not leave an apparently usable, partial target set.
-            DisposeTargets(DetachRenderTargets());
-            throw;
+            complete = true;
         }
         finally
         {
+            // Release partial allocations without catching or suppressing the original error.
+            if (!complete) DisposeTargets(DetachRenderTargets());
             RenderPerformanceDiagnostics.RecordAllocation(allocationStart);
         }
     }
@@ -135,7 +135,7 @@ public class RenderHelper : ModSystem
         height = Math.Max(1, device.PresentationParameters.BackBufferHeight);
         for (int i = 0; i < BloomDownSample.Length; i++)
         {
-            if (!TargetMatches(BloomDownSample[i], device, Math.Max(1, width >> i), Math.Max(1, height >> i)))
+            if (!TargetMatches(BloomDownSample[i], device, Math.Max(1, width >> i), Math.Max(1, height >> i), SurfaceFormat.HalfVector4))
             {
                 CreateRender();
                 return;
@@ -144,7 +144,7 @@ public class RenderHelper : ModSystem
         for (int i = 0; i < BloomUpSample.Length; i++)
         {
             int shift = BloomUpSample.Length - 1 - i;
-            if (!TargetMatches(BloomUpSample[i], device, Math.Max(1, width >> shift), Math.Max(1, height >> shift)))
+            if (!TargetMatches(BloomUpSample[i], device, Math.Max(1, width >> shift), Math.Max(1, height >> shift), SurfaceFormat.HalfVector4))
             {
                 CreateRender();
                 return;
@@ -152,9 +152,10 @@ public class RenderHelper : ModSystem
         }
     }
 
-    private static bool TargetMatches(RenderTarget2D target, GraphicsDevice device, int width, int height) =>
+    private static bool TargetMatches(RenderTarget2D target, GraphicsDevice device, int width, int height,
+        SurfaceFormat format = SurfaceFormat.Vector4) =>
         target != null && !target.IsDisposed && ReferenceEquals(target.GraphicsDevice, device) &&
-        target.Width == width && target.Height == height;
+        target.Width == width && target.Height == height && target.Format == format;
 
     //将screenTarget保存至screenTargetSwap,注意请一次性保存并重新绘制，中间不能再插入一次保存。
     public static void SaveScreenTarget(Effect shader = null)

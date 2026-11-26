@@ -3,7 +3,7 @@ namespace KL.Dusts.Fire;
 public class FireDust2 : KLBasicDust
 {
     private const string RequestId = "KL:FireDust2";
-    // 同 FireDust：序列帧本体乘 HDR 倍率，柔光交给与弹幕共用的 Projectiles.After Bloom（原先另叠的 Spark 光斑由 Bloom 代替）。
+    // 同 FireDust：序列帧本体乘 HDR 倍率，柔光交给与弹幕共用的 指定图层 Bloom（原先另叠的 Spark 光斑由 Bloom 代替）。
     // FireDust2.png 是直通 alpha，AlphaBlend 下改用预乘版（伊蕾娜 Tools/FireBurstPreview/premultiply_textures.py 生成）
     private static float Hdr => 2.8f;
     private static Texture2D premultiplied;
@@ -20,15 +20,14 @@ public class FireDust2 : KLBasicDust
     {
         int type = dust.type;
         object data = dust.customData;
-        // 同组只切换一次批次；与弹幕和其他粒子共用 Projectiles.After 的 Bloom
-        LayerDrawRequestSystem.RequestBloom(RequestId, LayerDrawRequestSystem.DrawTargetLayer.Projectiles,
-            LayerDrawRequestSystem.DrawTiming.After, context =>
+        // 同组只切换一次批次；与弹幕和其他粒子共用 指定图层 的 Bloom
+        RequestDustBloom(dust, RequestId, context =>
         {
             if (context.IsFirst) EndBeginDraw(0, 1, ss: SamplerState.LinearClamp);
             if (dust.active && dust.type == type && ReferenceEquals(dust.customData, data))
                 DrawFire(dust);
             if (context.IsLast) EndBeginDraw();
-        }, order: LayerDrawRequestSystem.DustOrder);
+        });
     }
 
     private void DrawFire(Dust dust)

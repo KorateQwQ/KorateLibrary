@@ -1,0 +1,59 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Content;
+using SDL2;
+
+using var game = new Probe(args[0],args[1]);
+game.RunOneFrame();
+if (!game.Checked) throw new Exception("Probe did not draw");
+sealed class Probe : Game {
+// INSERT_VERTEX
+    readonly string root, output;
+    public bool Checked;
+    public Probe(string root,string output) {
+        this.root=root; this.output=output;
+        _ = new GraphicsDeviceManager(this){PreferredBackBufferWidth=384, PreferredBackBufferHeight=160,GraphicsProfile=GraphicsProfile.HiDef};
+        IsFixedTimeStep=false; SDL.SDL_HideWindow(Window.Handle); Hidden();
+    }
+    void Hidden() {
+        var f=(SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if(!f.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN)||f.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN)) throw new Exception("Visible preview");
+    }
+    protected override void Draw(GameTime time) {
+        Hidden(); if(Checked)return;
+        var gd=GraphicsDevice;
+        using var content=new ContentManager(Services,root);
+        var fx=content.Load<Effect>("Effects/Content/VertexDraw");
+        using var target=new RenderTarget2D(gd,384,160);
+        using var stripe=new Texture2D(gd,1,256);
+        stripe.SetData(Enumerable.Range(0,256).Select(y=>new Color(1f,.45f,.8f)*MathHelper.Clamp(1-MathF.Abs(y-127.5f)/16,0,1)).ToArray());
+        Color[] Render(string pass,bool flipped,bool tapered) {
+            Hidden();gd.SetRenderTarget(target);gd.Clear(Color.Black);
+            gd.BlendState=BlendState.Opaque;gd.DepthStencilState=DepthStencilState.None;gd.RasterizerState=RasterizerState.CullNone;
+            gd.Textures[0]=stripe;gd.SamplerStates[0]=SamplerState.LinearClamp;
+            fx.Parameters["uTransform"].SetValue(Matrix.CreateOrthographicOffCenter(0,384,160,0,0,1));
+            fx.Parameters["ImageScale"].SetValue(Vector2.One);fx.Parameters["useTime"].SetValue(false);
+            fx.Parameters["useRforAlpha"].SetValue(false);fx.Parameters["shouldClip"].SetValue(false);
+            fx.CurrentTechnique.Passes[pass].Apply();
+            List<CustomVertexInfo> pairs=new(), tris=new();
+            for(int i=0;i<5;i++) {
+                float x=16+i*88, mid=72+i*3, half=tapered?56-i*14:24;
+                CustomVertexInfo.AddRibbonSection(pairs,new(x,mid-half),new(x,mid+half),Vector4.One,i/4f,1f);
+                if(i==0)continue;
+                var a=pairs[^4];var b=pairs[^3];var c=pairs[^2];var d=pairs[^1];
+                tris.AddRange(flipped?new[]{a,b,d,a,d,c}:new[]{a,b,c,c,b,d});
+            }
+            gd.DrawUserPrimitives(PrimitiveType.TriangleList,tris.ToArray(),0,tris.Count/3);
+            gd.SetRenderTarget(null);var pixels=new Color[384*160];target.GetData(pixels);
+            if(!flipped && tapered){using var stream=File.Create(Path.Combine(output,pass+".png"));target.SaveAsPng(stream,384,160);}
+            return pixels;
+        }
+        int MaxDiff(Color[] a,Color[] b)=>a.Zip(b,(x,y)=>Math.Abs(x.R-y.R)).Max();
+        var old=MaxDiff(Render("ColorBar",false,true),Render("ColorBar",true,true));
+        var fixedDiff=MaxDiff(Render("Ribbon",false,true),Render("Ribbon",true,true));
+        var constant=MaxDiff(Render("ColorBar",false,false),Render("Ribbon",false,false));
+        if(old<100||fixedDiff>2||constant>2)throw new Exception($"unexpected pixel deltas {old}/{fixedDiff}/{constant}");
+        Console.WriteLine($"Diagonal flip maximum red-channel change: old {old}, fixed {fixedDiff}; constant-width change {constant}.");
+        Checked=true;Exit();
+    }
+}

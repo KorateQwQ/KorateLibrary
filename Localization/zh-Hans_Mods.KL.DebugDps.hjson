@@ -1,0 +1,19 @@
+Title: 伤害分析
+AverageDps: 平均 DPS
+TotalDamage: 总伤害
+Duration: 统计时长
+BossOnly: 仅统计 Boss 伤害
+Pause: 暂停
+Resume: 继续
+Clear: 清空
+Source: 伤害来源
+DamageHits: 伤害 / 命中
+Share: 占比
+Hits: 次
+Empty: 尚无命中记录
+EmptyBoss: 命中 Boss 或其部位后开始统计。
+EmptyAll: 命中敌人后开始统计。
+Recording: 记录中
+Paused: 已暂停
+Projectile: 弹幕
+Item: 物品
