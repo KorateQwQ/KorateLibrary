@@ -93,7 +93,7 @@ public sealed class FireBurnNPC : GlobalNPC
         if (attack?.TryClaim(hit, ElementType.Fire) == false) return false;
         // damageDone 为实际命中结算值；以主体最大生命为分母，50% 对应整条 100 点积蓄（180 tick 附着预算）。
         double damagePoints = damageDone * (Capacity / DamageIgnitionFraction) / anchor.lifeMax;
-        return anchorState.ApplyToAnchor(anchor, player, points, dotDamage, false, damagePoints, true, hit.WasBurning);
+        return anchorState.ApplyToAnchor(anchor, player, points, dotDamage, hit, damagePoints: damagePoints, allowDefeated: true);
     }
 
     public bool ApplyExposure(NPC npc, int player, int ticks, int damage, bool ignite = false)
@@ -106,17 +106,17 @@ public sealed class FireBurnNPC : GlobalNPC
             || !Main.player[player].active || Main.player[player].dead || ticks <= 0) return false;
         if (CaptureHit(npc) is not { } hit || attack?.TryClaim(hit, ElementType.Fire) == false) return false;
         NPC anchor = Main.npc[hit.AnchorIndex];
-        return anchor.GetGlobalNPC<FireBurnNPC>().ApplyToAnchor(anchor, player, BuildupFromTicks(ticks), damage, ignite);
+        return anchor.GetGlobalNPC<FireBurnNPC>().ApplyToAnchor(anchor, player, BuildupFromTicks(ticks), damage, hit, ignite);
     }
 
-    private bool ApplyToAnchor(NPC npc, int player, float points, int damage, bool ignite,
-        double damagePoints = 0, bool allowDefeated = false, bool wasBurningAtHit = false)
+    internal bool ApplyToAnchor(NPC npc, int player, float points, int damage, FireBurnHit hit, bool ignite = false,
+        double damagePoints = 0, bool allowDefeated = false)
     {
         // 时间保底与伤害补偿取较大值，不相加；体节合并由发起端按主体只提交一次保证。
-        double gain = Math.Min(Capacity, Math.Max(points, damagePoints));
+        double gain = Math.Min(Capacity, Math.Max(points, damagePoints) * ElementalStatusRules.BuildupMultiplier(ElementType.Fire, hit));
         int buff = ModContent.BuffType<ElementalAffliction_Fire>();
         managesProgress = true;
-        if (!ignite && !(allowDefeated ? wasBurningAtHit : npc.HasBuff(buff)))
+        if (!ignite && !hit.WasBurning)
         {
             // 使用与冻结相同的闲置期限。
             double accumulated = Main.GameUpdateCount - lastExposureHit >= ExposureIdleResetTicks ? 0 : exposure;
@@ -130,7 +130,7 @@ public sealed class FireBurnNPC : GlobalNPC
                 return false;
             }
         }
-        bool wasBurning = npc.HasBuff(buff) || wasBurningAtHit;
+        bool wasBurning = npc.HasBuff(buff) || hit.WasBurning;
         if (!npc.active || npc.life <= 0)
         {
             if (!allowDefeated) return false;

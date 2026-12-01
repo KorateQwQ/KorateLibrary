@@ -3,7 +3,7 @@ namespace Terraria
 {
     public class NPC
     {
-        public int type, whoAmI, realLife = -1;
+        public int type, whoAmI, realLife = -1, life = 100;
         public bool boss, active = true, friendly;
         public struct HitInfo { }
     }

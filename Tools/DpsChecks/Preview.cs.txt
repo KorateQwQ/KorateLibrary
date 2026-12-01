@@ -67,7 +67,7 @@ internal sealed class Preview : Game
             {
                 for(int hit=0;hit<7;hit++) capture.Record(new(i!=4,801+i),state=="long"?int.MaxValue:3900/(i+1),true,true);
             }
-            for(int i=0;i<1659;i++) capture.Advance();
+            for(int i=0;i<1659;i++) capture.EndTick(bossPresent: true);
         }
         capture.Recording=state!="paused";
         string[] cn=["伊蕾娜的法杖","冰锥术","火焰射线","水球","近战物品"];
@@ -95,6 +95,7 @@ internal sealed class Preview : Game
     protected override void UnloadContent() { pixel.Dispose(); base.UnloadContent(); }
     public static void Main(string[] args)
     {
+        if (args.Contains("--logic")) { Checks.Run(); Checks.Builds(args[0]); return; }
         using var preview=new Preview(args[0],args[1]);
         preview.Run();
     }

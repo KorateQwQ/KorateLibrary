@@ -58,7 +58,8 @@ public sealed class WaterExposureNPC : GlobalNPC
             double fixedGain = points;
             double damageGain = anchor.lifeMax > 0
                 ? Math.Max(0, damageDone) * (double)Capacity / (anchor.lifeMax * FireBurnNPC.DamageIgnitionFraction) : 0;
-            accumulated = Math.Min(Capacity, accumulated + Math.Max(fixedGain, damageGain));
+            double gain = Math.Max(fixedGain, damageGain) * ElementalStatusRules.BuildupMultiplier(ElementType.Water, hit);
+            accumulated = Math.Min(Capacity, accumulated + gain);
             state.exposure = accumulated;
             state.lastExposureHit = Main.GameUpdateCount;
             if (accumulated + 1e-5 >= Capacity)

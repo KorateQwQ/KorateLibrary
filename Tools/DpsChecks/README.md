@@ -4,17 +4,17 @@
 
 ## 使用
 
-- 进入世界后按 **F8** 开关，可在控制设置中重绑“伤害分析（Debug）”。首次打开开始采集，隐藏窗口继续采集。
+- 进入世界即开始采集本地命中。**F8** 随时查看或隐藏面板，可在控制设置中重绑。
 - 默认勾选“仅统计 Boss 伤害”；全部目标与 Boss 两本账同时保存，筛选可随时切换。
 - 标题区域拖动；列表用滚轮滚动或底部箭头翻页。暂停冻结采集和统计时间，清空同时重置两本账。重新进入世界清空记录。
-- 本地玩家参与击杀的 Boss 发放奖励后自动暂停，保留结算数值；继续测试时点“继续”，需要新一轮数据时先清空。
+- 出现 Boss 后自动清空两本账并开始新一场。场上最后一个 Boss 及其部位死亡或退场后冻结结果，保留到下一场。多个同时在场的 Boss 合算一场。手动暂停跨战斗有效，点击“继续”后恢复采集。
 - 按伤害降序列出弹幕/近战物品类型、命中次数、伤害、平均 DPS 和占比。同名弹幕以类型 ID 与模组内部名区分；悬停显示完整来源与精确伤害/命中数。大数显示 `M` / `B`（百万 / 十亿），汇总卡片悬停显示精确总伤害与平均 DPS。
 
 ## 统计口径和边界
 
 仅在本地玩家的 `ModPlayer.OnHitNPCWithProj` / `OnHitNPCWithItem` 中记录一次 `damageDone`。服务器、其他玩家、友方 NPC、零/负伤害和暂停状态不采集。不以弹幕基础攻击力或未结算的伤害估算。
 
-每本账从首次有效命中开始计时，平均 DPS = 累计伤害 / 录制期间经过的游戏时间；战斗中未命中的间隔继续计时。单机 Boss 奖励结算复用 `KLGameStateManager.OnBossLoot`，`killers` 包含本地玩家时请求暂停，两种筛选都生效。事件发生在 `StrikeNPC` 内，早于最后一击的 `OnHit`，因此在 `PostUpdateEverything` 再执行暂停，既计入最后一击，也不增加空闲 tick。不会根据某个体节的 `active` 状态另行猜测结算；部位死亡未触发奖励事件时继续记录。游戏暂停和手动暂停不推进。统计采用游戏更新时钟，这属于战斗数据；没有使用绘制次数或 UI 动画时间。两种筛选可能有不同的首次命中时间。
+每本账从该场首次符合筛选的有效命中开始计时，平均 DPS = 累计伤害 / 录制期间经过的游戏时间。每个游戏 tick 的命中处理结束后检查本地世界里存活的 Boss 和部位；最后一个退场时结算，保留致命一击。首个 Boss 命中也可开启一场，覆盖出现当帧被秒杀的情况。战斗中两次命中之间的间隔计入时间；游戏暂停和手动暂停期间冻结计时。
 
 Boss 判定依次检查 `boss`、tML 的 `ShouldBeCountedAsBoss`、原版独立部位、显式补充注册和可选的 Boss Checklist Boss 条目，并沿 `realLife` 查找共享生命主体。支持主体索引 0、死亡回调后的 inactive 主体、非法索引/循环防护；Eater 分裂后的身体/尾巴按原版类型识别。不会因为附近有 Boss 或出生来源是 Boss 就把小怪算成部位。探测怪、饿鬼不属于这里的部位清单。
 
@@ -30,6 +30,7 @@ Boss Checklist 数据复用 KL 已有查询结果，进入世界时缓存，只�
 dotnet build KL.csproj -c Release
 dotnet build KL.csproj -c Debug
 pwsh -NoProfile -File Tools/DpsChecks/run.ps1
+pwsh -NoProfile -File Tools/DpsChecks/run.ps1 -LogicOnly
 pwsh -NoProfile -File Tools/DpsChecks/verify-package.ps1
 ```
 
@@ -50,7 +51,7 @@ pwsh -NoProfile -File Tools/DpsChecks/verify-package.ps1
 
 预览输出位于 `.vissandbox/debug-dps/output`，全部为原生分辨率 PNG。`panel-zh.png` / `panel-4k-native.png` 是本次屏幕预览的未缩放裁剪，其他文件由上述命令直接重建。
 
-### Boss 奖励后自动暂停回归
+### 历史验证：Boss 奖励后自动暂停
 
 修复原实现只在手动暂停时停止累计时间的问题，直接订阅已有 StateManager 奖励事件，卸载时解除订阅。新增 11 项回归，共 56 项：奖励先于最后一击、最后一击及单次秒杀不漏记、暂停后经过 600 tick 数值不变、全部目标视图同样暂停、普通部位死亡不暂停、无本地参与的奖励不暂停、清空/跨世界清理待执行暂停，以及卸载取消订阅。旧实现会在“奖励后暂停”断言失败。此次只验证单机事件消费，没有添加或验证联网流程。
 

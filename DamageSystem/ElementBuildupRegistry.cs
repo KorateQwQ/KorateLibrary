@@ -8,14 +8,15 @@ namespace KL.DamageSystem;
 
 internal sealed class ElementBuildupContext
 {
-    public ElementBuildupContext(NPC target, ElementType element, NPC.HitInfo hit, int sourcePlayer = -1, float? hitCountGain = null, bool wetAtHit = false)
+    public ElementBuildupContext(NPC target, ElementType element, NPC.HitInfo hit, int sourcePlayer = -1, float? hitCountGain = null, FireBurnHit statusAtHit = default, bool diffusion = false)
     {
         Target = target;
         Element = element;
         Hit = hit;
         SourcePlayer = sourcePlayer;
         HitCountGain = hitCountGain;
-        WetAtHit = wetAtHit;
+        StatusAtHit = statusAtHit;
+        Diffusion = diffusion;
     }
 
     // 目标 NPC
@@ -28,7 +29,8 @@ internal sealed class ElementBuildupContext
     // 本次命中的信息（用于 onHit / predicate / modify 使用）
     public NPC.HitInfo Hit { get; set; }
     public int SourcePlayer { get; }
-    public bool WetAtHit { get; }
+    public FireBurnHit StatusAtHit { get; }
+    public bool Diffusion { get; }
     public float? HitCountGain { get; }
 }
 
@@ -117,8 +119,8 @@ internal static class ElementBuildupBuffRegistry
         float newBuildUpValue = context.HitCountGain.Value;
         if (context.Element == ElementType.Ice)
         {
-            float damageGain = context.Hit.Damage / (context.Target.lifeMax * ElementBuildUpSystem.FreezeDamageFraction) * maxBuildUpValue;
-            newBuildUpValue = Math.Max(newBuildUpValue, damageGain) * (context.WetAtHit ? 2f : 1f);
+            float damageGain = context.Diffusion ? 0f : context.Hit.Damage / (context.Target.lifeMax * ElementBuildUpSystem.FreezeDamageFraction) * maxBuildUpValue;
+            newBuildUpValue = Math.Max(newBuildUpValue, damageGain) * ElementalStatusRules.BuildupMultiplier(context.Element, context.StatusAtHit);
         }
 
         // 阈值非法时视为该规则未配置完成，直接跳过，避免出现除零或瞬间满额。

@@ -1,4 +1,4 @@
-param([string]$Tml = 'D:/Steam/steamapps/common/tModLoader')
+param([string]$Tml = 'D:/Steam/steamapps/common/tModLoader', [switch]$LogicOnly)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 Add-Type -LiteralPath (Join-Path $Tml 'Libraries/hjson/3.0.0/lib/netstandard1.3/Hjson.dll')
@@ -30,5 +30,6 @@ foreach ($entry in $entries) {
     [void]$project.Project.SelectSingleNode('ItemGroup').AppendChild($node)
 }
 $project.Save((Join-Path $preview 'Preview.csproj'))
-dotnet run --project (Join-Path $preview 'Preview.csproj') -- $repo (Join-Path $preview 'output')
+$mode = if ($LogicOnly) { '--logic' } else { '--preview' }
+dotnet run --project (Join-Path $preview 'Preview.csproj') -- $repo (Join-Path $preview 'output') $mode
 if ($LASTEXITCODE -ne 0) { throw 'DPS checks / FNA preview failed.' }

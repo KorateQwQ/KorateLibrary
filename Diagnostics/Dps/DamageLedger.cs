@@ -62,34 +62,45 @@ internal sealed class DamageLedger
 
 internal sealed class DamageCapture
 {
-    private bool pauseAfterHits;
+    private enum Encounter { None, Active, Finished }
+    private Encounter encounter;
+    private bool manuallyPaused = true;
+    internal bool AwaitingEncounter => !manuallyPaused && encounter != Encounter.Active;
     public DamageLedger All { get; } = new();
     public DamageLedger Bosses { get; } = new();
-    public bool Recording { get; set; }
+    public bool Recording
+    {
+        get => !manuallyPaused && encounter != Encounter.Finished;
+        set
+        {
+            manuallyPaused = !value;
+            if (value && encounter == Encounter.Finished) encounter = Encounter.None;
+        }
+    }
     public bool BossOnly { get; set; } = true;
     public long Tick { get; private set; }
     public DamageLedger Selected => BossOnly ? Bosses : All;
 
-    // NPCLoot (and OnBossLoot) runs inside StrikeNPC, before the final OnHit callback.
-    // Defer the pause until PostUpdateEverything so that hit is included, without adding an idle tick.
-    public void PauseAfterCurrentHits()
+    public void BeginEncounter()
     {
-        if (Recording) pauseAfterHits = true;
+        if (manuallyPaused || encounter == Encounter.Active) return;
+        Clear();
+        encounter = Encounter.Active;
     }
 
-    public void Advance()
+    public void EndTick(bool bossPresent)
     {
-        if (pauseAfterHits)
-        {
-            Recording = false;
-            pauseAfterHits = false;
-        }
+        if (bossPresent) BeginEncounter();
+        else if (encounter == Encounter.Active) encounter = Encounter.Finished;
         if (Recording) Tick++;
     }
 
     public void Record(DamageSource source, int damage, bool boss, bool localOwner)
     {
-        if (!Recording || !localOwner) return;
+        if (!localOwner || damage <= 0 || manuallyPaused) return;
+        // A newly spawned boss can die before the first world scan. Its OnHit still belongs to the new fight.
+        if (boss) BeginEncounter();
+        if (!Recording) return;
         All.Record(source, damage, Tick);
         if (boss) Bosses.Record(source, damage, Tick);
     }
@@ -99,7 +110,6 @@ internal sealed class DamageCapture
         All.Clear();
         Bosses.Clear();
         Tick = 0;
-        pauseAfterHits = false;
     }
 }
 #endif

@@ -1,6 +1,4 @@
 #if DEBUG
-using System.Collections.Generic;
-using KL.Utils;
 using SilkyUIFramework;
 using Terraria;
 using Terraria.GameInput;
@@ -13,43 +11,29 @@ public sealed class DpsSystem : ModSystem
 {
     internal static DamageCapture Capture { get; private set; } = new();
     internal static ModKeybind ToggleKey { get; private set; }
-    private static bool opened;
 
     public override void Load()
     {
         ToggleKey = KeybindLoader.RegisterKeybind(Mod, "DebugDps", "F8");
-        KLGameStateManager.OnBossLoot += OnBossLoot;
-    }
-
-    private static void OnBossLoot(NPC boss, List<int> killers, int realMaxHp)
-    {
-        if (killers.Contains(Main.myPlayer)) Capture.PauseAfterCurrentHits();
     }
 
     public override void OnWorldLoad()
     {
-        Reset();
+        Capture = new() { Recording = true };
         BossTargets.ImportChecklist();
     }
-    public override void OnWorldUnload() => Reset();
-
-    private static void Reset()
-    {
-        Capture = new();
-        opened = false;
-    }
+    public override void OnWorldUnload() => Capture = new();
 
     public override void Unload()
     {
-        KLGameStateManager.OnBossLoot -= OnBossLoot;
         ToggleKey = null;
         BossTargets.Clear();
-        Reset();
+        Capture = new();
     }
 
     public override void PostUpdateEverything()
     {
-        if (!Main.gameMenu && !Main.gamePaused) Capture.Advance();
+        if (!Main.gameMenu && !Main.gamePaused) Capture.EndTick(BossTargets.AnyLivingBoss());
     }
 
     internal static void Toggle()
@@ -57,11 +41,6 @@ public sealed class DpsSystem : ModSystem
         if (Main.dedServ || Main.gameMenu || SilkyUISystem.ServiceProvider == null) return;
         if (!SilkyUIRenderSystem.Instance.TryGetInstance<DpsPanel>(out var panel)) return;
         panel.Enabled = !panel.Enabled;
-        if (panel.Enabled && !opened)
-        {
-            Capture.Recording = true;
-            opened = true;
-        }
     }
 }
 
@@ -77,15 +56,20 @@ public sealed class DpsPlayer : ModPlayer
 
     public override void OnHitNPCWithProj(Projectile proj, NPC target, NPC.HitInfo hit, int damageDone)
     {
-        if (Main.dedServ || Player.whoAmI != Main.myPlayer || proj.owner != Main.myPlayer ||
-            !DpsSystem.Capture.Recording || target.friendly) return;
-        DpsSystem.Capture.Record(new(true, proj.type), damageDone, BossTargets.IsBoss(target), true);
+        if (proj.owner == Main.myPlayer) RecordHit(new(true, proj.type), target, damageDone);
     }
 
     public override void OnHitNPCWithItem(Item item, NPC target, NPC.HitInfo hit, int damageDone)
+        => RecordHit(new(false, item.type), target, damageDone);
+
+    private void RecordHit(DamageSource source, NPC target, int damageDone)
     {
-        if (Main.dedServ || Player.whoAmI != Main.myPlayer || !DpsSystem.Capture.Recording || target.friendly) return;
-        DpsSystem.Capture.Record(new(false, item.type), damageDone, BossTargets.IsBoss(target), true);
+        if (Main.dedServ || Player.whoAmI != Main.myPlayer || damageDone <= 0 || target.friendly) return;
+        var capture = DpsSystem.Capture;
+        bool boss = BossTargets.IsBoss(target);
+        // An add may take the first hit of a newly spawned encounter before the end-of-tick scan.
+        if (!boss && capture.AwaitingEncounter && BossTargets.AnyLivingBoss()) capture.BeginEncounter();
+        capture.Record(source, damageDone, boss, true);
     }
 }
 #endif

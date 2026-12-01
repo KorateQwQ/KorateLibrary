@@ -23,6 +23,7 @@ public class ElementalGlobalNPC : KLGlobalNpc
     {
         freezeCooldown = 0;
         freezeWasActive = false;
+        WindFreezeExtension = 0;
         burningFrostTicks = 0;
         freezeReductionRemainder = 0;
         base.SetDefaults(npc);
@@ -163,6 +164,7 @@ public class ElementalGlobalNPC : KLGlobalNpc
 
     // 距离可以再次积累冻结还需要多久，仅在冻结结束后开始计时。
     private int freezeCooldown;
+    internal int WindFreezeExtension;
     // 每两帧点燃多消耗一帧霜裂；余数不跨霜裂或熄火保留。
     private int burningFrostTicks;
     private double freezeReductionRemainder;
@@ -710,7 +712,7 @@ public class ElementalGlobalNPC : KLGlobalNpc
         if (element == ElementType.Fire) FireBurnNPC.ApplyPoints(receipt, sourcePlayer, hitCountGain.Value, 1, hit.Damage, attack);
         else if (element == ElementType.Water) WaterExposureNPC.ApplyPoints(receipt, sourcePlayer, hitCountGain.Value, hit.Damage, attack);
         else if (attack?.TryClaim(receipt, element) != false)
-            anchor.netUpdate |= ElementBuildupBuffRegistry.TryApply(new(anchor, element, hit, sourcePlayer, hitCountGain, receipt.WasWet));
+            anchor.netUpdate |= ElementBuildupBuffRegistry.TryApply(new(anchor, element, hit, sourcePlayer, hitCountGain, receipt));
     }
 
     /// <summary>

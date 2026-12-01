@@ -39,12 +39,21 @@ public static class BossTargets
         ChecklistParts.Clear();
     }
 
-    internal static bool IsBoss(NPC target)
+    internal static bool AnyLivingBoss()
+    {
+        for (int i = 0; i < Main.maxNPCs; i++)
+            if (Main.npc[i] is { active: true, friendly: false, life: > 0 } npc && IsBoss(npc, livingOnly: true))
+                return true;
+        return false;
+    }
+
+    internal static bool IsBoss(NPC target, bool livingOnly = false)
     {
         // OnHit runs after checkDead: do not reject an inactive target/root and lose the killing blow.
         // Bound traversal even for malformed realLife cycles. Index zero is a valid boss root.
         for (int hops = 0; target != null && hops < Main.maxNPCs; hops++)
         {
+            if (livingOnly && (!target.active || target.life <= 0)) return false;
             if (target.boss ||
                 (target.type >= 0 && target.type < NPCID.Sets.ShouldBeCountedAsBoss.Length &&
                  NPCID.Sets.ShouldBeCountedAsBoss[target.type]) ||

@@ -24,6 +24,21 @@ public readonly record struct ElementInfusion
 public class ElementalInfusionPlayer : ModPlayer
 {
     internal readonly ElementBuildupBatch MeleeAttack = new();
+    private readonly Dictionary<ulong, WindDiffusionPulse> windPulses = new();
+    private uint lastWindCleanup;
+
+    internal WindDiffusionPulse GetWindPulse(ulong id)
+    {
+        uint now = Main.GameUpdateCount;
+        if (now - lastWindCleanup >= 600) {
+            foreach (var pair in windPulses)
+                if (now - pair.Value.LastHitTick > 3600) windPulses.Remove(pair.Key);
+            lastWindCleanup = now;
+        }
+        if (!windPulses.TryGetValue(id, out var pulse)) windPulses[id] = pulse = new();
+        pulse.LastHitTick = now;
+        return pulse;
+    }
     internal ulong LastReceivedStrike;
     public ElementInfusion InfusionElement;
     public int BurnDamage = 1;
@@ -35,7 +50,18 @@ public sealed class ElementBuildupBatch
 {
     private HashSet<(int Anchor, int Generation, ElementType Element)> claims;
 
-    public void Reset() => claims?.Clear();
+    private static ulong nextWindId;
+    private ulong windId;
+    private uint windStart;
+    internal ulong WindId(bool repeating)
+    {
+        if (windId == 0 || repeating && Main.GameUpdateCount - windStart >= ElementalStatusRules.WindPulseTicks) {
+            windStart = Main.GameUpdateCount;
+            windId = ++nextWindId;
+        }
+        return windId;
+    }
+    public void Reset() { claims?.Clear(); windId = 0; }
     internal bool TryClaim(FireBurnHit hit, ElementType element) =>
         (claims ??= new()).Add((hit.AnchorIndex, hit.AnchorGeneration, element));
     internal void Release(FireBurnHit hit, ElementType element) =>

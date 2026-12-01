@@ -33,7 +33,7 @@ public class ElementBuildUpSystem : ModSystem
 
         KLTerms.Register(new KLTerm(FreezeTermIcon, new Color(143, 227, 255),
             () => Language.GetTextValue("Mods.KL.Terms.Freeze.Name"),
-            () => Language.GetTextValue("Mods.KL.Terms.Freeze.Description", FreezeCapacity),
+            () => Language.GetTextValue("Mods.KL.Terms.Freeze.Description", FreezeCapacity, ElementalStatusRules.ReplacementBuildupMultiplier * 100f),
             () =>
             [
                 (Language.GetTextValue("Mods.KL.Terms.Freeze.Duration"), (FreezeDuration / 60f).ToString("0.##"), Language.GetTextValue("Mods.KL.Terms.Seconds")),
@@ -43,13 +43,13 @@ public class ElementBuildUpSystem : ModSystem
 
         KLTerms.Register(new KLTerm("KL/Drawing/Snippets/Icons/WaterIcon", new Color(102, 195, 232),
             () => Language.GetTextValue("Mods.KL.Terms.Wet.Name"),
-            () => Language.GetTextValue("Mods.KL.Terms.Wet.Description", WaterExposureNPC.Capacity),
+            () => Language.GetTextValue("Mods.KL.Terms.Wet.Description", WaterExposureNPC.Capacity, ElementalStatusRules.ReplacementBuildupMultiplier * 100f, ElementalStatusRules.WetToFreezeBuildupMultiplier),
             () => [(Language.GetTextValue("Mods.KL.Terms.Wet.Duration"), (WaterExposureNPC.DurationTicks / 60f).ToString("0.##"), Language.GetTextValue("Mods.KL.Terms.Seconds"))],
             () => Language.GetTextValue("Mods.KL.Terms.Categories.Mechanic")));
 
         KLTerms.Register(new KLTerm("KL/Drawing/Snippets/Icons/FireIcon", new Color(255, 143, 90),
             () => Language.GetTextValue("Mods.KL.Terms.Burning.Name"),
-            () => Language.GetTextValue("Mods.KL.Terms.Burning.Description", FireBurnNPC.Capacity),
+            () => Language.GetTextValue("Mods.KL.Terms.Burning.Description", FireBurnNPC.Capacity, ElementalStatusRules.ReplacementBuildupMultiplier * 100f),
             () => [(Language.GetTextValue("Mods.KL.Terms.Burning.Duration"), (FireBurnNPC.DurationTicks / 60f).ToString("0.##"), Language.GetTextValue("Mods.KL.Terms.Seconds"))],
             () => Language.GetTextValue("Mods.KL.Terms.Categories.Mechanic")));
 

@@ -79,12 +79,13 @@ internal static class Checks
         system.OnWorldLoad();
         var player = new DpsPlayer();
         var projectile = new Projectile { type=1, owner=0 };
-        var target = new NPC { type=900, boss=true };
-        player.OnHitNPCWithProj(projectile,target,default,999);
-        Assert(DpsSystem.Capture.All.TotalDamage==0, "closed initial UI does not capture");
+        var ordinary = new NPC { type=1 };
+        player.OnHitNPCWithProj(projectile,ordinary,default,999);
+        Assert(DpsSystem.Capture.All.TotalDamage==999, "capture starts with UI never opened");
+        var target = Main.npc[0] = new NPC { type=900, boss=true };
         DpsSystem.Toggle();
         var capture = DpsSystem.Capture;
-        Assert(capture.Recording && capture.BossOnly, "open starts capture with boss filter enabled");
+        Assert(capture.Recording && capture.BossOnly && capture.All.TotalHits == 1, "opening only shows current capture");
         player.OnHitNPCWithProj(projectile,segment,default,600);
         player.OnHitNPCWithItem(new Item { type=1 },target,default,300);
         player.OnHitNPCWithProj(projectile,new NPC { type=1 },default,100);
@@ -130,64 +131,62 @@ internal static class Checks
         system.OnWorldUnload();
         Assert(!DpsSystem.Capture.Recording && DpsSystem.Capture.BossOnly && DpsSystem.Capture.All.TotalHits==0, "world reset");
 
-        // Reproduce the actual single-player order: StrikeNPC -> loot/rewards -> OnHit -> end of tick.
+        // Final hit arrives after death. The client may receive no loot event at all.
         system.OnWorldLoad();
-        DpsSystem.Toggle();
-        // The SUI stub persists across worlds; explicitly start this isolated capture.
         capture = DpsSystem.Capture;
-        capture.Recording = true;
         player.OnHitNPCWithProj(projectile, target, default, 600);
         for (int i = 0; i < 59; i++) system.PostUpdateEverything();
-        KL.Utils.KLGameStateManager.RaiseBossLoot(target, Main.myPlayer);
-        Assert(capture.Recording, "reward event must not discard the pending killing hit");
+        target.active = false;
         player.OnHitNPCWithProj(projectile, target, default, 300);
         system.PostUpdateEverything();
         Assert(!capture.Recording && capture.Bosses.TotalDamage == 900 && capture.Bosses.TotalHits == 2,
-            "boss rewards pause after the final projectile hit");
+            "last boss death freezes after final projectile hit without rewards");
         Assert(capture.Tick == 59 && capture.Bosses.Dps(capture.Tick) == 900,
             "boss reward completion adds no idle tick");
         for (int i = 0; i < 600; i++) system.PostUpdateEverything();
-        player.OnHitNPCWithProj(projectile, target, default, 500);
+        player.OnHitNPCWithProj(projectile, ordinary, default, 500);
         Assert(capture.Tick == 59 && capture.Bosses.TotalDamage == 900 && capture.Bosses.Dps(capture.Tick) == 900,
-            "DPS and damage remain frozen after boss rewards");
+            "DPS and damage remain frozen between encounters");
 
-        capture.Clear();
-        capture.Recording = true;
-        KL.Utils.KLGameStateManager.RaiseBossLoot(target, Main.myPlayer);
+        DpsSystem.Toggle();
+        Assert(!capture.Recording && capture.All.TotalDamage == 900, "viewing a finished fight preserves it");
         player.OnHitNPCWithItem(new Item { type=1 }, target, default, 1200);
         system.PostUpdateEverything();
         Assert(!capture.Recording && capture.Bosses.TotalDamage == 1200 && capture.Bosses.TotalHits == 1,
-            "one-shot item kill is recorded even when rewards precede the first hit");
+            "new one-shot boss starts a fresh book before the first world scan");
 
-        capture.Clear();
-        capture.Recording = true;
         capture.BossOnly = false;
-        KL.Utils.KLGameStateManager.RaiseBossLoot(target, Main.myPlayer);
+        target.active = true;
+        system.PostUpdateEverything();
+        Assert(capture.Recording && capture.All.TotalDamage == 0 && capture.Bosses.TotalDamage == 0 && !capture.BossOnly,
+            "new boss appearance resets both books before any hit and retains filter");
+        var twin = Main.npc[5] = new NPC { whoAmI=5, boss=true, type=901 };
+        target.life = 0;
         player.OnHitNPCWithProj(projectile, target, default, 100);
         system.PostUpdateEverything();
-        Assert(!capture.Recording && capture.All.TotalDamage == 100,
-            "boss reward completion also pauses the all-target view");
+        Assert(capture.Recording && capture.All.TotalDamage == 100, "surviving twin keeps the encounter open");
+        twin.active = false;
+        system.PostUpdateEverything();
+        Assert(!capture.Recording && capture.All.TotalDamage == 100, "despawn or another player's kill ends the fight");
 
-        capture.Clear();
-        capture.Recording = true;
+        target.life = 100;
+        player.OnHitNPCWithProj(projectile, ordinary, default, 40);
         player.OnHitNPCWithProj(projectile, new NPC { type=36, active=false }, default, 200);
         system.PostUpdateEverything();
-        Assert(capture.Recording, "independent boss part death without reward event does not pause");
-        KL.Utils.KLGameStateManager.RaiseBossLoot(target, 1);
+        Assert(capture.Recording && capture.All.TotalDamage == 240 && capture.Bosses.TotalDamage == 200,
+            "ordinary hit on spawn tick retained, dead boss part does not end fight");
+        capture.Recording = false;
+        target.active = false;
         system.PostUpdateEverything();
-        Assert(capture.Recording, "reward for another player does not pause local capture");
-
-        KL.Utils.KLGameStateManager.RaiseBossLoot(target, Main.myPlayer);
-        capture.Clear();
+        target.active = true;
+        player.OnHitNPCWithProj(projectile, target, default, 700);
         system.PostUpdateEverything();
-        Assert(capture.Recording, "clear cancels a pending pause from the previous capture");
-        KL.Utils.KLGameStateManager.RaiseBossLoot(target, Main.myPlayer);
+        Assert(!capture.Recording && capture.All.TotalDamage == 240, "manual pause preserved across encounters");
         system.OnWorldUnload();
-        DpsSystem.Capture.Recording = true;
+        system.OnWorldLoad();
         system.PostUpdateEverything();
-        Assert(DpsSystem.Capture.Recording, "pending reward pause does not cross worlds");
+        Assert(DpsSystem.Capture.Recording && DpsSystem.Capture.All.TotalHits == 0, "new world starts ready with fresh books");
         system.Unload();
-        Assert(KL.Utils.KLGameStateManager.LootSubscribers == 0, "unload removes reward event subscription");
         Console.WriteLine($"PASS: {count} production ledger/classifier/hook checks (stub game host).");
     }
 }
