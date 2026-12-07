@@ -68,7 +68,8 @@ public sealed class ElementStrikeSystem : ModSystem
 
     private static int StrikeAttack(NPC target, NPC.HitInfo hit, bool fromNet, bool noPlayer, ref Payload data, ElementBuildupBatch attack)
     {
-        if (data.Infusion.Buildup <= 0) return Strike(target, hit, fromNet, noPlayer, data);
+        // 风脉冲按扩散源和接收者去重；持续龙卷的下一次脉冲可再次命中同一主体。
+        if (data.WindPulse != 0 || data.Infusion.Buildup <= 0) return Strike(target, hit, fromNet, noPlayer, data);
         var element = data.Infusion.Element;
         var receipt = FireBurnNPC.CaptureHit(target);
         bool claimed = receipt is { } atHit && attack.TryClaim(atHit, element);
@@ -101,8 +102,8 @@ public sealed class ElementStrikeSystem : ModSystem
         if (damage <= 0 || snapshot is not { } atHit) return damage;
         if (wind) {
             var caster = Main.player[data.Player];
-            if (caster.active && !caster.dead && atHit.ActiveElement() != ElementType.None)
-                caster.GetModPlayer<ElementalInfusionPlayer>().GetWindPulse(data.WindPulse).Spread(atHit, impact, caster);
+            if (caster.active && !caster.dead && infusion.Buildup > 0 && atHit.ActiveElement() != ElementType.None)
+                caster.GetModPlayer<ElementalInfusionPlayer>().GetWindPulse(data.WindPulse).Spread(atHit, impact, caster, infusion.Buildup);
             if (data.ProjectileType > 0) WindProjectileHit?.Invoke(atHit, data.Player, data.ProjectileType, data.ProjectileIdentity);
             return damage;
         }

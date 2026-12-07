@@ -20,6 +20,12 @@ public class ElementBuildUpSystem : ModSystem
     /// <summary>权威端实际施加冻结后通知，参数为元素锚点及本次命中的玩家；未知来源为 -1。</summary>
     public static event System.Action<NPC, int> FreezeTriggered;
 
+    /// <summary>权威端按元素主体通知实际施加或主动清除的异常，续时与自然到期不触发。</summary>
+    public static event System.Action<int, ElementType, bool> AfflictionChanged;
+
+    internal static void NotifyAffliction(int player, ElementType element, bool applied) =>
+        AfflictionChanged?.Invoke(player, element, applied);
+
     internal static void NotifyFreezeTriggered(NPC anchor, int sourcePlayer) => FreezeTriggered?.Invoke(anchor, sourcePlayer);
     /// <summary>
     /// 加载元素积蓄系统。
@@ -39,19 +45,24 @@ public class ElementBuildUpSystem : ModSystem
                 (Language.GetTextValue("Mods.KL.Terms.Freeze.Duration"), (FreezeDuration / 60f).ToString("0.##"), Language.GetTextValue("Mods.KL.Terms.Seconds")),
                 (Language.GetTextValue("Mods.KL.Terms.Freeze.Cooldown"), (ElementalGlobalNPC.FreezeCooldownDuration / 60f).ToString("0.##"), Language.GetTextValue("Mods.KL.Terms.Seconds")),
             ],
-            () => Language.GetTextValue("Mods.KL.Terms.Categories.Mechanic")));
+            () => Language.GetTextValue("Mods.KL.Terms.Categories.ElementalAffliction")));
 
         KLTerms.Register(new KLTerm("KL/Drawing/Snippets/Icons/WaterIcon", new Color(102, 195, 232),
             () => Language.GetTextValue("Mods.KL.Terms.Wet.Name"),
             () => Language.GetTextValue("Mods.KL.Terms.Wet.Description", WaterExposureNPC.Capacity, ElementalStatusRules.ReplacementBuildupMultiplier * 100f, ElementalStatusRules.WetToFreezeBuildupMultiplier),
             () => [(Language.GetTextValue("Mods.KL.Terms.Wet.Duration"), (WaterExposureNPC.DurationTicks / 60f).ToString("0.##"), Language.GetTextValue("Mods.KL.Terms.Seconds"))],
-            () => Language.GetTextValue("Mods.KL.Terms.Categories.Mechanic")));
+            () => Language.GetTextValue("Mods.KL.Terms.Categories.ElementalAffliction")));
 
         KLTerms.Register(new KLTerm("KL/Drawing/Snippets/Icons/FireIcon", new Color(255, 143, 90),
             () => Language.GetTextValue("Mods.KL.Terms.Burning.Name"),
             () => Language.GetTextValue("Mods.KL.Terms.Burning.Description", FireBurnNPC.Capacity, ElementalStatusRules.ReplacementBuildupMultiplier * 100f),
             () => [(Language.GetTextValue("Mods.KL.Terms.Burning.Duration"), (FireBurnNPC.DurationTicks / 60f).ToString("0.##"), Language.GetTextValue("Mods.KL.Terms.Seconds"))],
-            () => Language.GetTextValue("Mods.KL.Terms.Categories.Mechanic")));
+            () => Language.GetTextValue("Mods.KL.Terms.Categories.ElementalAffliction")));
+
+        KLTerms.Register(new KLTerm("KL/Drawing/Snippets/Icons/WindIcon", new Color(124, 225, 194),
+            () => Language.GetTextValue("Mods.KL.Terms.Diffusion.Name"),
+            () => Language.GetTextValue("Mods.KL.Terms.Diffusion.Description"),
+            Category: () => Language.GetTextValue("Mods.KL.Terms.Categories.ElementalAffliction")));
 
         base.Load();
     }
@@ -82,6 +93,7 @@ public class ElementBuildUpSystem : ModSystem
     public override void Unload()
     {
         FreezeTriggered = null;
+        AfflictionChanged = null;
         ElementBuildupBuffRegistry.Clear();
         base.Unload();
     }

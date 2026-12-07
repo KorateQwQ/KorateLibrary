@@ -110,20 +110,21 @@ public sealed class FireBurnNPC : GlobalNPC
     }
 
     internal bool ApplyToAnchor(NPC npc, int player, float points, int damage, FireBurnHit hit, bool ignite = false,
-        double damagePoints = 0, bool allowDefeated = false)
+        double damagePoints = 0, bool allowDefeated = false, bool diffusion = false)
     {
         // 时间保底与伤害补偿取较大值，不相加；体节合并由发起端按主体只提交一次保证。
-        double gain = Math.Min(Capacity, Math.Max(points, damagePoints) * ElementalStatusRules.BuildupMultiplier(ElementType.Fire, hit));
+        double gain = diffusion ? points : Math.Min(Capacity, Math.Max(points, damagePoints) * ElementalStatusRules.BuildupMultiplier(ElementType.Fire, hit));
         int buff = ModContent.BuffType<ElementalAffliction_Fire>();
         managesProgress = true;
-        if (!ignite && !hit.WasBurning)
+        if (!ignite && (!hit.WasBurning || diffusion))
         {
             // 使用与冻结相同的闲置期限。
             double accumulated = Main.GameUpdateCount - lastExposureHit >= ExposureIdleResetTicks ? 0 : exposure;
-            accumulated += gain;
+            accumulated = Math.Min(Capacity, accumulated + gain);
             exposure = accumulated;
             lastExposureHit = Main.GameUpdateCount;
             if (npc.active && npc.life > 0) RefreshProgress(npc);
+            if (diffusion && hit.WasBurning) return false;
             if (accumulated + 1e-5 < Capacity)
             {
                 npc.GetGlobalNPC<ElementalGlobalNPC>().ReduceFreezeCooldown(npc, (float)gain * ElementalStatusRules.FrostSecondsPerFirePoint);
@@ -138,7 +139,7 @@ public sealed class FireBurnNPC : GlobalNPC
             NotifyFirstIgnition(npc, player, wasBurning);
             return true;
         }
-        if (!npc.HasBuff(buff)) ElementalStatusRules.OnIgnited(npc);
+        if (!npc.HasBuff(buff)) ElementalStatusRules.OnIgnited(npc, player);
         npc.GetGlobalNPC<ElementalGlobalNPC>().ReduceFreezeCooldown(npc, (float)gain * ElementalStatusRules.FrostSecondsPerFirePoint);
         npc.AddBuffToAnchorParts(buff, DurationTicks, forcedAddBuff: true);
         if (!npc.HasBuff(buff)) return false;
@@ -154,6 +155,7 @@ public sealed class FireBurnNPC : GlobalNPC
 
     private void NotifyFirstIgnition(NPC npc, int player, bool wasBurning)
     {
+        if (!wasBurning) ElementBuildUpSystem.NotifyAffliction(player, ElementType.Fire, true);
         if (!rewarded)
         {
             rewarded = true;
@@ -178,8 +180,8 @@ public sealed class FireBurnNPC : GlobalNPC
         int buffIndex = npc.FindBuffIndex(ModContent.BuffType<ElementalAffliction_Fire>());
         bool burning = buffIndex >= 0;
         double current = 0;
-        if (!burning && Main.GameUpdateCount - lastExposureHit < ExposureIdleResetTicks) current = exposure;
-        if (burning || current == 0) exposure = 0;
+        if (Main.GameUpdateCount - lastExposureHit < ExposureIdleResetTicks) current = exposure;
+        if (current == 0) exposure = 0;
 
         var progress = npc.GetGlobalNPC<ElementalGlobalNPC>().GetOrCreateAccumulation(ElementType.Fire);
         float visible = current > 0 || burning ? 120f : 0f;

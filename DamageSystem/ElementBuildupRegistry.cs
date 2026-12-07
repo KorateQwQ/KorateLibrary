@@ -117,9 +117,9 @@ internal static class ElementBuildupBuffRegistry
 
         float maxBuildUpValue = ElementalStatusRules.Capacity;
         float newBuildUpValue = context.HitCountGain.Value;
-        if (context.Element == ElementType.Ice)
+        if (context.Element == ElementType.Ice && !context.Diffusion)
         {
-            float damageGain = context.Diffusion ? 0f : context.Hit.Damage / (context.Target.lifeMax * ElementBuildUpSystem.FreezeDamageFraction) * maxBuildUpValue;
+            float damageGain = context.Hit.Damage / (context.Target.lifeMax * ElementBuildUpSystem.FreezeDamageFraction) * maxBuildUpValue;
             newBuildUpValue = Math.Max(newBuildUpValue, damageGain) * ElementalStatusRules.BuildupMultiplier(context.Element, context.StatusAtHit);
         }
 
@@ -136,7 +136,11 @@ internal static class ElementBuildupBuffRegistry
         progress.Max = maxBuildUpValue;
         progress.IdleResetTime = DefaultIdleResetTime;
 
-        if (progress.Current + newBuildUpValue >= maxBuildUpValue)
+        if (context.Diffusion && context.StatusAtHit.WasFrozen && context.Element == ElementType.Ice)
+        {
+            progress.Current = Math.Min(maxBuildUpValue, progress.Current + newBuildUpValue);
+        }
+        else if (progress.Current + newBuildUpValue >= maxBuildUpValue)
         {
             var applyInfo = new BuildUpApplyInfo
             {
@@ -158,6 +162,7 @@ internal static class ElementBuildupBuffRegistry
             {
                 if(Main.netMode != NetmodeID.MultiplayerClient)
                 {
+                    bool hadBuff = context.Target.HasBuff(applyInfo.BuffId);
                     if (entry.RouteToAnchor)
                         context.Target.AddBuffToAnchorParts(applyInfo.BuffId, applyInfo.Duration, forcedAddBuff: applyInfo.ForcedAddBuff);
                     else
@@ -165,10 +170,12 @@ internal static class ElementBuildupBuffRegistry
 
                     if (context.Element == ElementType.Ice && context.Target.HasBuff(applyInfo.BuffId))
                     {
-                        ElementalStatusRules.OnFrozen(context.Target);
+                        ElementalStatusRules.OnFrozen(context.Target, context.SourcePlayer);
                         context.Target.GetGlobalNPC<ElementalGlobalNPC>().SetAffliction(ElementType.Ice, true);
                         ElementBuildUpSystem.NotifyFreezeTriggered(context.Target, context.SourcePlayer);
                     }
+                    if (!hadBuff && context.Target.HasBuff(applyInfo.BuffId))
+                        ElementBuildUpSystem.NotifyAffliction(context.SourcePlayer, context.Element, true);
                 }
                 //PrintText($"Applying buff {applyInfo.BuffId} to {context.Target.FullName} for {applyInfo.Duration} ticks");
             }

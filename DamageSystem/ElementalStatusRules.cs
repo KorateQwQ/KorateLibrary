@@ -25,25 +25,24 @@ public static partial class ElementalStatusRules
 
     public static bool IsFrozenOrFrostFractured(NPC npc) => IsFrozen(npc) || npc.GetFreezeCooldown() > 0;
 
-    internal static void OnWet(NPC anchor)
+    internal static void OnWet(NPC anchor, int player)
     {
-        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Fire>(), int.MaxValue);
+        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Fire>(), int.MaxValue, player);
         anchor.GetGlobalNPC<FireBurnNPC>().ClearExposure(anchor);
     }
 
-    internal static void OnIgnited(NPC anchor)
+    internal static void OnIgnited(NPC anchor, int player)
     {
-        anchor.GetGlobalNPC<ElementalGlobalNPC>().ClearFreezeForIgnition(anchor);
-        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Wet>(), int.MaxValue);
+        anchor.GetGlobalNPC<ElementalGlobalNPC>().ClearFreezeForIgnition(anchor, player);
+        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Wet>(), int.MaxValue, player);
         anchor.GetGlobalNPC<WaterExposureNPC>().ClearExposure(anchor);
     }
 
-    internal static void OnFrozen(NPC anchor)
+    internal static void OnFrozen(NPC anchor, int player)
     {
-        anchor.GetGlobalNPC<ElementalGlobalNPC>().WindFreezeExtension = 0;
-        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Fire>(), int.MaxValue);
+        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Fire>(), int.MaxValue, player);
         anchor.GetGlobalNPC<FireBurnNPC>().ClearExposure(anchor);
-        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Wet>(), int.MaxValue);
+        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Wet>(), int.MaxValue, player);
         anchor.GetGlobalNPC<WaterExposureNPC>().ClearExposure(anchor);
     }
 }

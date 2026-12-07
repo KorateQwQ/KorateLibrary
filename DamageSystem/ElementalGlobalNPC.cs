@@ -23,7 +23,6 @@ public class ElementalGlobalNPC : KLGlobalNpc
     {
         freezeCooldown = 0;
         freezeWasActive = false;
-        WindFreezeExtension = 0;
         burningFrostTicks = 0;
         freezeReductionRemainder = 0;
         base.SetDefaults(npc);
@@ -164,7 +163,6 @@ public class ElementalGlobalNPC : KLGlobalNpc
 
     // 距离可以再次积累冻结还需要多久，仅在冻结结束后开始计时。
     private int freezeCooldown;
-    internal int WindFreezeExtension;
     // 每两帧点燃多消耗一帧霜裂；余数不跨霜裂或熄火保留。
     private int burningFrostTicks;
     private double freezeReductionRemainder;
@@ -226,10 +224,10 @@ public class ElementalGlobalNPC : KLGlobalNpc
     }
 
     /// <summary>点燃立即清空冰积蓄并解冻；本帧尚未经过 NPC 更新的冻结也必须进入霜裂。</summary>
-    internal void ClearFreezeForIgnition(NPC anchor)
+    internal void ClearFreezeForIgnition(NPC anchor, int player)
     {
         bool frozen = anchor.HasBuff<ElementalAffliction_Freeze>();
-        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Freeze>(), int.MaxValue);
+        WaterExposureNPC.ConsumeStatus(anchor, ModContent.BuffType<ElementalAffliction_Freeze>(), int.MaxValue, player);
         foreach (NPC part in Main.ActiveNPCs)
         {
             if (part != anchor && part.GetElementAnchorNPC() != anchor) continue;

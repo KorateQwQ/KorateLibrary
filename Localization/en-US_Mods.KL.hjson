@@ -1,4 +1,4 @@
-﻿Projectiles: {
+Projectiles: {
 	DrawTestProj.DisplayName: Draw Test Proj
 	WindCircle.DisplayName: Wind Circle
 	FireWind.DisplayName: Fire Wind
@@ -67,15 +67,20 @@ Buffs: {
 }
 
 Terms: {
+	Diffusion: {
+		Name: Diffusion
+		Description: Hitting a [c/FF8F5A:Burning], [c/8FE3FF:Frozen], or [c/66C3E8:Wet] enemy applies the matching buildup to that enemy and nearby enemies. Each gains one point per point of [c/7CE1C2:Diffusion].
+	}
+
 	Wet: {
 		Name: Wet
-		Description: At {0} Wet buildup, removes Burning and its buildup. Further Water application renews Wet. While Wet, enemies gain {2:0.##}× the usual Freeze buildup and {1:0.#}% of the usual Burning buildup.
+		Description: At {0} [c/66C3E8:Wet] buildup, the enemy becomes [c/66C3E8:Wet], clearing [c/FF8F5A:Burning] and its buildup. Water attacks that add more [c/66C3E8:Wet] buildup extend its duration. While [c/66C3E8:Wet], enemies gain {2:0.##}× the usual [c/8FE3FF:Freeze] buildup and {1:0.#}% of the usual [c/FF8F5A:Burning] buildup.
 		Duration: Duration cap
 	}
 
 	Burning: {
 		Name: Burning
-		Description: At {0} Burning buildup, ignites the enemy for damage over time and clears Wet, Freeze and both buildups. Further Fire application renews Burning. Burning enemies gain {1:0.#}% of the usual Wet and Freeze buildup and lose an extra 0.5s of Frost Fracture per second. Enemies with lower maximum health ignite more easily.
+		Description: At {0} [c/FF8F5A:Burning] buildup, the enemy ignites and takes damage over time, clearing [c/66C3E8:Wet], [c/8FE3FF:Freeze] and both buildups. Fire attacks that add more [c/FF8F5A:Burning] buildup extend its duration. [c/FF8F5A:Burning] enemies gain {1:0.#}% of the usual [c/66C3E8:Wet] and [c/8FE3FF:Freeze] buildup and lose an extra 0.5s of [c/8FE3FF:Frost Fracture] per second. Enemies with lower maximum health ignite more easily.
 		Duration: Duration cap
 	}
 
@@ -83,13 +88,14 @@ Terms: {
 
 	Categories: {
 		Mechanic: MECHANIC
+		ElementalAffliction: ELEMENTAL AFFLICTION
 		CraftingStation: STATION
 	}
 
 	Freeze: {
 		Name: Freeze
-		Description: At {0} Freeze buildup, freezes the enemy, preventing actions and clearing Burning, Wet and both buildups. Frozen enemies gain no Wet buildup and {1:0.#}% of the usual Burning buildup. Thawing starts Frost Fracture, which prevents further Freeze buildup. Every 100 effective Fire buildup removes 5s of Frost Fracture. Enemies with lower maximum health freeze more easily.
+		Description: At {0} [c/8FE3FF:Freeze] buildup, the enemy is [c/8FE3FF:Frozen] and cannot act. This clears [c/FF8F5A:Burning], [c/66C3E8:Wet] and both buildups. [c/8FE3FF:Frozen] enemies gain no [c/66C3E8:Wet] buildup and {1:0.#}% of the usual [c/FF8F5A:Burning] buildup. Thawing starts [c/8FE3FF:Frost Fracture], which prevents further [c/8FE3FF:Freeze] buildup. Every 100 points of effective [c/FF8F5A:Burning] buildup shortens [c/8FE3FF:Frost Fracture] by 5s. Enemies with lower maximum health are easier to [c/8FE3FF:Freeze].
 		Duration: Duration
-		Cooldown: Frost Fracture
+		Cooldown: "[c/8FE3FF:Frost Fracture]"
 	}
 }

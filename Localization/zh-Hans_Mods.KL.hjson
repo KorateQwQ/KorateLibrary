@@ -1,4 +1,4 @@
-﻿Projectiles: {
+Projectiles: {
 	DrawTestProj.DisplayName: Draw Test Proj
 	WindCircle.DisplayName: Wind Circle
 	FireWind.DisplayName: Fire Wind
@@ -67,15 +67,20 @@ Buffs: {
 }
 
 Terms: {
+	Diffusion: {
+		Name: 扩散
+		Description: 命中[c/FF8F5A:燃烧]、[c/8FE3FF:冻结]或[c/66C3E8:潮湿]的敌人时，该敌人和附近敌人都会积累对应的异常值，点数等于本次[c/7CE1C2:扩散]值。
+	}
+
 	Wet: {
 		Name: 潮湿
-		Description: 潮湿值积满{0}点时触发，清除燃烧及其积蓄。继续水附着可续时。潮湿期间，冻结积蓄为平时的{2:0.##}倍，燃烧积蓄为平时的{1:0.#}%。
+		Description: "[c/66C3E8:潮湿]值积满{0}点时，清除[c/FF8F5A:燃烧]及其积蓄。敌人[c/66C3E8:潮湿]时，水元素攻击再次积累[c/66C3E8:潮湿]值会延长状态的持续时间。[c/66C3E8:潮湿]期间，[c/8FE3FF:冻结]积蓄为平时的{2:0.##}倍，[c/FF8F5A:燃烧]积蓄为平时的{1:0.#}%。"
 		Duration: 持续上限
 	}
 
 	Burning: {
 		Name: 燃烧
-		Description: 燃烧值积满{0}点时点燃，持续造成伤害，并清除潮湿、冻结及两者的积蓄。继续火附着可续时。燃烧期间，潮湿和冻结积蓄为平时的{1:0.#}%，每秒额外消耗0.5秒霜裂。生命上限较低的敌人更容易被点燃。
+		Description: "[c/FF8F5A:燃烧]值积满{0}点时点燃敌人，持续造成伤害，并清除[c/66C3E8:潮湿]、[c/8FE3FF:冻结]及两者的积蓄。敌人[c/FF8F5A:燃烧]时，火元素攻击再次积累[c/FF8F5A:燃烧]值会延长状态的持续时间。[c/FF8F5A:燃烧]期间，[c/66C3E8:潮湿]和[c/8FE3FF:冻结]积蓄为平时的{1:0.#}%，[c/8FE3FF:霜裂]的剩余时间每秒额外缩短0.5秒。生命上限较低的敌人更容易被点燃。"
 		Duration: 持续上限
 	}
 
@@ -83,13 +88,14 @@ Terms: {
 
 	Categories: {
 		Mechanic: 机制
+		ElementalAffliction: 元素异常
 		CraftingStation: 制作站
 	}
 
 	Freeze: {
 		Name: 冻结
-		Description: 冻结值积满{0}点时冻结敌人，使其无法行动，并清除燃烧、潮湿及两者的积蓄。冻结期间无法积累潮湿，燃烧积蓄为平时的{1:0.#}%。解冻后进入霜裂，期间不能再次积累冻结。每100点有效火积蓄削减5秒霜裂。生命上限较低的敌人更容易被冻结。
-		Duration: 冻结时长
-		Cooldown: 霜裂时长
+		Description: "[c/8FE3FF:冻结]值积满{0}点时，敌人被[c/8FE3FF:冻结]，无法行动，并清除[c/FF8F5A:燃烧]、[c/66C3E8:潮湿]及两者的积蓄。[c/8FE3FF:冻结]期间无法积累[c/66C3E8:潮湿]值，[c/FF8F5A:燃烧]积蓄为平时的{1:0.#}%。解冻后进入[c/8FE3FF:霜裂]，期间无法积累[c/8FE3FF:冻结]值。每积累100点有效[c/FF8F5A:燃烧]值，[c/8FE3FF:霜裂]的剩余时间缩短5秒。生命上限较低的敌人更容易被[c/8FE3FF:冻结]。"
+		Duration: "[c/8FE3FF:冻结]时长"
+		Cooldown: "[c/8FE3FF:霜裂]时长"
 	}
 }

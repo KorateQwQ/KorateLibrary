@@ -32,7 +32,7 @@ public sealed class WaterExposureNPC : GlobalNPC
     public static bool ApplyHit(FireBurnHit hit, int player, int ticks, int damageDone = 0) =>
         ApplyPoints(hit, player, BuildupFromTicks(ticks), damageDone);
 
-    internal static bool ApplyPoints(FireBurnHit hit, int player, float points, int damageDone = 0, ElementBuildupBatch attack = null)
+    internal static bool ApplyPoints(FireBurnHit hit, int player, float points, int damageDone = 0, ElementBuildupBatch attack = null, bool diffusion = false)
     {
         if (Main.netMode == NetmodeID.MultiplayerClient || hit.WasFrozen || player < 0 || player >= Main.maxPlayers
             || !Main.player[player].active || Main.player[player].dead || !(points > 0 && points <= Capacity)
@@ -47,7 +47,7 @@ public sealed class WaterExposureNPC : GlobalNPC
         if (attack?.TryClaim(hit, ElementType.Water) == false) return false;
         state.managesProgress = true;
         int wet = ModContent.BuffType<ElementalAffliction_Wet>();
-        if (hit.WasWet)
+        if (hit.WasWet && !diffusion)
         {
             // 有效附着补回持续上限，不累计超过上限的时间。
             anchor.AddBuffToAnchorParts(wet, DurationTicks, forcedAddBuff: true);
@@ -58,14 +58,17 @@ public sealed class WaterExposureNPC : GlobalNPC
             double fixedGain = points;
             double damageGain = anchor.lifeMax > 0
                 ? Math.Max(0, damageDone) * (double)Capacity / (anchor.lifeMax * FireBurnNPC.DamageIgnitionFraction) : 0;
-            double gain = Math.Max(fixedGain, damageGain) * ElementalStatusRules.BuildupMultiplier(ElementType.Water, hit);
+            double gain = diffusion ? points : Math.Max(fixedGain, damageGain) * ElementalStatusRules.BuildupMultiplier(ElementType.Water, hit);
             accumulated = Math.Min(Capacity, accumulated + gain);
             state.exposure = accumulated;
             state.lastExposureHit = Main.GameUpdateCount;
-            if (accumulated + 1e-5 >= Capacity)
+            if (!hit.WasWet && accumulated + 1e-5 >= Capacity)
             {
-                ElementalStatusRules.OnWet(anchor);
+                bool wasWet = anchor.HasBuff(wet);
+                ElementalStatusRules.OnWet(anchor, player);
                 anchor.AddBuffToAnchorParts(wet, DurationTicks, forcedAddBuff: true);
+                if (!wasWet && anchor.HasBuff(wet))
+                    ElementBuildUpSystem.NotifyAffliction(player, ElementType.Water, true);
                 state.exposure = 0;
             }
         }
@@ -74,7 +77,7 @@ public sealed class WaterExposureNPC : GlobalNPC
         return true;
     }
 
-    internal static void ConsumeStatus(NPC anchor, int buff, int ticks)
+    internal static void ConsumeStatus(NPC anchor, int buff, int ticks, int player)
     {
         int index = anchor.FindBuffIndex(buff);
         if (index < 0) return;
@@ -98,6 +101,8 @@ public sealed class WaterExposureNPC : GlobalNPC
             part.netUpdate = true;
             if (Main.netMode == NetmodeID.Server) NetMessage.SendData(54, -1, -1, null, part.whoAmI);
         }
+        if (remaining == 0 && ElementBuildupBuffRegistry.TryGetElementByBuffId(buff, out var removed))
+            ElementBuildUpSystem.NotifyAffliction(player, removed, false);
     }
 
     internal void ClearExposure(NPC npc)
@@ -110,9 +115,9 @@ public sealed class WaterExposureNPC : GlobalNPC
     {
         int index = npc.FindBuffIndex(ModContent.BuffType<ElementalAffliction_Wet>());
         double current = 0;
-        if (index < 0 && Main.GameUpdateCount - lastExposureHit < ElementBuildupBuffRegistry.DefaultIdleResetTime)
+        if (Main.GameUpdateCount - lastExposureHit < ElementBuildupBuffRegistry.DefaultIdleResetTime)
             current = exposure;
-        if (index >= 0 || current == 0) exposure = 0;
+        if (current == 0) exposure = 0;
         var progress = npc.GetGlobalNPC<ElementalGlobalNPC>().GetOrCreateAccumulation(ElementType.Water);
         float visible = current > 0 || index >= 0 ? 120f : 0f;
         if (progress.Current != current || progress.InAffliction != (index >= 0) || progress.VisualTime != visible)
