@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>符文铭牌 · 效果编辑器</title>
+  <link rel="icon" href="/plaque.png">
+  <link rel="stylesheet" href="/editor.css">
+  <script type="module" src="/editor.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img id="plaqueIcon" width="48" height="48" src="/plaque.png" alt=""><div><h1>符文铭牌</h1><span>KL　/　效果编辑器</span></div></div>
+    <div class="actions"><span id="status" role="status">读取中…</span><button id="reload">重新读取</button><button id="rules">共鸣与品质</button><button id="save" class="primary" disabled>保存并同步</button></div>
+  </header>
+  <main>
+    <pre id="error" role="alert" hidden></pre>
+    <div id="workspace" hidden>
+      <section class="panel list">
+        <div class="section-head"><div class="pool-choice"><label for="poolSelect">候选池</label><select id="poolSelect"><option value="">无相铭牌</option></select><p id="count"></p></div><button class="primary" id="add">＋ 新增效果</button></div>
+        <div class="preview">
+          <label>试算等级 <span id="stage"></span><input id="level" type="number" min="0" max="10000" step="0.5" value="8.5"></label>
+          <label>试算品质 <span id="qualityBounds"></span><input id="quality" type="number" value="100"></label>
+          <div><span>共鸣强度</span><strong id="strength"></strong></div>
+        </div>
+        <div class="filters"><input id="search" type="search" placeholder="搜索效果、属性或 ID" aria-label="搜索效果、属性或 ID"><select id="filter" aria-label="筛选效果"><option value="all">全部效果</option><option value="always">常驻效果</option><option value="trigger">条件效果</option><option value="off">已停用</option></select></div>
+        <div class="table-wrap">
+          <table id="pool"><thead><tr><th>词条</th><th>触发</th><th>属性</th><th>基准值</th><th>试算值</th><th>同级范围</th></tr></thead><tbody></tbody></table>
+          <p id="empty" hidden>没有符合条件的效果</p>
+        </div>
+      </section>
+      <aside class="panel detail">
+        <div class="section-head"><div><span class="eyebrow">编辑效果</span><h2 id="title"></h2></div><div class="actions"><button id="revert">还原本条</button><button id="copy">复制新增</button></div></div>
+        <div id="fields">
+          <div class="pair">
+            <label>效果名称<input id="name" maxlength="32" autocomplete="off"></label>
+            <label>固定 ID<input id="id" maxlength="64" spellcheck="false" autocomplete="off"></label>
+          </div>
+          <div class="pair">
+            <label>加成属性<select id="stat"></select></label>
+            <label>基准值 <span id="unit"></span><input id="base" type="number" step="0.01" min="0.01" max="10000"></label>
+          </div>
+          <label id="kindLabel">触发方式<select id="kind"></select></label>
+          <div id="params" class="pair"></div>
+          <label class="check"><input type="checkbox" id="enabled">加入抽取池 <span id="probability"></span></label>
+        </div>
+        <section class="result"><div class="section-head"><h3>单张效果</h3><strong id="bonus"></strong></div><p id="description"></p><p id="layers" hidden></p></section>
+        <div class="growth-title"><h3>阶段对照</h3><span id="phaseQuality"></span></div>
+        <table id="growth"><thead><tr><th>等级</th><th>参考阶段</th><th>试算值</th><th>品质范围</th></tr></thead><tbody></tbody></table>
+      </aside>
+    </div>
+    <footer>策划试算 · 保存所有候选池的改动，同步至策划案和网页试抽。游戏内尚未接入。</footer>
+  </main>
+  <dialog id="settings" aria-labelledby="settingsTitle">
+    <form id="curveForm">
+      <div class="section-head"><h2 id="settingsTitle">共鸣与品质</h2><button type="button" data-close>取消</button></div>
+      <div class="pair"><label>最低品质（%）<input id="min" required type="number" min="1" max="1000"></label><label>最高品质（%）<input id="max" required type="number" min="1" max="1000"></label></div>
+      <h3>共鸣曲线</h3><p>节点之间线性增长，最后一个节点决定上限。</p>
+      <div id="points"></div>
+      <div class="section-head"><button type="button" id="pointAdd">＋ 添加节点</button><button class="primary">应用到试算</button></div>
+      <p role="alert" class="warning"></p>
+    </form>
+  </dialog>
+  <dialog id="newStat" aria-labelledby="statTitle">
+    <form id="statForm">
+      <div class="section-head"><h2 id="statTitle">新增属性</h2><button type="button" data-close>取消</button></div>
+      <div class="pair"><label>属性名<input id="statName" maxlength="30" required></label><label>属性 ID<input id="statId" maxlength="64" required placeholder="如 manaCost"></label></div>
+      <label>单位与精度<select id="statUnit"></select></label>
+      <div class="section-head"><button class="primary">添加并选用</button></div>
+      <p role="alert" class="warning"></p>
+    </form>
+  </dialog>
+</body>
+</html>

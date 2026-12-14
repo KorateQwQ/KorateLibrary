@@ -10,9 +10,127 @@ Items: {
 		DisplayName: 测试物品
 		Tooltip: ""
 	}
+
+	腐化铭牌: {
+		DisplayName: Corrupt Rune Plaque
+		Tooltip: ""
+	}
+
+	神圣铭牌: {
+		DisplayName: Hallowed Rune Plaque
+		Tooltip: ""
+	}
+
+	猩红铭牌: {
+		DisplayName: Crimson Rune Plaque
+		Tooltip: ""
+	}
+
+	丛林铭牌: {
+		DisplayName: Jungle Rune Plaque
+		Tooltip: ""
+	}
+
+	暴风雪铭牌: {
+		DisplayName: Blizzard Rune Plaque
+		Tooltip: ""
+	}
+
+	沙尘暴铭牌: {
+		DisplayName: Sandstorm Rune Plaque
+		Tooltip: ""
+	}
+
+	地狱铭牌: {
+		DisplayName: Underworld Rune Plaque
+		Tooltip: ""
+	}
+
+	海洋铭牌: {
+		DisplayName: Ocean Rune Plaque
+		Tooltip: ""
+	}
+
+	地牢铭牌: {
+		DisplayName: Dungeon Rune Plaque
+		Tooltip: ""
+	}
+
+	高空铭牌: {
+		DisplayName: Sky Rune Plaque
+		Tooltip: ""
+	}
+
+	无相铭牌: {
+		DisplayName: Formless Rune Plaque
+		Tooltip: ""
+	}
+
+	棱彩铭牌: {
+		DisplayName: Prismatic Rune Plaque
+		Tooltip: ""
+	}
 }
 
 Configs: {
+	DeathPoseConfig: {
+		DisplayName: Death Animation Hitboxes
+
+		Rise: {
+			Label: Rising · Clutching stomach
+			Tooltip: ""
+		}
+
+		Apex: {
+			Label: Apex · Legs extended
+			Tooltip: ""
+		}
+
+		Fall1: {
+			Label: Falling 1
+			Tooltip: ""
+		}
+
+		Fall2: {
+			Label: Falling 2
+			Tooltip: ""
+		}
+
+		Fall3: {
+			Label: Falling 3
+			Tooltip: ""
+		}
+
+		Impact: {
+			Label: Impact
+			Tooltip: ""
+		}
+
+		Landed: {
+			Label: Legs down
+			Tooltip: ""
+		}
+
+		Rest: {
+			Label: Lying on side
+			Tooltip: ""
+		}
+	}
+
+	DeathPoseSize: {
+		Tooltip: Sets where the character touches terrain during the death animation.
+
+		Width: {
+			Label: Width (pixels)
+			Tooltip: ""
+		}
+
+		Height: {
+			Label: Height (pixels)
+			Tooltip: ""
+		}
+	}
+
 	Keybinds: {
 		上个技能.DisplayName: 上个技能
 		下个技能.DisplayName: 下个技能

@@ -10,9 +10,127 @@ Items: {
 		DisplayName: 测试物品
 		Tooltip: ""
 	}
+
+	腐化铭牌: {
+		DisplayName: 腐化符文铭牌
+		Tooltip: ""
+	}
+
+	神圣铭牌: {
+		DisplayName: 神圣符文铭牌
+		Tooltip: ""
+	}
+
+	猩红铭牌: {
+		DisplayName: 猩红符文铭牌
+		Tooltip: ""
+	}
+
+	丛林铭牌: {
+		DisplayName: 丛林符文铭牌
+		Tooltip: ""
+	}
+
+	暴风雪铭牌: {
+		DisplayName: 暴风雪符文铭牌
+		Tooltip: ""
+	}
+
+	沙尘暴铭牌: {
+		DisplayName: 沙尘暴符文铭牌
+		Tooltip: ""
+	}
+
+	地狱铭牌: {
+		DisplayName: 地狱符文铭牌
+		Tooltip: ""
+	}
+
+	海洋铭牌: {
+		DisplayName: 海洋符文铭牌
+		Tooltip: ""
+	}
+
+	地牢铭牌: {
+		DisplayName: 地牢符文铭牌
+		Tooltip: ""
+	}
+
+	高空铭牌: {
+		DisplayName: 高空符文铭牌
+		Tooltip: ""
+	}
+
+	无相铭牌: {
+		DisplayName: 无相符文铭牌
+		Tooltip: ""
+	}
+
+	棱彩铭牌: {
+		DisplayName: 棱彩符文铭牌
+		Tooltip: ""
+	}
 }
 
 Configs: {
+	DeathPoseConfig: {
+		DisplayName: 死亡动画碰撞箱
+
+		Rise: {
+			Label: 上升 · 捂腹
+			// Tooltip: ""
+		}
+
+		Apex: {
+			Label: 最高点 · 直腿
+			// Tooltip: ""
+		}
+
+		Fall1: {
+			Label: 下落 1
+			// Tooltip: ""
+		}
+
+		Fall2: {
+			Label: 下落 2
+			// Tooltip: ""
+		}
+
+		Fall3: {
+			Label: 下落 3
+			// Tooltip: ""
+		}
+
+		Impact: {
+			Label: 触地
+			// Tooltip: ""
+		}
+
+		Landed: {
+			Label: 落腿
+			// Tooltip: ""
+		}
+
+		Rest: {
+			Label: 侧躺
+			// Tooltip: ""
+		}
+	}
+
+	DeathPoseSize: {
+		Tooltip: 决定死亡动画中角色与地形接触的范围。
+
+		Width: {
+			Label: 宽度（像素）
+			// Tooltip: ""
+		}
+
+		Height: {
+			Label: 高度（像素）
+			// Tooltip: ""
+		}
+	}
+
 	Keybinds: {
 		// 上个技能.DisplayName: 上个技能
 		// 下个技能.DisplayName: 下个技能

@@ -88,39 +88,19 @@ public class Skill : TagSerializable, ILoadable//ICustomSerializable
             string modSkillTypeName = tag.GetString("modSkillType");
             TagCompound modSkillData = tag.GetCompound("modSkillData");
 
-            bool hasValidModSkill = modSkillTypeName != null;
-            Type modSkillType = null;
-            RegisterSkill.TryGetValue(modSkillTypeName, out Skill templateModSkill);
-            modSkillType = templateModSkill?.ModSkill.GetType();
-
-            if (modSkillType != null)// && typeof(ModSkill).IsAssignableFrom(modSkillType)
-            {
-                try
-                {
-                    var skill = Activator.CreateInstance(modSkillType);
-                    // 创建ModSkill实例
-                    ModSkill = (ModSkill)skill;
-                    if (ModSkill != null)
-                    {
-                        ModSkill.Skill = this; // 设置反向引用
-                        ModSkill.Initialize();
-                        // 加载ModSkill的自定义数据
-                        ModSkill.DeserializeData(modSkillData);
-                    }
-                }
-                catch
-                {
-                    _modSkillType = modSkillTypeName;
-                    _modSkillData = modSkillData;
-                    UnloadSkill = true;
-                }
-            }
-            else if(hasValidModSkill)
+            // 仅未注册的技能按已卸载处理，已注册技能的初始化或读档错误应直接暴露。
+            if (!RegisterSkill.TryGetValue(modSkillTypeName, out Skill templateModSkill))
             {
                 _modSkillType = modSkillTypeName;
                 _modSkillData = modSkillData;
                 UnloadSkill = true;
+                return;
             }
+
+            ModSkill = (ModSkill)Activator.CreateInstance(templateModSkill.ModSkill.GetType());
+            ModSkill.Skill = this;
+            ModSkill.Initialize();
+            ModSkill.DeserializeData(modSkillData);
         }
     }
     #endregion

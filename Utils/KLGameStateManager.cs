@@ -7,7 +7,7 @@ using Terraria.ModLoader.IO;
 
 namespace KL.Utils;
 
-public class KLGameStateManager : KLModSystem
+public partial class KLGameStateManager : KLModSystem
 {
 	/// <summary>
 	/// 物品的类型，分为不指定类型，武器类型，材料类型
@@ -194,6 +194,7 @@ public class KLGameStateManager : KLModSystem
         }
 
         FillSpecialBossPhaseItemTypes();
+        BuildSpecialNpcLookups();
         base.PostAddRecipes();
     }
     /// <summary>
@@ -242,6 +243,7 @@ public class KLGameStateManager : KLModSystem
     public override void Unload()
     {
 	    OnBossLoot -= OnKillBoss;
+	    ClearSpecialNpcLookups();
 	    
 	    if (_thisInstanceRegistered)
 	    {

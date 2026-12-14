@@ -1,0 +1,300 @@
+global using Microsoft.Xna.Framework;
+global using Microsoft.Xna.Framework.Graphics;
+global using ReLogic.Content;
+global using Terraria;
+global using Terraria.GameContent;
+global using Terraria.ID;
+global using Terraria.ModLoader;
+using System.Reflection;
+using Hjson;
+using KL.Items.刻印牌;
+using KL.Utils.Chests;
+using Terraria.ModLoader.IO;
+using SDL2;
+
+Terraria.Program.SavePath = args[1];
+Main.dedServ = true;
+Main.netMode = NetmodeID.SinglePlayer;
+Main.maxTilesX = Main.maxTilesY = 200;
+Main.tile = (Tilemap)Activator.CreateInstance(typeof(Tilemap), BindingFlags.Instance | BindingFlags.NonPublic,
+    null, new object[] { (ushort)200, (ushort)200 }, null);
+Main.item = Enumerable.Range(0, Main.maxItems + 1).Select(_ => new Item()).ToArray();
+var mod = new CheckMod();
+RunePlaque[] plaques = [new 腐化铭牌(), new 神圣铭牌(), new 猩红铭牌(), new 丛林铭牌(),
+    new 暴风雪铭牌(), new 沙尘暴铭牌(), new 地狱铭牌(), new 海洋铭牌(), new 地牢铭牌(), new 高空铭牌(), new 无相铭牌(), new 棱彩铭牌()];
+if (plaques.Any(p => p.Style.RainbowStars != (p is 棱彩铭牌) || p.Style.SilverStars != (p is 无相铭牌) ||
+    p.Environment == null && p.Style.Shape != RuneParticle.Star))
+    throw new InvalidOperationException("无相和棱彩的星轨样式异常");
+foreach (string culture in new[] { "zh-Hans", "en-US" })
+{
+    string path = Path.Combine(args[0], "Localization", $"{culture}_Mods.KL.hjson");
+    var names = HjsonValue.Parse(File.ReadAllText(path))["Items"];
+    foreach (var plaque in plaques)
+        if (string.IsNullOrWhiteSpace(names[plaque.Name]["DisplayName"].Qs()) || names[plaque.Name]["Tooltip"].Qs() != "")
+            throw new InvalidDataException($"{culture}: {plaque.Name} 的名称或提示异常");
+}
+foreach (var plaque in plaques)
+{
+    ((ILoadable)plaque).Load(mod);
+    ContentInstance.Register(plaque);
+}
+System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(ItemID.Sets).TypeHandle);
+SetFactory.ResizeArrays(false);
+typeof(ItemLoader).GetMethod("ResizeArrays", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, [false]);
+foreach (var plaque in plaques)
+{
+    plaque.SetStaticDefaults();
+    plaque.SetDefaults();
+    var item = Main.item[0] = new Item(plaque.Type);
+    if (ModContent.Find<ModItem>("KL", plaque.Name) != plaque || ItemLoader.GetItem(item.type) != plaque ||
+        plaque.Texture != $"KL/Items/刻印牌/{plaque.Name}" || !File.Exists(Path.Combine(args[0], plaque.Texture[3..] + ".png")) ||
+        !ItemID.Sets.ItemNoGravity[item.type] || item.ModItem?.GetType() != plaque.GetType() ||
+        item.useStyle != ItemUseStyleID.None || item.consumable || item.accessory || item.buffType != 0)
+        throw new InvalidOperationException(plaque.Name + ": 注册、资源或默认属性异常");
+
+    item.active = true;
+    item.stack = 1;
+    Vector2 start = item.position = new(1200f, 1200f);
+    for (int tick = 0; tick < 120; tick++) item.UpdateItem(0);
+    if (item.position != start) throw new InvalidOperationException("静置时发生了下落");
+    item.velocity = new Vector2(3f, -2f);
+    for (int tick = 0; tick < 120; tick++) item.UpdateItem(0);
+    Vector2 rest = item.position;
+    if (rest.X <= start.X || rest.Y >= start.Y || item.velocity != Vector2.Zero)
+        throw new InvalidOperationException("未保留抛出惯性或未能停住");
+    for (int tick = 0; tick < 120; tick++) item.UpdateItem(0);
+    if (!item.active || item.position != rest) throw new InvalidOperationException("抛出后未悬停");
+    item.beingGrabbed = true;
+    item.velocity = Vector2.UnitY;
+    item.UpdateItem(0);
+    if (item.position != rest + Vector2.UnitY) throw new InvalidOperationException("吸取速度被覆盖");
+    Console.WriteLine($"PASS {plaque.FullName}: 361 ticks, {start} -> {rest}");
+}
+var formless = plaques.Single(p => p is 无相铭牌);
+var prism = plaques.Single(p => p is 棱彩铭牌);
+var random = new Terraria.Utilities.UnifiedRandom(412);
+var pools = Enum.GetValues<RuneEnvironment>().ToDictionary(e => e, e => (IReadOnlyList<int>)[(int)e]);
+var unlocked = new HashSet<RuneEnvironment>();
+foreach (var environment in pools.Keys)
+{
+    var card = plaques.Single(p => p.Environment == environment);
+    if (RunePlaqueDraw.RewardType(environment) != card.Type ||
+        card.Roll(pools, unlocked, random, RuneEnvironment.Sky) != (environment, (int)environment) ||
+        prism.Roll(pools, unlocked, random, environment) != (environment, (int)environment))
+        throw new InvalidOperationException($"{environment}: 归属或指定环境抽取失败");
+}
+if (RunePlaqueDraw.RewardType(null) != formless.Type || prism.Roll(pools, unlocked, random) != null ||
+    formless.Roll(pools, unlocked, random) != null)
+    throw new InvalidOperationException("无归属奖励或未选择、未解锁时的行为异常");
+pools[RuneEnvironment.Sky] = [];
+unlocked.Add(RuneEnvironment.Sky);
+if (prism.Roll(pools, unlocked, random, RuneEnvironment.Sky) != null || formless.Roll(pools, unlocked, random) != null)
+    throw new InvalidOperationException("不应从空池抽取");
+unlocked.UnionWith([RuneEnvironment.Ocean, RuneEnvironment.Jungle]);
+pools[RuneEnvironment.Ocean] = [10, 11, 12, 13];
+var hits = new int[5];
+for (int i = 0; i < 12000; i++)
+{
+    var result = formless.Roll(pools, unlocked, random, RuneEnvironment.Crimson)!.Value;
+    if (!unlocked.Contains(result.Environment) || !pools[result.Environment].Contains(result.Effect))
+        throw new InvalidOperationException("无相抽到了未解锁环境或其他池的效果");
+    hits[result.Environment == RuneEnvironment.Jungle ? 0 : result.Effect - 9]++;
+}
+if (Math.Abs(hits[0] - 6000) > 300 || hits.Skip(1).Any(n => Math.Abs(n - 1500) > 180))
+    throw new InvalidOperationException("无相应先等概率选环境，再等概率选效果");
+Console.WriteLine($"PASS 环境、无相、棱彩: 丛林 / 海洋各效果命中 {string.Join(", ", hits)}");
+CheckChestLoot();
+if (args[2] == "logic") return;
+using var game = new Preview(args[0], args[1], plaques, args[2] == "frames");
+game.RunOneFrame();
+if (!game.Exported) throw new InvalidOperationException("未完成离线导出");
+
+static void CheckChestLoot()
+{
+    Terraria.GameInput.PlayerInput.Triggers.Initialize();
+    var opening = new ChestOpeningSystem();
+    var loot = new RunePlaqueChestLoot();
+    opening.Load();
+    loot.Load();
+    var player = new Player { active = true, chest = -1 };
+    var peer = new Player { active = true, chest = -1, whoAmI = 1 };
+    void Open(Player opener, int roll)
+    {
+        Main.rand = new ChestRoll(roll);
+        opener.chest = -1;
+        opener.OpenChest(10, 10, 0);
+    }
+    void Reload()
+    {
+        var tag = new TagCompound();
+        loot.SaveWorldData(tag);
+        loot.ClearWorld();
+        loot.LoadWorldData(tag);
+    }
+    var chest = Main.chest[Chest.CreateChest(10, 10, 0)];
+    var tile = Main.tile[chest.x, chest.y];
+    tile.HasTile = true;
+    var original = chest.item[0] = new Item(ItemID.Torch, 12);
+    foreach (ushort type in new[] { TileID.Containers, TileID.Containers2 })
+    {
+        tile.TileType = type;
+        int styles = type == TileID.Containers ? Chest.chestItemSpawn.Length : Chest.chestItemSpawn2.Length;
+        for (int style = 0; style < styles; style++)
+        {
+            tile.TileFrameX = (short)(style * 36);
+            int chance = (type, style) switch
+            {
+                (TileID.Containers, 0 or 1 or 7 or 8 or 10 or 11 or 14 or 17) or (TileID.Containers2, 10) => 5,
+                (TileID.Containers, 15 or 32 or 50 or 51) => 15,
+                (TileID.Containers, 12) => 25,
+                _ => 0
+            };
+            foreach (int roll in new[] { Math.Max(0, chance - 1), chance })
+            {
+                WorldGen.genRand.SetSeed(146);
+                loot.PostWorldGen();
+                if (!chest.item[1].IsAir || WorldGen.genRand.Next(100) != 0)
+                    throw new InvalidOperationException("建图不应投骰或放入铭牌");
+                Open(player, roll);
+                if (chest.item[0] != original || original.stack != 12 || chest.item.Skip(2).Any(i => !i.IsAir) ||
+                    (roll < chance ? chest.item[1] is not { ModItem: 无相铭牌, stack: 1 } : !chest.item[1].IsAir))
+                    throw new InvalidOperationException($"箱型 {type}:{style}，点数 {roll} 的开箱结果异常");
+                chest.item[1].TurnToAir();
+                Open(peer, 0);
+                if (!chest.item[1].IsAir) throw new InvalidOperationException("换人后重复判定");
+            }
+        }
+    }
+
+    tile.TileType = TileID.Containers;
+    tile.TileFrameX = 36;
+    foreach (int item in new[] { ItemID.PharaohsMask, ItemID.SandstorminaBottle, ItemID.FlyingCarpet })
+    {
+        chest.item[0] = new Item(item);
+        loot.PostWorldGen();
+        chest.item[0] = original;
+        Reload(); Open(player, 0);
+        if (!chest.item[1].IsAir) throw new InvalidOperationException("金字塔宝箱被当作普通金箱");
+    }
+    for (int i = 1; i < chest.item.Length; i++) chest.item[i] = new Item(ItemID.Torch, 12);
+    loot.PostWorldGen();
+    Open(player, 0);
+    if (chest.item.Any(i => i.type != ItemID.Torch || i.stack != 12))
+        throw new InvalidOperationException("满箱物品被覆盖");
+    chest.item[1].TurnToAir();
+    Reload(); Open(peer, 0);
+    if (chest.item[1].ModItem is not 无相铭牌) throw new InvalidOperationException("满箱机会未保留");
+    chest.item[1].TurnToAir();
+    Reload(); Open(player, 0);
+    if (!chest.item[1].IsAir) throw new InvalidOperationException("读档后重复判定");
+    loot.PostWorldGen();
+    Open(player, 99); Reload(); Open(peer, 0);
+    if (!chest.item[1].IsAir) throw new InvalidOperationException("未命中后读档重抽");
+    loot.PostWorldGen();
+    chest = Main.chest[Chest.CreateChest(10, 10, 0)];
+    chest.item[0] = original;
+    Open(player, 0); Reload(); Open(peer, 0);
+    if (!chest.item[1].IsAir) throw new InvalidOperationException("原地重建的箱子继承了资格");
+    loot.LoadWorldData(new TagCompound()); Open(player, 0);
+    if (!chest.item[1].IsAir) throw new InvalidOperationException("旧世界补发");
+    loot.Unload(); opening.Unload();
+    Main.chest[0] = null;
+    Console.WriteLine("PASS 无相开箱：原版箱型与概率边界、金字塔、满箱、换人、读档、换箱及旧世界");
+}
+
+sealed class ChestRoll(int roll) : Terraria.Utilities.UnifiedRandom
+{
+    public override int Next(int maxValue) => Math.Min(roll, maxValue - 1);
+}
+
+sealed class CheckMod : Mod { public override string Name => "KL"; }
+
+sealed class Preview : Game
+{
+    private readonly string root, output;
+    private readonly RunePlaque[] plaques;
+    private readonly bool frames;
+    public bool Exported { get; private set; }
+
+    public Preview(string root, string output, RunePlaque[] plaques, bool frames)
+    {
+        this.root = root;
+        this.output = output;
+        this.plaques = plaques;
+        this.frames = frames;
+        _ = new GraphicsDeviceManager(this) { SynchronizeWithVerticalRetrace = false };
+        IsFixedTimeStep = false;
+        SDL.SDL_HideWindow(Window.Handle);
+        CheckHidden();
+    }
+
+    private void CheckHidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException($"预览窗口意外可见: {flags}");
+    }
+
+    private Texture2D LoadTexture(string path)
+    {
+        using var file = File.OpenRead(Path.Combine(root, path + ".png"));
+        return Texture2D.FromStream(GraphicsDevice, file);
+    }
+
+    protected override void LoadContent() => CheckHidden();
+
+    protected override void Draw(GameTime gameTime)
+    {
+        CheckHidden();
+        using var batch = new SpriteBatch(GraphicsDevice);
+        using var atlas = LoadTexture("Effects/Tex/RunePlaqueParticles");
+        var icons = plaques.Select(p => LoadTexture(p.Texture[3..])).ToArray();
+        if (atlas.Height != 16 || atlas.Width != atlas.Height * Enum.GetValues<RuneParticle>().Length ||
+            icons.Any(icon => icon.Width != 32 || icon.Height != 32))
+            throw new InvalidDataException("粒子图集或铭牌尺寸不符");
+        Color[] colors = new Color[atlas.Width * atlas.Height];
+        atlas.GetData(colors);
+        if (colors.Any(c => c.R != c.A || c.G != c.A || c.B != c.A))
+            throw new InvalidDataException("粒子遮罩不是预乘白色");
+
+        void Render(RenderTarget2D target, float seconds, float zoom, bool day, SamplerState sampler, string name, int count)
+        {
+            CheckHidden();
+            GraphicsDevice.SetRenderTarget(target);
+            GraphicsDevice.Clear(day ? new Color(171, 202, 220) : new Color(24, 30, 44));
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, sampler, DepthStencilState.None,
+                RasterizerState.CullNone, null, Matrix.CreateScale(zoom, zoom, 1f));
+            int width = (int)(target.Width / zoom), height = (int)(target.Height / zoom);
+            for (int i = 0; i < count; i++)
+                RunePlaqueVisual.Draw(batch, icons[i], atlas, plaques[i].Style,
+                    new Vector2(width * (i + 0.5f) / count, height / 2f), seconds, 0f, 1f,
+                    day ? Color.White : new Color(54, 65, 95), width, height);
+            batch.End();
+            GraphicsDevice.SetRenderTarget(null);
+            using var png = File.Create(Path.Combine(output, name + ".png"));
+            target.SaveAsPng(png, target.Width, target.Height);
+        }
+
+        // 保留原十张的画布宽度，避免 RenderTarget 尺寸改变引入采样差异。
+        foreach (int count in new[] { plaques.Length, plaques.Count(p => p.Environment.HasValue) })
+        foreach (float zoom in new[] { 1f, 1.25f, 2f })
+        {
+            string prefix = count == plaques.Length ? "" : "environments-";
+            using var target = new RenderTarget2D(GraphicsDevice, (int)(160 * count * zoom), (int)(96 * zoom));
+            Render(target, 1.2f, zoom, false, SamplerState.PointClamp, $"{prefix}night-{zoom}", count);
+            Render(target, 2.4f, zoom, true, SamplerState.LinearClamp, $"{prefix}day-{zoom}", count);
+        }
+        if (frames)
+        {
+            string dir = Path.Combine(output, "frames");
+            Directory.CreateDirectory(dir);
+            using var target = new RenderTarget2D(GraphicsDevice, 320 * plaques.Length, 192);
+            for (int i = 0; i < 120; i++)
+                Render(target, i / 24f, 2f, false, SamplerState.PointClamp, $"frames/{i:000}", plaques.Length);
+        }
+        foreach (var icon in icons) icon.Dispose();
+        CheckHidden();
+        Exported = true;
+        Console.WriteLine($"PASS FNA: {output}");
+    }
+}

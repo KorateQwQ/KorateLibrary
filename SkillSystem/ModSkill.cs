@@ -22,6 +22,7 @@ public abstract class ModSkill : ILoadable
     public virtual void SerializeData(TagCompound tag)
     {
         tag.Add("BasicStatus",(byte)BasicStatus);
+        if (IsToggleable) tag.Add("IsEnabled", IsEnabled);
         tag.Add("CurrentCD",CurrentCD);
         tag.Add("CooldownDuration",CooldownDuration);
         tag.Add("MaxCD",MaxCD);
@@ -36,6 +37,7 @@ public abstract class ModSkill : ILoadable
         {
             BasicStatus = (Skill.SKillBasicStatus)basicStatus;
         }
+        if (IsToggleable) IsEnabled = !tag.ContainsKey("IsEnabled") || tag.GetBool("IsEnabled");
         tag.TryGet("CurrentCD",out CurrentCD);
         tag.TryGet("MaxCD",out MaxCD);
         CooldownDuration = tag.ContainsKey("CooldownDuration") ? tag.GetFloat("CooldownDuration") : MaxCD;
@@ -63,7 +65,7 @@ public abstract class ModSkill : ILoadable
     public virtual bool IsToggleable => false;
 
     /// <summary>
-    /// 当前是否启用。此运行时状态不会存档。
+    /// 可开关技能随角色保存启用状态，旧存档缺少该字段时默认启用。
     /// </summary>
     public bool IsEnabled { get; set; } = true;
     

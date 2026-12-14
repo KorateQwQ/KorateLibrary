@@ -454,26 +454,26 @@ public partial class DrawHelper : ModSystem
                     color.Z *= lerpAlpha;
                 }
 
-                var trans = Main.GameViewMatrix != null ? Main.GameViewMatrix.TransformationMatrix : Matrix.Identity;
+                // Compute both edges in world space. The debug batch and uTransform each apply the camera to their own draw.
+                Vector2 center = attachPoint + topPoints[i].RotatedBy(attachRotation);
+                Vector2 offset = normalDir * width;
                 if (debugPoint)
                 {
                     Main.spriteBatch.Draw(TextureAssets.MagicPixel.Value,
-                        attachPoint + topPoints[i].RotatedBy(attachRotation) - Main.screenPosition,
+                        center - Main.screenPosition,
                         new Rectangle(0, 0, 1, 1), Color.White, 0f, new Vector2(0.5f, 0.5f), 5f, SpriteEffects.None,
                         0f);
 
                     Main.spriteBatch.Draw(TextureAssets.MagicPixel.Value,
-                        attachPoint + topPoints[i].RotatedBy(attachRotation) + normalDir * width * trans.M11 - Main.screenPosition,
+                        center + offset - Main.screenPosition,
                         new Rectangle(0, 0, 1, 1), Color.Red, 0f, new Vector2(0.5f, 0.5f), 5f, SpriteEffects.None, 0f);
 
                     Main.spriteBatch.Draw(TextureAssets.MagicPixel.Value,
-                        attachPoint + topPoints[i].RotatedBy(attachRotation) + normalDir * -width * trans.M11 - Main.screenPosition,
+                        center - offset - Main.screenPosition,
                         new Rectangle(0, 0, 1, 1), Color.Blue, 0f, new Vector2(0.5f, 0.5f), 5f, SpriteEffects.None, 0f);
                 }
 
-                CustomVertexInfo.AddRibbonSection(bars,
-                    attachPoint + topPoints[i].RotatedBy(attachRotation) + normalDir* width * trans.M11,
-                    attachPoint + topPoints[i].RotatedBy(attachRotation) + normalDir * -width * trans.M11, color, factor, lerpAlpha);
+                CustomVertexInfo.AddRibbonSection(bars, center + offset, center - offset, color, factor, lerpAlpha);
             }
         }
 
