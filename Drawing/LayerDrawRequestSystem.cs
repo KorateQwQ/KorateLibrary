@@ -85,6 +85,11 @@ public sealed class LayerDrawRequestSystem : ModSystem
     internal static Rectangle? GetBloomBounds(DrawTargetLayer layer, DrawTiming timing) =>
         BloomBounds.TryGetValue((layer, timing), out var bounds) ? bounds : null;
 
+    /// <summary>
+    /// Captures all RGB just like RequestBloom. Supply the visual's bounds in capture pixels,
+    /// without halo padding. Requests at the same layer and timing share one filter region.
+    /// Any unbounded request in that group makes the filter cover the whole target.
+    /// </summary>
     public static void RequestBoundedBloom(string id, DrawTargetLayer layer, DrawTiming timing,
         Rectangle bounds, Action draw, int order = 0)
     {
@@ -126,7 +131,8 @@ public sealed class LayerDrawRequestSystem : ModSystem
     /// <summary>
     /// Requests a complete visual draw that is collected with other bloom requests at the same layer.
     /// KL renders the callback once into an isolated target, then composites its normal appearance
-    /// and its blurred bloom back into the requested layer.
+    /// and its blurred bloom back into the requested layer. All captured RGB contributes to the
+    /// halo, including dim colors and additive light with zero alpha. Scene pixels are excluded.
     /// Like ordinary requests, the callback runs with an active SpriteBatch; Bloom additionally
     /// captures it to an isolated target and applies the configured post-process.
     /// Lower order values draw first within the same layer/timing target; they do not add a bloom pass.

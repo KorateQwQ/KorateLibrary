@@ -1,3 +1,6 @@
 @echo off
-powershell.exe -NoLogo -NoProfile -File "%~dp0run.ps1" %*
-if errorlevel 1 pause
+node.exe "%~dp0open.mjs" %*
+if errorlevel 1 (
+    pause
+    exit /b 1
+)

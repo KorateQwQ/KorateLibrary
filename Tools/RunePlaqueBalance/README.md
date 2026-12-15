@@ -1,6 +1,6 @@
 # 符文铭牌效果编辑器
 
-在 Windows 上双击 [打开编辑器.cmd](打开编辑器.cmd)，或在 KL 根目录运行 `powershell.exe -File Tools/RunePlaqueBalance/run.ps1`。启动器使用本机的 Node.js 和默认浏览器。页面默认在 [127.0.0.1:8776](http://127.0.0.1:8776/) 打开。再次启动会复用同一项目的服务。端口被其他程序占用时可加 `-Port 8777`，只启动服务可加 `-NoBrowser`。
+在 Windows 上双击 [打开编辑器.cmd](打开编辑器.cmd) 即可。可以为它创建桌面快捷方式。启动器直接用 Node.js 在后台运行服务，自动在默认浏览器打开 [127.0.0.1:8776](http://127.0.0.1:8776/)，无需运行 PowerShell 脚本或保持终端开启。再次双击会复用同一项目的服务。端口被其他程序占用时可加 `-Port 8777`，只启动服务可加 `-NoBrowser`。
 
 编辑器用本地服务读写项目文件。直接双击 `index.html` 无法保存。若希望在终端控制服务的启停，也可运行 `node Tools/RunePlaqueBalance/server.mjs 8777`，打开终端显示的地址，用 `Ctrl+C` 结束。
 

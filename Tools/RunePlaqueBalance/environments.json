@@ -26,83 +26,83 @@
   },
   "pools": {
     "Corruption": [
-      {"id": "erosion", "name": "侵蚀", "stat": "penetration", "base": 10, "trigger": {"kind": "mechanic", "when": "2 秒内命中同一敌人 3 次", "description": "接下来 5 秒，对它的攻击获得 {值} 点护甲穿透。"}, "enabled": true},
-      {"id": "shadowEcho", "name": "暗影回响", "stat": "echo", "base": 40, "trigger": {"kind": "mechanic", "when": "2 秒内转攻另一名敌人", "description": "上一名敌人额外受到本次命中伤害的 {值}。冷却 1 秒。"}, "enabled": true},
-      {"id": "blightSeed", "name": "腐种", "stat": "dot", "base": 12, "trigger": {"kind": "mechanic", "when": "首次命中一名敌人", "description": "在它身上种下腐种，持续 6 秒，每秒造成 {值} 点伤害。"}, "enabled": true},
-      {"id": "plagueBurst", "name": "疫爆", "stat": "strike", "base": 55, "trigger": {"kind": "mechanic", "when": "击杀正承受持续伤害的敌人", "description": "引爆尸体，对 6 格内的其他敌人各造成 {值} 点伤害。"}, "enabled": true},
-      {"id": "festering", "name": "溃烂", "stat": "damage", "base": 12, "trigger": {"kind": "mechanic", "when": "目标同时承受两种持续伤害", "description": "对它的直接攻击伤害提高 {值}。"}, "enabled": true},
-      {"id": "evilEye", "name": "邪眼", "stat": "reduction", "base": 9, "trigger": {"kind": "mechanic", "when": "被敌人击伤", "description": "凝视伤害来源 6 秒，期间它对你的伤害降低 {值}。只能凝视一名敌人。"}, "enabled": true}
+      {"id": "erosion", "name": "腐液", "stat": "penetration", "base": 10, "trigger": {"kind": "mechanic", "when": "2 秒内命中同一敌人 3 次", "description": "腐液溅到目标和它身后 6 格内的敌人身上。接下来 5 秒，你对它们的攻击获得 {值} 点护甲穿透。"}, "enabled": true},
+      {"id": "shadowEcho", "name": "第三颗暗影珠", "stat": "strike", "base": 78, "trigger": {"kind": "mechanic", "when": "命中敌人，每秒至多一次", "description": "在命中处留下一颗暗影珠。集齐三颗时，暗影珠一同碎裂，暗影裂隙依次贯穿三处，对沿途敌人各造成 {值} 点伤害。"}, "enabled": true},
+      {"id": "blightSeed", "name": "腐种", "stat": "dot", "base": 12, "trigger": {"kind": "mechanic", "when": "命中未被感染的敌人", "description": "腐种啃蚀目标 6 秒，每秒造成 {值} 点伤害。期间击杀它，腐种会传给 8 格内最近的 2 名未感染的敌人。"}, "enabled": true},
+      {"id": "plagueBurst", "name": "腐泥分裂", "stat": "strike", "base": 30, "trigger": {"kind": "mechanic", "when": "击杀正承受持续伤害的敌人", "description": "腐泥裂成 2 团，分别飞向 8 格内最近的两名敌人，每团造成 {值} 点伤害。只有一名敌人时，两团都会飞向它。"}, "enabled": true},
+      {"id": "festering", "name": "诅咒焰墙", "stat": "dot", "base": 22, "trigger": {"kind": "mechanic", "when": "命中正承受持续伤害的敌人", "description": "目标脚下升起一道诅咒焰墙，持续 4 秒。触碰焰墙的敌人每秒受到 {值} 点伤害，离开后仍灼烧 2 秒。冷却 6 秒。"}, "enabled": true},
+      {"id": "evilEye", "name": "噬魂印", "stat": "reduction", "base": 10, "trigger": {"kind": "mechanic", "when": "被敌人击伤", "description": "给伤害来源烙下噬魂印，使它对你的伤害降低 {值}，持续 5 秒。期间击杀它，印记会转移到 12 格内最近的敌人身上，再持续 5 秒。只保留一枚印记。"}, "enabled": true}
     ],
     "Hallow": [
-      {"id": "holyShield", "name": "圣光护盾", "stat": "shield", "base": 20, "trigger": {"kind": "mechanic", "when": "连续 8 秒未受伤", "description": "获得能抵挡 {值} 点伤害的护盾。护盾耗尽后重新计时。"}, "enabled": true},
-      {"id": "starlight", "name": "星辉", "stat": "strike", "base": 72, "trigger": {"kind": "mechanic", "when": "累计暴击 3 次", "description": "在最后一个目标头顶唤下星光，对落点 4 格内的敌人各造成 {值} 点伤害。冷却 1 秒。"}, "enabled": true},
-      {"id": "refraction", "name": "折光", "stat": "echo", "base": 35, "trigger": {"kind": "mechanic", "when": "持有护盾时命中敌人", "description": "光束折向 8 格内最近的另一名敌人，造成此次命中伤害的 {值}。冷却 0.5 秒。"}, "enabled": true},
-      {"id": "afterglow", "name": "余晖", "stat": "heal", "base": 10, "trigger": {"kind": "mechanic", "when": "护盾被敌人击破", "description": "接下来 4 秒共恢复 {值} 点生命。冷却 6 秒。"}, "enabled": true},
-      {"id": "daybreak", "name": "破晓", "stat": "damage", "base": 24, "trigger": {"kind": "mechanic", "when": "命中满生命的敌人", "description": "此次攻击伤害提高 {值}。"}, "enabled": true},
-      {"id": "halo", "name": "光冕", "stat": "crit", "base": 7, "trigger": {"kind": "mechanic", "when": "连续 4 秒保持满生命", "description": "暴击率提高 {值} 个百分点，失去生命后仍保留 2 秒。"}, "enabled": true}
+      {"id": "halo", "name": "圣地蔓延", "stat": "dot", "base": 16, "trigger": {"kind": "mechanic", "when": "命中敌人", "description": "命中处形成半径 4 格的圣地，持续 6 秒。圣地内的敌人每秒受到 {值} 点伤害。你每击杀一名身处圣地的敌人，半径扩大 2 格，最多 10 格。冷却 6 秒。"}, "enabled": true},
+      {"id": "daybreak", "name": "虹光突刺", "stat": "strike", "base": 68, "trigger": {"kind": "mechanic", "when": "敌人进入你周围 6 格内", "description": "一道螺旋状的虹光从你身前迎着来敌刺出 24 格，对沿途敌人各造成 {值} 点伤害。冷却 3 秒。"}, "enabled": true},
+      {"id": "refraction", "name": "水晶簇", "stat": "strike", "base": 22, "trigger": {"kind": "mechanic", "when": "首次命中一名敌人", "description": "目标身上每秒长出 1 枚水晶，最多 3 枚。再次命中会震碎已有的水晶，每枚对目标和周围 4 格内的敌人造成 {值} 点伤害。碎后继续生长。"}, "enabled": true},
+      {"id": "afterglow", "name": "混沌折跃", "stat": "strike", "base": 32, "trigger": {"kind": "mechanic", "when": "命中敌人", "description": "在命中处留下持续 5 秒的光痕。目标离光痕超过 8 格时，光痕闪至目标当前位置，造成 {值} 点伤害。每秒至多闪动一次。冷却 5 秒。"}, "enabled": true},
+      {"id": "starlight", "name": "女皇之怒", "stat": "strike", "base": 24, "trigger": {"kind": "mechanic", "when": "暴击后 3 秒内再次命中同一敌人", "description": "击碎暴击时留在目标身上的棱光印记，释放 4 枚追敌的七彩矢，白天增至 6 枚。每枚造成 {值} 点伤害。冷却 6 秒。"}, "enabled": true},
+      {"id": "holyShield", "name": "神圣残影", "stat": "shield", "base": 20, "trigger": {"kind": "mechanic", "when": "命中敌人", "description": "留下一道自己的残影，持续 6 秒。下次受到攻击时，残影抵挡至多 {值} 点伤害，并对攻击者造成等量伤害。冷却 12 秒。"}, "enabled": true}
     ],
     "Crimson": [
       {"id": "bloodDraw", "name": "汲血", "stat": "heal", "base": 5, "trigger": {"kind": "mechanic", "when": "生命低于一半时暴击", "description": "从目标身上汲取 {值} 点生命。冷却 2 秒。"}, "enabled": true},
-      {"id": "redHeart", "name": "赤心", "stat": "refund", "base": 20, "trigger": {"kind": "mechanic", "when": "受伤后 3 秒内命中伤害来源", "description": "恢复这次受伤损失生命的 {值}。每次受伤只能返还一次。"}, "enabled": true},
-      {"id": "laceration", "name": "裂伤", "stat": "dot", "base": 15, "trigger": {"kind": "mechanic", "when": "对同一敌人连续暴击 2 次", "description": "撕开伤口，令其流血 4 秒，每秒受到 {值} 点伤害。"}, "enabled": true},
+      {"id": "redHeart", "name": "猩红心跳", "stat": "refund", "base": 20, "trigger": {"kind": "mechanic", "when": "受伤后 3 秒内首次命中伤害来源", "description": "在它身上种下一颗心脏，2 秒后恢复这次损失生命的 {值}。提前击杀它会立刻获得这次治疗。"}, "enabled": true},
+      {"id": "laceration", "name": "灵液喷溅", "stat": "strike", "base": 48, "trigger": {"kind": "mechanic", "when": "暴击生命未满的敌人", "description": "向目标喷出一股灵液，对沿途敌人各造成 {值} 点伤害，并施加 3 秒灵液减益。冷却 6 秒。"}, "enabled": true},
       {"id": "bloodThorns", "name": "血棘", "stat": "strike", "base": 60, "trigger": {"kind": "mechanic", "when": "受到敌人的接触伤害", "description": "血棘从脚下刺出，对自身 5 格内的敌人各造成 {值} 点伤害。冷却 1 秒。"}, "enabled": true},
-      {"id": "frenzy", "name": "狂血", "stat": "damage", "base": 16, "trigger": {"kind": "mechanic", "when": "生命低于上限的 35%", "description": "全伤害提高 {值}。生命回到 35% 以上时，加成再持续 3 秒。"}, "enabled": true},
-      {"id": "clot", "name": "凝血", "stat": "defense", "base": 9, "trigger": {"kind": "mechanic", "when": "一次恢复至少 10 点生命", "description": "血液凝成甲壳，防御提高 {值} 点，持续 5 秒。"}, "enabled": true}
+      {"id": "frenzy", "name": "血肉相连", "stat": "echo", "base": 14, "trigger": {"kind": "mechanic", "when": "命中敌人", "description": "目标获得持续 5 秒的血印。血丝最多连接最近标记的 3 名敌人。攻击其中一名时，其余各承受本次命中伤害的 {值}。每次攻击只传递一次。"}, "enabled": true},
+      {"id": "clot", "name": "凝血", "stat": "shield", "base": 10, "trigger": {"kind": "mechanic", "when": "每累计恢复 12 点生命", "description": "凝成一层血甲，持续 10 秒，最多 3 层。每次受击消耗一层，抵挡 {值} 点伤害。"}, "enabled": true}
     ],
     "Jungle": [
       {"id": "poisonSting", "name": "毒刺", "stat": "echo", "base": 32, "trigger": {"kind": "mechanic", "when": "暴击时", "description": "射出毒刺，使目标中毒 3 秒，共造成此次暴击伤害的 {值}。每枚毒刺独立结算。"}, "enabled": true},
       {"id": "parasitism", "name": "寄生", "stat": "heal", "base": 4, "trigger": {"kind": "mechanic", "when": "命中未被寄生的敌人", "description": "种下持续 5 秒的种子。2 秒后再次命中它，汲取 {值} 点生命并重新播种。换目标时移除旧种子。"}, "enabled": true},
-      {"id": "entanglingVines", "name": "藤蔓缠绕", "stat": "strike", "base": 36, "trigger": {"kind": "mechanic", "when": "首次命中一名敌人", "description": "藤蔓绞紧目标，造成 {值} 点伤害，并使非 Boss 敌人定身 1.5 秒。"}, "enabled": true},
-      {"id": "bloom", "name": "绽放", "stat": "strike", "base": 48, "trigger": {"kind": "mechanic", "when": "5 秒内累计恢复 12 点生命", "description": "脚下绽放毒花，对 6 格内的敌人各造成 {值} 点伤害。冷却 2 秒后重新累计。"}, "enabled": true},
-      {"id": "hornetNest", "name": "蜂巢", "stat": "strike", "base": 16, "trigger": {"kind": "mechanic", "when": "命中中毒的敌人", "description": "召来 2 只毒蜂追击目标，每只造成 {值} 点伤害。冷却 1.5 秒。"}, "enabled": true},
-      {"id": "deepRoots", "name": "扎根", "stat": "defense", "base": 8, "trigger": {"kind": "mechanic", "when": "在地面静止 1.5 秒", "description": "根须使防御提高 {值} 点。移动或离地后保留 1 秒。"}, "enabled": true}
+      {"id": "entanglingVines", "name": "绞藤", "stat": "strike", "base": 36, "trigger": {"kind": "mechanic", "when": "首次命中一名敌人", "description": "带刺的藤蔓从目标脚下钻出，缠住它并造成 {值} 点伤害。非 Boss 敌人会被拖向地面并困住 1.5 秒。"}, "enabled": true},
+      {"id": "bloom", "name": "花苞", "stat": "strike", "base": 72, "trigger": {"kind": "mechanic", "when": "5 秒内累计恢复 12 点生命", "description": "脚下长出一枚花苞，保留 8 秒，最多 2 枚。敌人碰破花苞时，带刺的藤蔓横扫周围 6 格，对范围内的敌人各造成 {值} 点伤害。冷却 2 秒后重新累计。"}, "enabled": true},
+      {"id": "hornetNest", "name": "追踪蜂刺", "stat": "strike", "base": 16, "trigger": {"kind": "mechanic", "when": "命中中毒的敌人", "description": "射出 2 枚追踪蜂刺，每枚造成 {值} 点伤害。目标死亡后，蜂刺会转向附近中毒的敌人。冷却 1.5 秒。"}, "enabled": true},
+      {"id": "deepRoots", "name": "荆棘龟甲", "stat": "defense", "base": 8, "trigger": {"kind": "mechanic", "when": "在地面静止 1.5 秒", "description": "龟甲使防御提高 {值} 点。受到接触伤害时，对敌人造成等同于防御加成的伤害。移动或离地后保留 1 秒。"}, "enabled": true}
     ],
     "Blizzard": [
-      {"id": "frostbite", "name": "霜冻", "stat": "buildup", "base": 18, "trigger": {"kind": "mechanic", "when": "命中敌人", "description": "为目标积累 {值} 点冻结值。每个目标冷却 1 秒。"}, "enabled": true},
+      {"id": "frostbite", "name": "霜冻", "stat": "buildup", "base": 18, "trigger": {"kind": "mechanic", "when": "命中敌人", "description": "一道寒霜束从你身后射向目标，为击中的每名敌人积累 {值} 点冻结值。冷却 1 秒。"}, "enabled": true},
       {"id": "shatter", "name": "碎冰", "stat": "strike", "base": 85, "trigger": {"kind": "mechanic", "when": "每次冻结期间首次命中目标", "description": "在目标身上炸开冰晶，对它和 5 格内的敌人各造成 {值} 点伤害，不提前解冻。"}, "enabled": true},
-      {"id": "whiteout", "name": "白霭", "stat": "slow", "base": 20, "trigger": {"kind": "mechanic", "when": "受到敌人伤害", "description": "身边卷起持续 3 秒的风雪，使 7 格内的非 Boss 敌人移速降低 {值}。"}, "enabled": true},
+      {"id": "whiteout", "name": "飞雪", "stat": "slow", "base": 20, "trigger": {"kind": "mechanic", "when": "在空中再次跳跃或开始飞行", "description": "脚下卷起一场持续 3 秒的暴风雪，使经过的非 Boss 敌人移速降低 {值}。每次腾空只能触发一次。"}, "enabled": true},
       {"id": "icePick", "name": "凿冰", "stat": "crit", "base": 10, "trigger": {"kind": "mechanic", "when": "攻击处于霜裂的敌人", "description": "对它的暴击率提高 {值} 个百分点。"}, "enabled": true},
-      {"id": "iceShell", "name": "冰壳", "stat": "shield", "base": 24, "trigger": {"kind": "mechanic", "when": "受伤使生命跌破上限的 40%", "description": "获得抵挡 {值} 点伤害的冰壳，持续 6 秒。冷却 20 秒。"}, "enabled": true},
-      {"id": "avalanche", "name": "雪崩", "stat": "buildup", "base": 45, "trigger": {"kind": "mechanic", "when": "击杀冻结或霜裂中的敌人", "description": "寒气涌向 8 格内的其他敌人，各积累 {值} 点冻结值。"}, "enabled": true}
+      {"id": "iceShell", "name": "冰封龟甲", "stat": "reduction", "base": 10, "trigger": {"kind": "mechanic", "when": "生命低于上限的一半", "description": "冰壳使你受到的伤害降低 {值}。生命回到一半以上时，冰壳碎裂，为周围 6 格内的敌人各积累 20 点冻结值。"}, "enabled": true},
+      {"id": "avalanche", "name": "冰刺蔓延", "stat": "buildup", "base": 24, "trigger": {"kind": "mechanic", "when": "击杀冻结或霜裂中的敌人", "description": "冰刺从敌人脚下沿地面向两侧各延伸 10 格，为沿途敌人各积累 {值} 点冻结值。"}, "enabled": true}
     ],
     "Sandstorm": [
       {"id": "quicksand", "name": "流沙", "stat": "slow", "base": 22, "trigger": {"kind": "mechanic", "when": "在地面连续奔跑 2 秒", "description": "脚下留下持续 3 秒的流沙，使经过的非 Boss 敌人移速降低 {值}。冷却 4 秒。"}, "enabled": true},
-      {"id": "windScour", "name": "风蚀", "stat": "penetration", "base": 9, "trigger": {"kind": "mechanic", "when": "水平移动累计 20 格", "description": "接下来 3 秒，攻击获得 {值} 点护甲穿透。"}, "enabled": true},
-      {"id": "galeForce", "name": "风压", "stat": "strike", "base": 52, "trigger": {"kind": "mechanic", "when": "沿同一方向跑过 12 格后命中", "description": "沿命中方向发出穿透沙浪，对路径上的敌人各造成 {值} 点伤害。冷却 2 秒。"}, "enabled": true},
+      {"id": "windScour", "name": "风蚀", "stat": "penetration", "base": 9, "trigger": {"kind": "mechanic", "when": "朝同一方向水平移动 12 格后折返", "description": "冲进自己扬起的风沙，沿折返方向攻击获得 {值} 点护甲穿透，持续 4 秒。再次转向时结束。"}, "enabled": true},
+      {"id": "galeForce", "name": "沙浪破土", "stat": "strike", "base": 64, "trigger": {"kind": "mechanic", "when": "在地面跑过 12 格后命中敌人", "description": "沙浪从你脚下涌向目标，破土而出，对目标和它上方 8 格内的敌人各造成 {值} 点伤害。冷却 2 秒。"}, "enabled": true},
       {"id": "sandVeil", "name": "沙幕", "stat": "reduction", "base": 12, "trigger": {"kind": "mechanic", "when": "水平移动方向反转", "description": "扬起沙幕，接下来 1.5 秒受到的敌方弹幕伤害降低 {值}。冷却 4 秒。"}, "enabled": true},
-      {"id": "dustChase", "name": "逐沙", "stat": "movement", "base": 18, "trigger": {"kind": "mechanic", "when": "命中 15 格外的敌人", "description": "朝它移动时速度提高 {值}，持续 3 秒。再次触发时改为追赶新目标。"}, "enabled": true},
-      {"id": "dustDevil", "name": "尘旋", "stat": "buildup", "base": 20, "trigger": {"kind": "mechanic", "when": "移动中命中燃烧、冻结或潮湿的敌人", "description": "在目标处引发 {值} 点扩散。冷却 1 秒。"}, "enabled": true}
+      {"id": "dustChase", "name": "滚沙", "stat": "strike", "base": 52, "trigger": {"kind": "mechanic", "when": "连续朝同一方向奔跑 2 秒", "description": "风沙聚成一团，沿地面向前滚出 24 格，撞墙后弹回。每次经过敌人造成 {值} 点伤害，同一敌人最多被撞两次。冷却 3 秒。"}, "enabled": true},
+      {"id": "dustDevil", "name": "沙龙卷", "stat": "buildup", "base": 20, "trigger": {"kind": "mechanic", "when": "移动中命中燃烧、冻结或潮湿的敌人", "description": "命中处卷起半径 4 格的沙龙卷，持续 3 秒。每秒对风中最靠近中心的燃烧、冻结或潮湿敌人引发 {值} 点扩散。冷却 4 秒。"}, "enabled": true}
     ],
     "Underworld": [
-      {"id": "molten", "name": "熔火", "stat": "buildup", "base": 24, "trigger": {"kind": "mechanic", "when": "累计命中同一敌人 3 次", "description": "为它积累 {值} 点燃烧值。每个目标冷却 1 秒。"}, "enabled": true},
-      {"id": "embers", "name": "余烬", "stat": "buildup", "base": 50, "trigger": {"kind": "mechanic", "when": "击杀燃烧中的敌人", "description": "余烬飞向 10 格内最近的 3 名敌人，各积累 {值} 点燃烧值。"}, "enabled": true},
-      {"id": "scorchedEarth", "name": "焦土", "stat": "dot", "base": 18, "trigger": {"kind": "mechanic", "when": "暴击地面上的敌人", "description": "点燃它脚下 6 格宽的地面，持续 4 秒。站在火中的敌人每秒受到 {值} 点伤害。冷却 4 秒。"}, "enabled": true},
-      {"id": "furnace", "name": "熔炉", "stat": "damage", "base": 10, "trigger": {"kind": "mechanic", "when": "身边 8 格内有燃烧的敌人", "description": "借取热量，全伤害提高 {值}。"}, "enabled": true},
-      {"id": "cinderShell", "name": "熔壳", "stat": "reduction", "base": 10, "trigger": {"kind": "mechanic", "when": "受到燃烧中敌人的攻击", "description": "这次受到的伤害降低 {值}。"}, "enabled": true},
-      {"id": "eruption", "name": "喷发", "stat": "strike", "base": 90, "trigger": {"kind": "mechanic", "when": "连续攻击同一敌人满 4 秒", "description": "从它脚下喷出火柱，对路径上的敌人各造成 {值} 点伤害。触发后或 1 秒未命中时重新计时。"}, "enabled": true}
+      {"id": "molten", "name": "熔火", "stat": "buildup", "base": 24, "trigger": {"kind": "mechanic", "when": "累计命中同一敌人 3 次", "description": "一枚火球在目标背后凝聚，击中它时积累 {值} 点燃烧值。每个目标冷却 1 秒。"}, "enabled": true},
+      {"id": "embers", "name": "熔岩飞溅", "stat": "buildup", "base": 20, "trigger": {"kind": "mechanic", "when": "击杀燃烧中的敌人", "description": "敌人倒下处涌出一滩宽 6 格的熔岩，持续 3 秒。站在熔岩中的敌人每秒积累 {值} 点燃烧值。"}, "enabled": true},
+      {"id": "scorchedEarth", "name": "恶魔镰刀", "stat": "strike", "base": 52, "trigger": {"kind": "mechanic", "when": "暴击时", "description": "在你面前唤出一柄镰刀。它原地旋转半秒，再朝暴击位置加速飞出，对沿途敌人各造成 {值} 点伤害。冷却 2 秒。"}, "enabled": true},
+      {"id": "furnace", "name": "巫毒牵连", "stat": "reduction", "base": 12, "trigger": {"kind": "mechanic", "when": "命中燃烧的敌人", "description": "用巫毒娃娃将你与它相连 5 秒。期间你受到的敌方伤害降低 {值}，由目标承受减免的部分。目标死亡时连接断开。冷却 10 秒。"}, "enabled": true},
+      {"id": "cinderShell", "name": "黑曜石壳", "stat": "shield", "base": 18, "trigger": {"kind": "mechanic", "when": "点燃潮湿的敌人，或使燃烧的敌人陷入潮湿", "description": "水火交汇，凝出可抵挡 {值} 点伤害的黑曜石壳，持续 8 秒。冷却 6 秒。"}, "enabled": true},
+      {"id": "eruption", "name": "熔链", "stat": "strike", "base": 96, "trigger": {"kind": "mechanic", "when": "命中身边 6 格内的敌人", "description": "熔链将你和目标相连 4 秒。期间距离拉开到 10 格时，熔链绷断，对目标造成 {值} 点伤害。冷却 4 秒。"}, "enabled": true}
     ],
     "Ocean": [
-      {"id": "surge", "name": "潮涌", "stat": "buildup", "base": 32, "trigger": {"kind": "mechanic", "when": "命中敌人", "description": "从自身向目标推出浪潮，为沿途敌人各积累 {值} 点潮湿值。冷却 1.5 秒。"}, "enabled": true},
-      {"id": "bubbleShield", "name": "泡沫护盾", "stat": "shield", "base": 14, "trigger": {"kind": "mechanic", "when": "命中潮湿的敌人", "description": "获得能抵挡 {值} 点伤害的气泡，持续 5 秒。冷却 8 秒。"}, "enabled": true},
+      {"id": "surge", "name": "潮涌", "stat": "buildup", "base": 16, "trigger": {"kind": "mechanic", "when": "命中敌人", "description": "向目标接连推出两道浪潮，每道为沿途敌人各积累 {值} 点潮湿值。冷却 1.5 秒。"}, "enabled": true},
+      {"id": "bubbleShield", "name": "电流护罩", "stat": "shield", "base": 14, "trigger": {"kind": "mechanic", "when": "命中潮湿的敌人", "description": "带电的水膜包裹你 5 秒，抵挡 {值} 点伤害。水膜被击破时向周围 6 格内的潮湿敌人放电，各造成等同于护罩初始值的伤害。冷却 8 秒。"}, "enabled": true},
       {"id": "undertow", "name": "回潮", "stat": "echo", "base": 45, "trigger": {"kind": "mechanic", "when": "累计命中 5 次", "description": "水流从最后命中的目标返回自身，对它和归途上的敌人各造成末次命中伤害的 {值}。"}, "enabled": true},
-      {"id": "whirlpool", "name": "漩涡", "stat": "dot", "base": 16, "trigger": {"kind": "mechanic", "when": "暴击潮湿的敌人", "description": "在原地生成持续 3 秒的漩涡，牵引 5 格内的非 Boss 敌人，并对范围内所有敌人每秒造成 {值} 点伤害。冷却 5 秒。"}, "enabled": true},
+      {"id": "whirlpool", "name": "水龙卷", "stat": "strike", "base": 32, "trigger": {"kind": "mechanic", "when": "暴击潮湿的敌人", "description": "目标处卷起持续 3 秒的水龙卷。每秒甩出一道水刃，飞向 12 格内生命比例最低的敌人，造成 {值} 点伤害。冷却 5 秒。"}, "enabled": true},
       {"id": "deepPressure", "name": "深压", "stat": "penetration", "base": 11, "trigger": {"kind": "mechanic", "when": "攻击潮湿的敌人", "description": "对它的攻击获得 {值} 点护甲穿透。"}, "enabled": true},
-      {"id": "pearl", "name": "凝珠", "stat": "heal", "base": 9, "trigger": {"kind": "mechanic", "when": "护盾抵挡伤害后 3 秒内未损失生命", "description": "水珠凝结，恢复 {值} 点生命。冷却 6 秒。"}, "enabled": true}
+      {"id": "pearl", "name": "墨幕", "stat": "reduction", "base": 16, "trigger": {"kind": "mechanic", "when": "受到接触伤害", "description": "喷出一团半径 5 格的墨云，持续 3 秒。墨云中的敌人对你造成的伤害降低 {值}。冷却 6 秒。"}, "enabled": true}
     ],
     "Dungeon": [
-      {"id": "phantom", "name": "幽魂", "stat": "strike", "base": 48, "trigger": {"kind": "mechanic", "when": "身边 20 格内有敌人", "description": "每 3 秒放出一只幽魂，追踪最近的敌人并造成 {值} 点伤害。"}, "enabled": true},
-      {"id": "boneArmor", "name": "骨甲", "stat": "shield", "base": 12, "trigger": {"kind": "mechanic", "when": "击杀敌人", "description": "获得一片可抵挡 {值} 点伤害的骨甲，持续 10 秒，最多保留 3 片。"}, "enabled": true},
-      {"id": "soulBurst", "name": "灵爆", "stat": "strike", "base": 66, "trigger": {"kind": "mechanic", "when": "4 秒内命中同一敌人 5 次", "description": "引爆魂印，对目标及 5 格内敌人各造成 {值} 点伤害。每个目标冷却 1 秒后重新计数。"}, "enabled": true},
-      {"id": "soulChain", "name": "缚魂", "stat": "echo", "base": 25, "trigger": {"kind": "mechanic", "when": "暴击时目标 8 格内有其他敌人", "description": "将目标与离它最近的敌人相连 4 秒。攻击一方时，另一方受到本次命中伤害的 {值}。只保留一条魂链。"}, "enabled": true},
-      {"id": "soulLantern", "name": "引魂灯", "stat": "strike", "base": 35, "trigger": {"kind": "mechanic", "when": "击杀敌人", "description": "收集 1 个亡魂，保留 8 秒，最多 3 个。下次暴击放出全部亡魂追击目标，每个造成 {值} 点伤害。"}, "enabled": true},
-      {"id": "epitaph", "name": "墓志铭", "stat": "crit", "base": 13, "trigger": {"kind": "mechanic", "when": "目标生命低于上限的 25%", "description": "对它的暴击率提高 {值} 个百分点。"}, "enabled": true}
+      {"id": "phantom", "name": "幽光索命", "stat": "strike", "base": 52, "trigger": {"kind": "mechanic", "when": "击杀敌人", "description": "一束幽光从敌人倒下处射出，穿墙追击 20 格内最近的敌人，造成 {值} 点伤害。没有目标时，幽光会在原地停留 5 秒。"}, "enabled": true},
+      {"id": "boneArmor", "name": "骸骨护甲", "stat": "shield", "base": 12, "trigger": {"kind": "mechanic", "when": "击杀敌人", "description": "获得一片可抵挡 {值} 点伤害的骨甲，持续 10 秒，最多 3 片。集齐 3 片后，下次暴击将骨甲全部掷向目标，每片造成等同于剩余护盾值的伤害。"}, "enabled": true},
+      {"id": "soulBurst", "name": "焰轮", "stat": "strike", "base": 42, "trigger": {"kind": "mechanic", "when": "4 秒内命中同一敌人 5 次", "description": "一圈火焰从目标脚下沿地面和墙壁滚动，持续 4 秒。每次碾过敌人造成 {值} 点伤害，同一敌人每秒至多一次。冷却 5 秒。"}, "enabled": true},
+      {"id": "soulChain", "name": "暗影光束", "stat": "echo", "base": 32, "trigger": {"kind": "mechanic", "when": "暴击时", "description": "沿攻击方向射出一道穿透敌人的暗影光束，撞墙可反射 2 次。每次命中造成此次暴击伤害的 {值}，同一敌人最多命中两次。冷却 1 秒。"}, "enabled": true},
+      {"id": "soulLantern", "name": "守护誓言", "stat": "reduction", "base": 12, "trigger": {"kind": "mechanic", "when": "生命高于上限的 25% 时命中敌人", "description": "在你和 12 格内的队友中，为生命比例最低的一人展开光盾，使其受到的伤害降低 {值}，持续 4 秒。冷却 8 秒。"}, "enabled": true},
+      {"id": "epitaph", "name": "禁入", "stat": "strike", "base": 90, "trigger": {"kind": "mechanic", "when": "在原地停留 2 秒", "description": "在你所在的高度划出一道宽 16 格的界线，持续 8 秒。首个从上方越过界线的敌人会触发诅咒，受到 {值} 点伤害。冷却 8 秒。"}, "enabled": true}
     ],
     "Sky": [
       {"id": "lightFeather", "name": "轻羽", "stat": "reduction", "base": 10, "trigger": {"kind": "mechanic", "when": "在空中连续下落 0.5 秒", "description": "羽毛护身，下落期间受到的敌方伤害降低 {值}。落地后保留 1 秒。"}, "enabled": true},
-      {"id": "tailwind", "name": "乘风", "stat": "movement", "base": 15, "trigger": {"kind": "mechanic", "when": "在空中再次跳跃或开始使用翅膀", "description": "水平移动速度提高 {值}，持续 3 秒。每次离地只能触发一次。"}, "enabled": true},
-      {"id": "dive", "name": "俯冲", "stat": "strike", "base": 64, "trigger": {"kind": "mechanic", "when": "连续下落至少 10 格后落地", "description": "向两侧激起气浪，对地面 8 格内的敌人各造成 {值} 点伤害。冷却 2 秒。"}, "enabled": true},
-      {"id": "featherBlades", "name": "落羽", "stat": "strike", "base": 18, "trigger": {"kind": "mechanic", "when": "从目标上方至少 6 格处命中", "description": "向它落下 3 枚飞羽，每枚造成 {值} 点伤害。冷却 2 秒。"}, "enabled": true},
-      {"id": "thunderhead", "name": "雷云", "stat": "strike", "base": 70, "trigger": {"kind": "mechanic", "when": "同一次腾空中命中 3 名不同敌人", "description": "雷电依次击中这 3 名敌人，各造成 {值} 点伤害。落地后可再次触发。"}, "enabled": true},
+      {"id": "tailwind", "name": "云痕", "stat": "strike", "base": 56, "trigger": {"kind": "mechanic", "when": "腾空期间每水平移动 20 格", "description": "一道气刃沿你刚才的飞行轨迹掠过，对沿途敌人各造成 {值} 点伤害。每次腾空至多触发两次。"}, "enabled": true},
+      {"id": "dive", "name": "坠星", "stat": "strike", "base": 74, "trigger": {"kind": "mechanic", "when": "连续下落 10 格后在空中命中敌人", "description": "一颗星从你开始下落的位置坠向目标，对沿途敌人各造成 {值} 点伤害。落地后可再次触发。"}, "enabled": true},
+      {"id": "featherBlades", "name": "飞羽连射", "stat": "strike", "base": 18, "trigger": {"kind": "mechanic", "when": "从目标上方至少 6 格处命中", "description": "从你所在的位置向目标连射 3 枚飞羽，每枚造成 {值} 点伤害。冷却 2 秒。"}, "enabled": true},
+      {"id": "thunderhead", "name": "雨云", "stat": "buildup", "base": 12, "trigger": {"kind": "mechanic", "when": "在空中连续命中同一敌人 3 次", "description": "命中处上方凝聚一片雨云，持续降雨 4 秒，每秒为雨中的敌人各积累 {值} 点潮湿值。冷却 5 秒。"}, "enabled": true},
       {"id": "updraft", "name": "上升气流", "stat": "flight", "base": 20, "trigger": {"kind": "mechanic", "when": "飞行中首次暴击", "description": "恢复最大飞行时间的 {值}，不超过上限。落地后可再次触发。"}, "enabled": true}
     ]
   }

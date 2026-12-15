@@ -53,15 +53,14 @@ public class RenderHelper : ModSystem
                 false, SurfaceFormat.Vector4, DepthFormat.None);
             Render2 = new RenderTarget2D(device, width, height,
                 false, SurfaceFormat.Vector4, DepthFormat.None);
+            // 请求层与后续模糊链都用 FP16 保存 HDR 和覆盖率。场景及通用临时目标仍为 FP32。
             BloomRender = new RenderTarget2D(device, width, height,
-                false, SurfaceFormat.Vector4, DepthFormat.None);
+                false, SurfaceFormat.HalfVector4, DepthFormat.None);
             SaveScreenRender = new RenderTarget2D(device, width, height,
                 false, SurfaceFormat.Vector4, DepthFormat.None);
 
             width = Math.Max(1, device.PresentationParameters.BackBufferWidth);
             height = Math.Max(1, device.PresentationParameters.BackBufferHeight);
-            // Only the filtered glow pyramid uses FP16. Keep captures and shared scene
-            // scratch targets at FP32, preserving their coverage and other postprocess users.
             for (int i = 0; i < BloomDownSample.Length; i++)
             {
                 BloomDownSample[i] = new RenderTarget2D(device, Math.Max(1, width >> i), Math.Max(1, height >> i),
@@ -125,7 +124,8 @@ public class RenderHelper : ModSystem
         int width = Math.Max(1, Main.screenWidth);
         int height = Math.Max(1, Main.screenHeight);
         if (!TargetMatches(Render, device, width, height) || !TargetMatches(Render2, device, width, height) ||
-            !TargetMatches(BloomRender, device, width, height) || !TargetMatches(SaveScreenRender, device, width, height))
+            !TargetMatches(BloomRender, device, width, height, SurfaceFormat.HalfVector4) ||
+            !TargetMatches(SaveScreenRender, device, width, height))
         {
             CreateRender();
             return;
