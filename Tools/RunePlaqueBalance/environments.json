@@ -9,6 +9,7 @@
   ],
   "stats": {
     "strike": {"label": "追加伤害", "unit": "points"},
+    "summon": {"label": "召唤基础伤害", "unit": "points"},
     "echo": {"label": "命中伤害占比", "unit": "percent"},
     "dot": {"label": "持续伤害", "unit": "rate"},
     "damage": {"label": "伤害加成", "unit": "percent"},
@@ -26,12 +27,7 @@
   },
   "pools": {
     "Corruption": [
-      {"id": "erosion", "name": "腐液", "stat": "penetration", "base": 10, "trigger": {"kind": "mechanic", "when": "2 秒内命中同一敌人 3 次", "description": "腐液溅到目标和它身后 6 格内的敌人身上。接下来 5 秒，你对它们的攻击获得 {值} 点护甲穿透。"}, "enabled": true},
-      {"id": "shadowEcho", "name": "第三颗暗影珠", "stat": "strike", "base": 78, "trigger": {"kind": "mechanic", "when": "命中敌人，每秒至多一次", "description": "在命中处留下一颗暗影珠。集齐三颗时，暗影珠一同碎裂，暗影裂隙依次贯穿三处，对沿途敌人各造成 {值} 点伤害。"}, "enabled": true},
-      {"id": "blightSeed", "name": "腐种", "stat": "dot", "base": 12, "trigger": {"kind": "mechanic", "when": "命中未被感染的敌人", "description": "腐种啃蚀目标 6 秒，每秒造成 {值} 点伤害。期间击杀它，腐种会传给 8 格内最近的 2 名未感染的敌人。"}, "enabled": true},
-      {"id": "plagueBurst", "name": "腐泥分裂", "stat": "strike", "base": 30, "trigger": {"kind": "mechanic", "when": "击杀正承受持续伤害的敌人", "description": "腐泥裂成 2 团，分别飞向 8 格内最近的两名敌人，每团造成 {值} 点伤害。只有一名敌人时，两团都会飞向它。"}, "enabled": true},
-      {"id": "festering", "name": "诅咒焰墙", "stat": "dot", "base": 22, "trigger": {"kind": "mechanic", "when": "命中正承受持续伤害的敌人", "description": "目标脚下升起一道诅咒焰墙，持续 4 秒。触碰焰墙的敌人每秒受到 {值} 点伤害，离开后仍灼烧 2 秒。冷却 6 秒。"}, "enabled": true},
-      {"id": "evilEye", "name": "噬魂印", "stat": "reduction", "base": 10, "trigger": {"kind": "mechanic", "when": "被敌人击伤", "description": "给伤害来源烙下噬魂印，使它对你的伤害降低 {值}，持续 5 秒。期间击杀它，印记会转移到 12 格内最近的敌人身上，再持续 5 秒。只保留一枚印记。"}, "enabled": true}
+      {"id": "manaSwarm", "name": "噬魔虫群", "stat": "summon", "base": 30, "trigger": {"kind": "mechanic", "when": "每 6 秒，附近有可攻击的敌人且当前魔力至少为 1 点时", "description": "吞噬当前魔力的 20%（最多 80 点），在你身边孵出 2 只噬魂虫。吞噬量达到 30、40 点时各多孵出 1 只。噬魂虫从不同方向包围敌人，轮流扑咬，持续 6 秒，不占仆从栏。每吞噬 10 点魔力，整群每轮获得 {值} 点基础伤害，零头按比例计算，超过 40 点的部分收益减半。每轮伤害由全体噬魂虫均分，受召唤伤害加成。"}, "enabled": true}
     ],
     "Hallow": [
       {"id": "halo", "name": "圣地蔓延", "stat": "dot", "base": 16, "trigger": {"kind": "mechanic", "when": "命中敌人", "description": "命中处形成半径 4 格的圣地，持续 6 秒。圣地内的敌人每秒受到 {值} 点伤害。你每击杀一名身处圣地的敌人，半径扩大 2 格，最多 10 格。冷却 6 秒。"}, "enabled": true},
