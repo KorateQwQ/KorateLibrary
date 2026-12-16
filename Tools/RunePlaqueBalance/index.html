@@ -31,6 +31,7 @@
       </section>
       <aside class="panel detail">
         <div class="section-head"><div><span class="eyebrow">编辑效果</span><h2 id="title"></h2></div><div class="actions"><button id="revert">还原本条</button><button id="copy">复制新增</button></div></div>
+        <p id="detailEmpty" hidden></p>
         <div id="fields">
           <div class="pair">
             <label>效果名称<input id="name" maxlength="32" autocomplete="off"></label>
@@ -44,8 +45,8 @@
           <div id="params" class="pair"></div>
           <label class="check"><input type="checkbox" id="enabled">加入抽取池 <span id="probability"></span></label>
         </div>
-        <section class="result"><div class="section-head"><h3>单张效果</h3><strong id="bonus"></strong></div><p id="description"></p><p id="layers" hidden></p></section>
-        <div class="growth-title"><h3>阶段对照</h3><span id="phaseQuality"></span></div>
+        <section class="result" id="result"><div class="section-head"><h3>单张效果</h3><strong id="bonus"></strong></div><p id="description"></p><p id="layers" hidden></p></section>
+        <div class="growth-title" id="growthTitle"><h3>阶段对照</h3><span id="phaseQuality"></span></div>
         <table id="growth"><thead><tr><th>等级</th><th>参考阶段</th><th>试算值</th><th>品质范围</th></tr></thead><tbody></tbody></table>
       </aside>
     </div>

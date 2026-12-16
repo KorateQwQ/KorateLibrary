@@ -43,13 +43,13 @@ test('环境池逐一对应游戏的铭牌类型，试抽仅含本池启用词�
   assert.deepEqual(Object.keys(preview.names).sort(),Object.values(registered).sort());
   for (const [key,name] of Object.entries(registered)) {
     const active=p.environments.pools[key].filter(e=>e.enabled);
-    assert.ok(active.length>0 && active.length<=6);
+    assert.ok(active.length<=6);
     assert.deepEqual(preview.names[name],active.map(e=>e.name));
     for (const e of active) assert.ok(p.document.includes(`| ${e.name} |`));
   }
 });
 
-test('各环境限 1～6 条，停用不占名额，拒绝缺池、串池和错误的成长占位符',()=>{
+test('各环境限 0～6 条，停用不占名额，拒绝缺池、串池和错误的成长占位符',()=>{
   const valid=structuredClone(envSample);
   const first=valid.pools.Jungle[0];
   assert.equal(mechanicText(valid,first,value(valid,first,7,120)),'3 秒内伤害提高 12%。');
@@ -62,7 +62,7 @@ test('各环境限 1～6 条，停用不占名额，拒绝缺池、串池和错�
   extra.enabled=true;
   assert.match(problem(valid,true),/丛林池.*最多启用 6 条/);
   for (const mutate of [
-    p=>delete p.Jungle, p=>p.Prismatic=[], p=>p.Sky=[], p=>p.Ocean.forEach(e=>e.enabled=false),
+    p=>delete p.Jungle, p=>p.Prismatic=[],
     p=>p.Sky[0].id=p.Jungle[0].id, p=>p.Sky[0].name=p.Ocean[0].name, p=>p.Sky[0].id='one',
     p=>p.Sky[0].trigger.when='', p=>p.Sky[0].trigger.description='无数值',
     p=>p.Sky[0].trigger.description='{值} 和 {值}', p=>p.Sky[0].trigger={kind:'always'},

@@ -81,7 +81,8 @@ export function problem(data, environmental = false) {
 }
 
 function poolProblem(effects, stats, environmental, ids, names) {
-  if (!Array.isArray(effects) || !effects.length) return '效果池不能为空。';
+  if (!Array.isArray(effects)) return '效果列表必须为数组。';
+  if (!environmental && !effects.length) return '无相效果池不能为空。';
   for (const [i, effect] of effects.entries()) {
     const at = `第 ${i + 1} 条`;
     if (!exactKeys(effect, ['id','name','stat','base','trigger','enabled']) || typeof effect.enabled !== 'boolean')
@@ -107,7 +108,7 @@ function poolProblem(effects, stats, environmental, ids, names) {
       return `「${name}」的效果说明必须且只能包含一个 {值}。`;
   }
   const count = effects.filter(e => e.enabled).length;
-  if (!count) return '至少要保留一条启用的效果。';
+  if (!environmental && !count) return '无相池至少要保留一条启用的效果。';
   if (environmental && count > environmentLimit) return `最多启用 ${environmentLimit} 条效果。`;
   return '';
 }

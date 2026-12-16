@@ -38,7 +38,7 @@ function setBusy(active) {
 
 async function transfer(save) {
   if (busy) return;
-  const id = draft && current().id;
+  const id = draft && current()?.id;
   setBusy(true);
   $('status').textContent = save ? '保存中…' : '读取中…';
   const response = await fetch('/api/config', save ? {
@@ -120,15 +120,16 @@ function render() {
   $('save').disabled = busy || !!problemText || !pending;
   $('status').textContent = modified ? '有未保存的改动' : disk.needsSync ? '需同步策划案或试抽' : '已同步';
   $('status').dataset.dirty = pending;
-  $('title').textContent = effect.name || '新效果';
+  $('title').textContent = effect?.name || (env && !entries.length ? '暂无候选' : '新效果');
   $('stage').textContent = stages.get(level) ?? (level > 17 ? '月后' : '');
   $('strength').textContent = ready ? Number(strength(data,level).toFixed(2))+'%' : '—';
-  $('unit').textContent = units[data.stats[effect.stat].unit].label;
-  $('probability').textContent = effect.enabled ? `入池概率 1/${count}` : '仅保留定义';
-  $('enabled').disabled = full && !effect.enabled;
-  $('revert').disabled = original() && !changed(effect,original());
+  $('unit').textContent = effect ? units[data.stats[effect.stat].unit].label : '';
+  $('probability').textContent = effect?.enabled ? `入池概率 1/${count}` : '仅保留定义';
+  $('enabled').disabled = full && effect && !effect.enabled;
+  $('revert').disabled = !effect || (original() && !changed(effect,original()));
   $('revert').textContent = original() ? '还原本条' : '撤销新增';
-  $('copy').disabled = $('add').disabled = full || !!problemText;
+  $('copy').disabled = !effect || full || !!problemText;
+  $('add').disabled = full || !!problemText;
   $('copy').title = $('add').title = full ? '候选池已满，先停用一条效果再新增。' : '';
   $('pool').classList.toggle('environment',env);
   const oldScroll = pool.parentElement.parentElement.scrollTop;
@@ -150,7 +151,22 @@ function render() {
   }
   pool.parentElement.parentElement.scrollTop = oldScroll;
   $('empty').hidden = pool.rows.length > 0;
+  $('empty').textContent = entries.length ? '没有符合条件的效果' : '这个环境暂无候选，点击“新增效果”开始设计。';
   $('count').textContent = `${count}${env ? '/'+environmentLimit : ''} 条启用 · ${entries.length-count} 条停用`;
+  $('fields').hidden = !effect;
+  $('detailEmpty').hidden = !!effect;
+  $('result').hidden = !effect;
+  $('growthTitle').hidden = !effect;
+  $('growth').hidden = !effect;
+  if (!effect) {
+    $('title').textContent = '暂无候选';
+    $('unit').textContent = '';
+    $('bonus').textContent = '';
+    $('description').textContent = '';
+    $('layers').hidden = true;
+    growth.replaceChildren();
+    return;
+  }
   const bonus = ready ? value(data,effect,level,q) : null;
   $('bonus').textContent = ready ? display(effect,bonus) : '—';
   $('description').textContent = env ? (ready ? `${condition(effect)}：${mechanicText(data,effect,bonus)}` : '—')
@@ -209,6 +225,23 @@ function loadParams() {
 }
 function loadFields() {
   const e = current();
+  $('fields').hidden = !e;
+  $('detailEmpty').hidden = !!e;
+  $('result').hidden = !e;
+  $('growthTitle').hidden = !e;
+  $('growth').hidden = !e;
+  if (!e) {
+    $('revert').disabled = true;
+    $('copy').disabled = true;
+    $('title').textContent = '暂无候选';
+    $('detailEmpty').textContent = '这个环境暂无候选。新增效果即可开始设计。';
+    $('unit').textContent = '';
+    $('bonus').textContent = '';
+    $('description').textContent = '';
+    $('layers').hidden = true;
+    growth.replaceChildren();
+    return;
+  }
   $('stat').replaceChildren(...Object.entries(settings().stats).map(([k,v])=>new Option(v.label,k)),new Option('＋ 新增属性…',''));
   for (const key of ['id','name','stat','base']) $(key).value = e[key] ?? '';
   $('id').readOnly = !!original();

@@ -242,16 +242,19 @@ const trialTarget=()=>selected==='棱彩'?choice.value:selected;
 function updateTrial(){
   choice.hidden=selected!=='棱彩';
   const name=trialTarget();
-  roll.disabled=!name;
+  const hasCandidates=!!name && (name==='无相' || environmentPools.names[name]?.length>0);
+  roll.disabled=!hasCandidates;
   result.textContent='';
   rule.textContent=!selected?'选择一张铭牌试抽效果':!name?'指定环境，再随机抽取效果':
-    name==='无相'?`独立初级池 · ${formlessPool.names.length} 种效果`:`${name}池 · ${environmentPools.names[name].join('、')}`;
+    !hasCandidates?`${name}池 · 暂无候选`:
+      name==='无相'?`独立初级池 · ${formlessPool.names.length} 种效果`:`${name}池 · ${environmentPools.names[name].join('、')}`;
 }
 choice.addEventListener('change',updateTrial);
 roll.addEventListener('click',()=>{
   const name=trialTarget();
   const pool=name==='无相'?formlessPool:environmentPools;
   const names=name==='无相'?pool.names:pool.names[name];
+  if (!names?.length) return;
   const effect=names[Math.floor(Math.random()*names.length)];
   const {min,max}=pool.quality;
   const quality=min+Math.floor(Math.random()*(max-min+1));

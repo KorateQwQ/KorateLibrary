@@ -76,6 +76,10 @@ export function environmentSection(data) {
   ];
   for (const [key, name] of Object.entries(environmentNames)) {
     const active = data.pools[key].filter(e=>e.enabled);
+    if (!active.length) {
+      lines.push('', '#### ' + name + '（暂无候选）', '');
+      continue;
+    }
     lines.push('', `#### ${name}（${active.length} 选 1）`, '', '| 词条 | 触发条件 | 基准效果 |', '| --- | --- | --- |');
     for (const e of active) {
       const text = md(e.trigger.description).replace('{值}', `**${format(data,e,e.base)}**`);
