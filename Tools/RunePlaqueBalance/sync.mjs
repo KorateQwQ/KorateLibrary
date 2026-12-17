@@ -2,7 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { attribute, condition, environmentLimit, environmentNames, format, projectProblem, range, sampleLevels, stages, strength, value } from './model.mjs';
+// 常驻服务给同步器和校验规则传同一版本，避免只刷新上层模块，CLI 仍使用原路径。
+const { attribute, condition, environmentLimit, environmentNames, format, projectProblem, range, sampleLevels, stages, strength, value } =
+  await import('./model.mjs' + new URL(import.meta.url).search);
+export { environmentNames, projectProblem };
 
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 const md = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')

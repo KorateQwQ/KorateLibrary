@@ -23,7 +23,8 @@
     "movement": {"label": "移动速度", "unit": "percent"},
     "slow": {"label": "减速幅度", "unit": "percent"},
     "buildup": {"label": "异常积累量", "unit": "points"},
-    "flight": {"label": "飞行时间", "unit": "percent"}
+    "flight": {"label": "飞行时间", "unit": "percent"},
+    "magicSummonDamage": {"label": "满层魔法与召唤伤害加成", "unit": "percent"}
   },
   "pools": {
     "Corruption": [
@@ -51,7 +52,7 @@
       {"id": "motherOfPearl", "name": "珍珠母", "stat": "strike", "base": 30, "trigger": {"kind": "mechanic", "when": "战斗中每移动 40 格，间隔至少 4 秒", "description": "沿途留下一颗珍珠，保留 20 秒，最多同时存在 3 颗。你可以折返拾取，也可以留给队友。拾取时恢复 2 点生命，并向最近的敌人射出 1 道水刃。珍珠每 2 秒长大一次，最多两次，每次增加 2 点治疗和 1 道水刃。每道水刃造成 {值} 点伤害，满血也能触发。"}, "enabled": false}
     ],
     "Dungeon": [
-
+      {"id": "forbiddenPages", "name": "禁书残页", "stat": "magicSummonDamage", "base": 30, "trigger": {"kind": "mechanic", "when": "每累计消耗 20 点魔力（包括噬魔虫群吞噬的魔力）", "description": "获得 1 层禁忌知识，最多 10 层。每层等量提高魔法伤害和召唤伤害，满层时各提高 {值}。连续 8 秒未消耗魔力后，每秒失去 1 层。"}, "enabled": true}
     ],
     "Sky": [
 

@@ -1,9 +1,9 @@
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { environmentNames, projectProblem } from './model.mjs';
-import { changes, readProject, root, writeChanges } from './sync.mjs';
+import { environmentNames, root } from './sync.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
@@ -13,8 +13,16 @@ const assets = new Map([
 ]);
 const icons = new Map([['/plaque.png','无相'], ...Object.entries(environmentNames).map(([key,name])=>[`/${key}.png`,name])]);
 
-function state(project) {
-  return {data:project.data, environments:project.environments, revision:project.revision, needsSync:changes(project).length > 0};
+// 网页直接读取磁盘脚本，后台也要跟随规则更新。内容不变时复用同一个模块实例。
+function loadRules() {
+  const hash = createHash('sha256');
+  for (const file of ['model.mjs','sync.mjs']) hash.update(readFileSync(new URL(file,import.meta.url)));
+  return import('./sync.mjs?rules=' + hash.digest('hex'));
+}
+
+function state(dir,rules) {
+  const project = rules.readProject(dir);
+  return {data:project.data, environments:project.environments, revision:project.revision, needsSync:rules.changes(project).length > 0};
 }
 
 export function editorServer(dir = root) {
@@ -30,7 +38,7 @@ export function editorServer(dir = root) {
     async function respond() {
       if (req.headers.host !== host) return reply(403,{error:'请用本机地址访问。'});
       if (req.method === 'GET') {
-        if (req.url === '/api/config') return reply(200,state(readProject(dir)));
+        if (req.url === '/api/config') return reply(200,state(dir,await loadRules()));
         if (req.url === '/api/info') return reply(200,{tool:'kl-rune-plaque-balance',root:dir});
         if (icons.has(req.url)) return reply(200,readFileSync(join(dir,`Items/刻印牌/${icons.get(req.url)}铭牌.png`)),'image/png');
         if (assets.has(req.url)) {
@@ -49,17 +57,18 @@ export function editorServer(dir = root) {
         chunks.push(chunk);
       }
       const {data,environments,revision} = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      const error = projectProblem({data,environments});
+      const rules = await loadRules();
+      const error = rules.projectProblem({data,environments});
       if (error) return reply(422,{error});
       // 读取完整请求后再检查磁盘。以下同步操作之间不处理第二份保存请求。
-      const current = readProject(dir);
+      const current = rules.readProject(dir);
       if (revision !== current.revision) return reply(409,{error:'磁盘文件已被其他窗口修改，未覆盖。请先保留当前改动，再重新读取。'});
       const removed = (before,after) => before.some(old => !after.some(e=>e.id === old.id));
-      if (removed(current.data.effects,data.effects) || Object.keys(environmentNames).some(key=>
+      if (removed(current.data.effects,data.effects) || Object.keys(rules.environmentNames).some(key=>
         removed(current.environments.pools[key],environments.pools[key])))
         return reply(422,{error:'已有 ID 不能删除、更换或移到其他池。暂时不抽取的词条请设为停用。'});
-      writeChanges(changes(current,data,environments));
-      reply(200,state(readProject(dir)));
+      rules.writeChanges(rules.changes(current,data,environments));
+      reply(200,state(dir,rules));
     }
     // 把失败连同原始调用栈返回给本地页面，绝不把失败标成已保存。
     respond().then(undefined, error => {

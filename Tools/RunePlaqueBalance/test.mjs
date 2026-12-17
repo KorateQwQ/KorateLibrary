@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { environmentNames, mechanicText, problem, projectProblem, range, strength, value } from './model.mjs';
 import { changes, environmentSection, readProject, root, section, serialize, writeChanges } from './sync.mjs';
 import { editorServer } from './server.mjs';
@@ -101,7 +102,7 @@ test('非法定义会拒绝保存，允许按已有模板组合和自定义条�
   assert.match(section(draft),/测试 &#124; &lt;条件&gt; &amp; 其他/);
 });
 
-test('编辑器保存、停用、修订冲突与非生成段保护',async t=>{
+function testProject() {
   const out=join(root,'.vissandbox/rune-plaque-balance');
   mkdirSync(out,{recursive:true});
   const dir=mkdtempSync(join(out,'test-'));
@@ -112,6 +113,73 @@ test('编辑器保存、停用、修订冲突与非生成段保护',async t=>{
   writeFileSync(join(dir,'Tools/RunePlaqueBalance/environments.json'),serialize(envSample));
   writeFileSync(plan,'标题\r\n<!-- environments:start -->\r\n<!-- environments:end -->\r\n两池之间\r\n<!-- formless:start -->\r\n<!-- formless:end -->\r\n保留段落');
   writeChanges(changes(readProject(dir)));
+  return {dir, plan};
+}
+
+test('常驻编辑器按新规则读取空池、添加首条、停用最后一条并同步试抽',async t=>{
+  const {dir}=testProject();
+  const tools=join(dir,'Tools/RunePlaqueBalance');
+  for (const name of ['server.mjs','sync.mjs'])
+    copyFileSync(join(root,'Tools/RunePlaqueBalance',name),join(tools,name));
+  const model=join(tools,'model.mjs');
+  const source=join(root,'Tools/RunePlaqueBalance/model.mjs');
+  // 先以空池不合法的旧规则启动。只在样本中换规则，端口和进程保持不变。
+  copyFileSync(source,join(tools,'base-model.mjs'));
+  writeFileSync(model,`
+    export * from './base-model.mjs';
+    import { projectProblem as validate } from './base-model.mjs';
+    export function projectProblem(book) {
+      const pools=Object.values(book.environments.pools);
+      return validate(book) || (pools.some(pool=>!pool.some(e=>e.enabled)) ? '效果池不能为空。' : '');
+    }
+  `);
+  const {editorServer:start}=await import(pathToFileURL(join(tools,'server.mjs')));
+  const server=start(dir);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const origin='http://127.0.0.1:'+server.address().port;
+  const api=origin+'/api/config';
+  const put=book=>fetch(api,{method:'PUT',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(book)});
+  const previous=await (await fetch(api)).json();
+  previous.environments.pools.Ocean.forEach(e=>e.enabled=false);
+  assert.equal((await put(previous)).status,422);
+
+  copyFileSync(source,model);
+  const next=structuredClone(previous.environments);
+  next.pools.Hallow=[];
+  writeFileSync(join(tools,'environments.json'),serialize(next));
+  const response=await fetch(api);
+  const book=await response.json();
+  assert.equal(response.status,200,book.error);
+  assert.deepEqual(book.environments,next);
+  assert.equal(book.needsSync,true);
+  assert.equal((await put(previous)).status,409);
+  book.environments.pools.Hallow.push(envSample.pools.Hallow[0]);
+  const saved=await put(book);
+  assert.equal(saved.status,200);
+  const state=await saved.json();
+  assert.equal(state.needsSync,false);
+  assert.deepEqual(readProject(dir).environments,book.environments);
+  assert.match(readProject(dir).envSnapshot,/神圣效果0/);
+  state.environments.pools.Hallow[0].enabled=false;
+  assert.equal((await put(state)).status,200);
+  const final=readProject(dir);
+  assert.match(final.document,/神圣（暂无候选）/);
+  assert.doesNotMatch(final.envSnapshot,/神圣效果0|海洋效果/);
+  assert.deepEqual(changes(final),[]);
+
+  // 只修改同步模板也要生效，不能依赖下一次改动校验规则。
+  const sync=join(tools,'sync.mjs');
+  const template=readFileSync(sync,'utf8');
+  writeFileSync(sync,template.replaceAll('暂无候选','等待新效果'));
+  const refreshed=await (await fetch(api)).json();
+  assert.equal(refreshed.needsSync,true);
+  assert.equal((await put(refreshed)).status,200);
+  assert.match(readProject(dir).document,/神圣（等待新效果）/);
+});
+
+test('编辑器保存、停用、修订冲突与非生成段保护',async t=>{
+  const {dir,plan}=testProject();
   const server=editorServer(dir);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>server.close());
