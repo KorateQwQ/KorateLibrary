@@ -12,8 +12,14 @@
     "summon": {"label": "召唤基础伤害", "unit": "points"},
     "echo": {"label": "命中伤害占比", "unit": "percent"},
     "dot": {"label": "持续伤害", "unit": "rate"},
+    "dotPerKind": {"label": "每种持续伤害的增幅", "unit": "percent"},
+    "thornDamage": {"label": "单次撕裂伤害", "unit": "points"},
     "damage": {"label": "伤害加成", "unit": "percent"},
+    "maxAttackSpeed": {"label": "攻击速度加成上限", "unit": "percent"},
     "crit": {"label": "暴击率", "unit": "chance"},
+    "critRoll": {"label": "随机暴伤上限倍率", "unit": "percent"},
+    "bloodStorage": {"label": "损血转储比例", "unit": "percent"},
+    "bloodShock": {"label": "献血转伤害倍率", "unit": "percent"},
     "penetration": {"label": "护甲穿透", "unit": "points"},
     "heal": {"label": "生命恢复量", "unit": "points"},
     "refund": {"label": "损失生命返还", "unit": "percent"},
@@ -28,25 +34,35 @@
   },
   "pools": {
     "Corruption": [
-      {"id": "manaSwarm", "name": "噬魔虫群", "stat": "summon", "base": 30, "trigger": {"kind": "mechanic", "when": "每 6 秒，附近有可攻击的敌人且当前魔力至少为 1 点时", "description": "吞噬当前魔力的 20%（最多 80 点），在你身边孵出 2 只噬魂虫。吞噬量达到 30、40 点时各多孵出 1 只。噬魂虫从不同方向包围敌人，轮流扑咬，持续 6 秒，不占仆从栏。每吞噬 10 点魔力，整群每轮获得 {值} 点基础伤害，零头按比例计算，超过 40 点的部分收益减半。每轮伤害由全体噬魂虫均分，受召唤伤害加成。"}, "enabled": true}
+      {"id": "manaSwarm", "name": "噬魔虫群", "stat": "summon", "base": 30, "trigger": {"kind": "mechanic", "when": "每 6 秒，附近有可攻击的敌人且当前魔力至少为 1 点时", "description": "吞噬当前魔力的 20%（最多 80 点），在你身边孵出 2 只噬魂虫。吞噬量达到 30、40 点时各多孵出 1 只。噬魂虫从不同方向包围敌人，轮流扑咬，持续 6 秒，不占仆从栏。每吞噬 10 点魔力，整群每轮获得 {值} 点基础伤害，零头按比例计算，超过 40 点的部分收益减半。每轮伤害由全体噬魂虫均分，受召唤伤害加成。"}, "enabled": true},
+      {"id": "hungryFlame", "name": "饥饿之炎", "stat": "strike", "base": 20, "trigger": {"kind": "mechanic", "when": "攻击命中敌人时", "description": "点燃持续 6 秒的诅咒焰，每秒灼烧一次，每次造成 {值} 点持续伤害。每秒从你施加的其他减益中最多选取 3 种，各吞噬 1 秒，累计吞满 1 秒就额外灼烧一次。可吞噬熔核的倒计时。再次命中只刷新火焰持续时间。"}, "enabled": false},
+      {"id": "manyAfflictions", "name": "百病缠身", "stat": "dotPerKind", "base": 10, "trigger": {"kind": "mechanic", "when": "敌人受到你施加的持续伤害时", "description": "目标身上每有一种你施加的持续伤害，你对它造成的所有持续伤害提高 {值}，最多计入 3 种。"}, "enabled": false},
+      {"id": "barbedBriars", "name": "倒生荆棘", "stat": "thornDamage", "base": 12, "trigger": {"kind": "mechanic", "when": "攻击命中敌人时", "description": "腐棘缠绕目标 6 秒，每秒撕裂一次，目标每移动 8 格额外撕裂一次。每次撕裂造成 {值} 点持续伤害。再次命中刷新持续时间。"}, "enabled": false}
     ],
     "Hallow": [
-
+      {"id": "divineSword", "name": "神圣之剑", "stat": "critRoll", "base": 100, "trigger": {"kind": "mechanic", "when": "攻击造成暴击时", "description": "随机追加伤害，最低为 0，最高为普通命中伤害 × 本次攻击的暴击率 × {值}。超过 100% 的暴击率也计入上限。"}, "enabled": false},
+      {"id": "prismaticLens", "name": "折光棱镜", "stat": "summon", "base": 60, "trigger": {"kind": "mechanic", "when": "首次暴击时在你的位置召唤一面固定的棱镜，不占仆从栏", "description": "与棱镜相距至少 12 格时再次暴击，棱镜向本次目标射出贯穿虹光，造成 {值} 点召唤基础伤害，随后移至你当前的位置。"}, "enabled": false}
     ],
     "Crimson": [
-
+      {"id": "bloodChalice", "name": "鲜血圣杯", "stat": "bloodStorage", "base": 50, "trigger": {"kind": "mechanic", "when": "献血或受伤损失生命时", "description": "按实际损失生命的 {值} 储血，最多储存生命上限的 30%。受到致命伤害前，若储量已达生命上限的 10%，则消耗全部储血抵挡此次伤害，并恢复等量生命。冷却 90 秒。"}, "enabled": false},
+      {"id": "fleshHeart", "name": "血肉之心", "stat": "bloodShock", "base": 1000, "trigger": {"kind": "mechanic", "when": "战斗中每秒献出当前生命的 2%，至少保留 1 点生命", "description": "每 2 秒向周围释放一次血肉冲击，造成相当于这段时间内本铭牌献血量 {值} 的伤害。命中时恢复已损失生命的 4%，每次冲击只恢复一次。"}, "enabled": false},
+      {"id": "boilingBlood", "name": "沸血", "stat": "maxAttackSpeed", "base": 20, "trigger": {"kind": "mechanic", "when": "每缺少生命上限的 5%", "description": "获得一层攻速加成。生命降至一半时达到 10 层，攻击速度共提高 {值}。生命恢复时层数随之降低。"}, "enabled": false},
+      {"id": "boneCrown", "name": "骨冠", "stat": "penetration", "base": 30, "trigger": {"kind": "mechanic", "when": "战斗中每累计实际恢复 20 点生命", "description": "骨冠成长 1 层，最多 30 层。每层等量提高护甲穿透，满层共提高 {值} 点。骨冠每溢出 1 点穿透，对该目标的伤害提高 0.2%。连续 8 秒未实际恢复生命时失去全部层数。"}, "enabled": false}
     ],
     "Jungle": [
-
+      {"id": "beehive", "name": "蜂巢", "stat": "summon", "base": 20, "trigger": {"kind": "mechanic", "when": "附近有可攻击的敌人时，每 4 秒", "description": "放出 5 只自动追踪敌人的蜜蜂，每只造成 {值} 点召唤基础伤害。蜜蜂不占仆从栏，享受蜂巢背包等蜜蜂强化。"}, "enabled": false}
     ],
     "Blizzard": [
-
+      {"id": "iceTrail", "name": "冰带", "stat": "strike", "base": 30, "trigger": {"kind": "mechanic", "when": "跑动或飞行时每移动 2 格", "description": "沿途留下一段持续 3 秒的冰带。敌人接触冰带时直接受到 {值} 点冰冻伤害并短暂减速。每段只生效一次，同一敌人每 0.3 秒最多受到一次伤害。"}, "enabled": false},
+      {"id": "frostbite", "name": "冻伤", "stat": "dot", "base": 16, "trigger": {"kind": "mechanic", "when": "攻击命中敌人时", "description": "使敌人冻伤 6 秒，每秒造成 {值} 点冰冻伤害。再次命中使冻伤延长 2 秒，剩余时间最多 12 秒。"}, "enabled": false},
+      {"id": "bitterCold", "name": "寒冷刺骨", "stat": "crit", "base": 10, "trigger": {"kind": "mechanic", "when": "攻击处于减速或冻结状态的敌人时", "description": "本次攻击的暴击率提高 {值} 个百分点。"}, "enabled": false},
+      {"id": "avalanche", "name": "雪崩", "stat": "strike", "base": 120, "trigger": {"kind": "mechanic", "when": "攻击命中时积累 1 层积雪，每 0.25 秒最多积累 1 层", "description": "积满 8 层时消耗全部积雪，在命中处引发雪崩，对目标及周围敌人造成 {值} 点冰冻伤害。连续 3 秒未命中后，每秒失去 1 层积雪。"}, "enabled": false}
     ],
     "Sandstorm": [
-
+      {"id": "stormEye", "name": "风眼", "stat": "strike", "base": 24, "trigger": {"kind": "mechanic", "when": "战斗中，沙尘暴环绕你移动", "description": "与你相距 10～20 格的敌人每 0.5 秒受到 {值} 点伤害。风眼内和沙尘暴外的敌人不受伤害。"}, "enabled": false}
     ],
     "Underworld": [
-
+      {"id": "moltenCore", "name": "熔核", "stat": "strike", "base": 240, "trigger": {"kind": "mechanic", "when": "攻击命中尚未埋入熔核的敌人时", "description": "埋入一枚熔核，倒计时 8 秒后爆炸，对目标及周围敌人造成 {值} 点伤害。再次命中不会重置倒计时。饥饿之炎耗尽倒计时也会引爆熔核。"}, "enabled": false}
     ],
     "Ocean": [
       {"id": "motherOfPearl", "name": "珍珠母", "stat": "strike", "base": 30, "trigger": {"kind": "mechanic", "when": "战斗中每移动 40 格，间隔至少 4 秒", "description": "沿途留下一颗珍珠，保留 20 秒，最多同时存在 3 颗。你可以折返拾取，也可以留给队友。拾取时恢复 2 点生命，并向最近的敌人射出 1 道水刃。珍珠每 2 秒长大一次，最多两次，每次增加 2 点治疗和 1 道水刃。每道水刃造成 {值} 点伤害，满血也能触发。"}, "enabled": false}
@@ -55,7 +71,7 @@
       {"id": "forbiddenPages", "name": "禁书残页", "stat": "magicSummonDamage", "base": 30, "trigger": {"kind": "mechanic", "when": "每累计消耗 20 点魔力（包括噬魔虫群吞噬的魔力）", "description": "获得 1 层禁忌知识，最多 10 层。每层等量提高魔法伤害和召唤伤害，满层时各提高 {值}。连续 8 秒未消耗魔力后，每秒失去 1 层。"}, "enabled": true}
     ],
     "Sky": [
-
+      {"id": "returningGeese", "name": "归雁", "stat": "strike", "base": 25, "trigger": {"kind": "mechanic", "when": "每飞行 20 格或每有一只临时召唤物自然退场时", "description": "获得 1 枚风羽，最多积攒 6 枚。攒满或取得首枚风羽满 4 秒时，向最近的敌人齐射全部风羽，每枚造成 {值} 点伤害。没有目标时保留风羽，直到有敌人可攻击。"}, "enabled": false}
     ]
   }
 }
