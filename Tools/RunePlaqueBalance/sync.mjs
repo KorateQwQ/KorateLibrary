@@ -3,9 +3,9 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 // 常驻服务给同步器和校验规则传同一版本，避免只刷新上层模块，CLI 仍使用原路径。
-const { attribute, condition, environmentLimit, environmentNames, format, projectProblem, range, sampleLevels, stages, strength, value } =
+const { attribute, condition, environmentLimit, environmentNames, format, mechanicGroups, mechanicNames, projectProblem, qualityOnlyStats, range, sampleLevels, stages, strength, value } =
   await import('./model.mjs' + new URL(import.meta.url).search);
-export { environmentNames, projectProblem };
+export { environmentNames, mechanicGroups, mechanicNames, projectProblem };
 
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 const md = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -75,7 +75,7 @@ export function environmentSection(data) {
   const {min,max} = data.quality;
   const lines = [
     `每个环境最多有 **${environmentLimit} 条**候选。每张牌只从本环境等概率抽取 **1 条**，再独立抽取品质（${min}%～${max}% 的整数等概率）。`, '',
-    `实际数值 = **表中粗体基准值** × 共鸣强度 × 品质。触发门槛、次数、范围和冷却不变。环境牌共用一条独立的试算曲线：${data.growth.map(p=>`${p.level} 级 ${p.percent}%`).join('，')}。节点间线性插值，超出范围时取最近的端点值。`,
+    `试算时将**表中粗体基准值**乘以品质。${Object.values(qualityOnlyStats).join('、')}不乘共鸣，其他数值暂按旧公式再乘共鸣强度。触发门槛、次数、范围、冷却和诅咒代价不变。环境牌试算曲线：${data.growth.map(p=>`${p.level} 级 ${p.percent}%`).join('，')}。节点间线性插值，超出范围时取最近的端点值。`,
   ];
   for (const [key, name] of Object.entries(environmentNames)) {
     const active = data.pools[key].filter(e=>e.enabled);
@@ -98,6 +98,7 @@ export function serialize(data) {
   const list = (arr,indent=4) => arr.map(o=>' '.repeat(indent)+compact(o)).join(',\n');
   const stats = Object.entries(data.stats).map(([key,v])=>`    ${JSON.stringify(key)}: ${compact(v)}`).join(',\n');
   const groups = data.pools ? Object.entries(data.pools).map(([key,effects])=>`    "${key}": [\n${list(effects,6)}\n    ]`).join(',\n') : null;
+  const prismatic = data.prismatic ? `,\n  "prismatic": [\n${list(data.prismatic)}\n  ]` : '';
   return `{
   "version": ${data.version},
   "quality": ${compact(data.quality)},
@@ -107,7 +108,7 @@ ${list(data.growth)}
   "stats": {
 ${stats}
   },
-  ${groups ? `"pools": {\n${groups}\n  }` : `"effects": [\n${list(data.effects)}\n  ]`}
+  ${groups ? `"pools": {\n${groups}\n  }${prismatic}` : `"effects": [\n${list(data.effects)}\n  ]`}
 }\n`;
 }
 

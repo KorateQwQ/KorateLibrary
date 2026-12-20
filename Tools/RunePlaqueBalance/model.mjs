@@ -5,6 +5,20 @@ export const environmentNames = {
 };
 export const environmentLimit = 6;
 
+// 棱彩只在编辑器中与环境牌共用机制模板和试算曲线，不属于任何环境或试抽池。
+export const mechanicNames = {...environmentNames, Prismatic:'棱彩'};
+export function mechanicGroups(data) {
+  return {...data.pools, Prismatic:Object.hasOwn(data,'prismatic') ? data.prismatic : []};
+}
+
+// 已切换到只乘品质的环境属性。试算和生成说明共用，其他属性暂留旧曲线作对照。
+export const qualityOnlyStats = {
+  heal: '直接治疗量', manifestationDamage: '显化伤害加成',
+  afflictionSpeed: '异常结算速度加成', broodBonus: '临时召唤数量加成',
+  hybridDamage: '复合增伤', distanceDamage: '距离增伤', dotPulseRatio: '额外结算的单跳比例',
+  brandRatio: '烙印每秒伤害占比', meleePerDefense: '每点防御换取的近战增伤',
+};
+
 // 编辑器与策划案生成器共用。数值均以面板单位录入，例如 5% 填 5。
 export const units = {
   percent: { label: '百分比', suffix: '%', scale: 10 },
@@ -26,6 +40,10 @@ export const triggers = {
   nextHit: {
     label: '下一次命中', fields: ['seconds'],
     describe: t => `连续 ${t.seconds} 秒未命中敌人后强化下一次命中，多目标只计首个命中`,
+  },
+  chargedAttack: {
+    label: '下一次攻击', fields: ['seconds'],
+    describe: t => `随时间逐渐蓄势，${t.seconds} 秒蓄满。下次出手时消耗全部蓄势，按蓄势比例强化整次攻击，包括所有弹幕和范围伤害`,
   },
   outOfCombat: {
     label: '脱离战斗', fields: ['seconds'],
@@ -49,7 +67,9 @@ const exactKeys = (obj, keys) => record(obj) && Object.keys(obj).length === keys
 
 // 返回可直接定位的第一个输入错误。命令行、保存接口、页面预览均在计算前调用。
 export function problem(data, environmental = false) {
-  if (!exactKeys(data, ['version', 'quality', 'growth', 'stats', environmental ? 'pools' : 'effects']) || data.version !== 1)
+  const keys = ['version', 'quality', 'growth', 'stats', environmental ? 'pools' : 'effects'];
+  if (environmental && record(data) && Object.hasOwn(data,'prismatic')) keys.push('prismatic');
+  if (!exactKeys(data,keys) || data.version !== 1)
     return `需要版本 1 的${environmental ? '环境' : '无相'}铭牌配置，请检查文件字段。`;
   const { quality, growth, stats } = data;
   if (!exactKeys(quality, ['min', 'max']) || !positive(quality.min, 1000) || !positive(quality.max, 1000) || quality.min > quality.max)
@@ -72,10 +92,11 @@ export function problem(data, environmental = false) {
   if (environmental && !exactKeys(data.pools, Object.keys(environmentNames)))
     return '环境池必须与 RuneEnvironment 的十种环境一一对应。';
   const ids = new Set(), names = new Set();
-  const pools = environmental ? data.pools : {Formless:data.effects};
+  const pools = environmental ? mechanicGroups(data) : {Formless:data.effects};
   for (const [key, effects] of Object.entries(pools)) {
     const error = poolProblem(effects, stats, environmental, ids, names);
-    if (error) return `${environmentNames[key] ?? '无相'}池：${error}`;
+    if (error) return `${mechanicNames[key] ?? '无相'}池：${error}`;
+    if (key === 'Prismatic' && effects.some(e=>e.enabled)) return '棱彩效果仅供试算，暂不参与抽取。';
   }
   return '';
 }
@@ -117,9 +138,9 @@ export function projectProblem({data, environments}) {
   const error = problem(data) || problem(environments, true);
   if (error) return error;
   const ids = new Set(data.effects.map(e => e.id));
-  for (const [key, effects] of Object.entries(environments.pools)) {
+  for (const [key, effects] of Object.entries(mechanicGroups(environments))) {
     const duplicate = effects.find(e => ids.has(e.id));
-    if (duplicate) return `${environmentNames[key]}池：效果 ID「${duplicate.id}」与无相池重复。`;
+    if (duplicate) return `${mechanicNames[key]}池：效果 ID「${duplicate.id}」与无相池重复。`;
   }
   return '';
 }
@@ -134,12 +155,25 @@ export function strength(data, level) {
   return points.at(-1).percent;
 }
 
-export function value(data, effect, level, quality, stacks = effect.trigger.stacks ?? 1) {
+function scaledValue(data, effect, resonance, quality, amount, total) {
   const { scale } = units[data.stats[effect.stat].unit];
-  const total = effect.trigger.stacks ?? 1;
-  const scaled = effect.base * strength(data, level) * quality * scale * stacks / (10000 * total);
+  const scaled = effect.base * resonance * quality * scale * amount / (10000 * total);
   // 保持中间精度，只修正半点附近的二进制浮点舍入误差。
   return Math.round(scaled + Number.EPSILON * scaled * 4) / scale;
+}
+
+// 蓄势放大已有攻击，只乘品质。一次出手取一个比例，弹幕数和受击目标数不参与分摊。
+export function chargedAttackBonus(data, effect, quality, elapsedSeconds) {
+  const { seconds } = effect.trigger;
+  return scaledValue(data,effect,100,quality,Math.min(seconds,Math.max(0,elapsedSeconds)),seconds);
+}
+
+export function value(data, effect, level, quality, stacks = effect.trigger.stacks ?? 1) {
+  if (effect.trigger.kind === 'chargedAttack')
+    return chargedAttackBonus(data,effect,quality,effect.trigger.seconds);
+  if (effect.trigger.kind === 'mechanic' && Object.hasOwn(qualityOnlyStats,effect.stat))
+    return scaledValue(data,effect,100,quality,1,1);
+  return scaledValue(data,effect,strength(data,level),quality,stacks,effect.trigger.stacks ?? 1);
 }
 
 export function format(data, effect, n) {

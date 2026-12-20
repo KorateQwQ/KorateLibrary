@@ -8,6 +8,7 @@ public class RenderHelper : ModSystem
 
     internal static RenderTarget2D LastTargetRender;
     internal static RenderTarget2D SaveScreenRender;
+    internal static RenderTarget2D RadialBlurRender;
     internal static RenderTarget2D BloomRender;
 
     internal static RenderTarget2D[] BloomDownSample = new RenderTarget2D[7];
@@ -90,6 +91,8 @@ public class RenderHelper : ModSystem
         if (Render2 != null) targets.Add(Render2);
         if (BloomRender != null) targets.Add(BloomRender);
         if (SaveScreenRender != null) targets.Add(SaveScreenRender);
+        if (RadialBlurRender != null) targets.Add(RadialBlurRender);
+        RadialBlurRender = null;
         Render = Render2 = BloomRender = SaveScreenRender = null;
         // LastTargetRender is borrowed from Terraria, never owned by this helper.
         LastTargetRender = null;

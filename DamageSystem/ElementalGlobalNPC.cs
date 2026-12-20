@@ -197,7 +197,7 @@ public class ElementalGlobalNPC : KLGlobalNpc
 
         NPC anchor = npc.GetElementAnchorNPC();
         if (anchor == null || anchor.whoAmI == npc.whoAmI)
-            return freezeCooldown <= 0 && !freezeWasActive && !npc.HasBuff<ElementalAffliction_Freeze>() && !GetAffliction(ElementType.Ice);
+            return freezeCooldown <= 0 && !freezeWasActive && !ElementalStatusRules.IsFrozen(npc) && !GetAffliction(ElementType.Ice);
 
         return anchor.GetGlobalNPC<ElementalGlobalNPC>().IsFreezeAccumulating(anchor);
     }
@@ -233,11 +233,11 @@ public class ElementalGlobalNPC : KLGlobalNpc
             if (part != anchor && part.GetElementAnchorNPC() != anchor) continue;
             var state = part.GetGlobalNPC<ElementalGlobalNPC>();
             state.SetCurrentAccumulation(ElementType.Ice, 0);
-            state.SetAffliction(ElementType.Ice, false);
+            if (!part.GetGlobalNPC<ForcedFreeze>().Active) state.SetAffliction(ElementType.Ice, false);
             state.IsLogicFrozen = false;
             part.netUpdate = true;
         }
-        if (frozen || freezeWasActive)
+        if ((frozen || freezeWasActive) && !anchor.GetGlobalNPC<ForcedFreeze>().Active)
         {
             freezeCooldown = FreezeCooldownDuration;
             freezeWasActive = false;
@@ -265,7 +265,7 @@ public class ElementalGlobalNPC : KLGlobalNpc
         if (anchor == null || anchor.whoAmI != npc.whoAmI)
             return;
 
-        bool frozenNow = npc.HasBuff<ElementalAffliction_Freeze>() || GetAffliction(ElementType.Ice) || IsLogicFrozen;
+        bool frozenNow = ElementalStatusRules.IsFrozen(npc) || GetAffliction(ElementType.Ice) || IsLogicFrozen;
 
         if (frozenNow)
         {
@@ -501,6 +501,14 @@ public class ElementalGlobalNPC : KLGlobalNpc
                 }
             }
         }
+        // 普通冻结由 Buff.Update 写入；强制冻结只替换计时来源，共用冰异常、冰霜材质和状态条。
+        if (npc.GetGlobalNPC<ForcedFreeze>() is { Active: true } hold)
+        {
+            var ice = GetOrCreateAccumulation(ElementType.Ice);
+            if (ice.UpdateCounter == 0 || hold.Remaining > ice.MaxDuration) ice.MaxDuration = hold.Remaining;
+            ice.Duration = hold.Remaining;
+            SetAffliction(ElementType.Ice, true);
+        }
         base.ResetEffects(npc);
     }
 
@@ -617,12 +625,14 @@ public class ElementalGlobalNPC : KLGlobalNpc
     public override bool PreDraw(NPC npc, SpriteBatch spriteBatch, Vector2 screenPos, Color drawColor)
     {
 
-        //if(npc.GetRealNpc() is { active: true} && npc.GetRealNpc().GetGlobalNPC<ElementalGlobalNPC>().FreezeAffliction) FreezeAffliction = true;
         if (GetAffliction(ElementType.Ice))
         {
-            npc.frame = frozenFrame;
-            npc.frameCounter = frozenFrameCounter;
-            //PrintText(npc.whoAmI+" "+npc.FullName+" "+npc.lifeMax);
+            // 强制冻结已在更新前后锁定姿态。中途入镜的 NPC 可能从未绘制过，不能套用旧绘制帧。
+            if (!npc.GetGlobalNPC<ForcedFreeze>().Active)
+            {
+                npc.frame = frozenFrame;
+                npc.frameCounter = frozenFrameCounter;
+            }
             
             EndBeginDraw(0,1);
             Rectangle frame = npc.frame;
@@ -771,9 +781,8 @@ public class ElementalGlobalNPC : KLGlobalNpc
     // 绘制异常条
     public override bool? DrawHealthBar(NPC npc, byte hbPosition, ref float scale, ref Vector2 position)
     {
-        // 毁灭者血条位置由原版在 Main.DrawInterface_14_EntityHealthBars 内硬编码合并计算（Main.destroyerHB），这里每个体节都会触发 DrawHealthBar，跳过以避免重复/错位绘制。
-        /*if (npc.type >= NPCID.TheDestroyer && npc.type <= NPCID.TheDestroyerTail)
-            return base.DrawHealthBar(npc, hbPosition, ref scale, ref position);*/
+        // 实体血条在世界合成后的 UI 阶段绘制，此时 inWorld 已结束。返回 false 同时跳过原版小血条。
+        if ((WorldScene.Hidden & WorldDrawMask.NPCs) != 0) return false;
 
         if (ElementAccumulation is null || !IsBeginDrawCalled()) return base.DrawHealthBar(npc, hbPosition, ref scale, ref position);
 

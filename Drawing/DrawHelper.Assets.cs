@@ -30,6 +30,7 @@ public partial class DrawHelper : ModSystem
     static Effect heatNoisePerturb = null!;
     //径向模糊shader
     private static Effect radialBlur = null!;
+    private static Effect radialBlurMip = null!;
     //Bloom外发光
     private static Effect bloom = null!;
     
@@ -194,6 +195,7 @@ public partial class DrawHelper : ModSystem
     {
         //Effects
         AutoLoadEffet();
+        if (!Main.dedServ && radialBlurMip == null) throw new InvalidOperationException("Missing KL/Effects/Content/RadialBlurMip.xnb");
         
         //Textures
         PerLinNoiseX = Mod.Assets.Request<Texture2D>("Effects/Tex/PerlinX", AssetRequestMode.ImmediateLoad).Value;
@@ -280,6 +282,18 @@ public partial class DrawHelper : ModSystem
             TotalFrames = totalFrames;
             Decay = decay;
             Iterations = iterations;
+        }
+
+        public float CurrentStrength
+        {
+            get
+            {
+                if (!Active || TotalFrames <= 0 || CurrentFrame >= TotalFrames || Iterations < 2) return 0f;
+                float t = CurrentFrame / TotalFrames;
+                return Decay == DecayType.SmoothStep
+                    ? MathHelper.SmoothStep(Strength, 0f, t)
+                    : MathHelper.Lerp(Strength, 0f, t);
+            }
         }
 
         public void Update()

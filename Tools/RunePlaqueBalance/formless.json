@@ -15,7 +15,7 @@
     "movement": {"label": "移动速度", "unit": "percent"},
     "penetration": {"label": "护甲穿透", "unit": "points"},
     "regen": {"label": "生命回复", "unit": "rate"},
-    "hitDamage": {"label": "单次伤害", "unit": "percent"},
+    "attackDamage": {"label": "满蓄增伤", "unit": "percent"},
     "attackSpeed": {"label": "攻击速度", "unit": "percent"}
   },
   "effects": [
@@ -30,7 +30,7 @@
     {"id": "reflex", "name": "应激", "stat": "movement", "base": 18, "trigger": {"kind": "hurt", "seconds": 2}, "enabled": true},
     {"id": "focus", "name": "专注", "stat": "crit", "base": 6, "trigger": {"kind": "repeatHit", "stacks": 3, "seconds": 2}, "enabled": true},
     {"id": "adversity", "name": "逆境", "stat": "defense", "base": 8, "trigger": {"kind": "lowLife", "threshold": 40}, "enabled": true},
-    {"id": "reserve", "name": "蓄势", "stat": "hitDamage", "base": 20, "trigger": {"kind": "nextHit", "seconds": 3}, "enabled": true},
+    {"id": "reserve", "name": "蓄势", "stat": "attackDamage", "base": 30, "trigger": {"kind": "chargedAttack", "seconds": 3}, "enabled": true},
     {"id": "recovery", "name": "回春", "stat": "regen", "base": 3, "trigger": {"kind": "outOfCombat", "seconds": 5}, "enabled": true},
     {"id": "valor", "name": "余勇", "stat": "attackSpeed", "base": 6, "trigger": {"kind": "crit", "seconds": 3}, "enabled": true}
   ]

@@ -27,7 +27,7 @@ public class DrawSystem : ModSystem
     public static readonly List<Action> GlassDrawRequests = new List<Action>();
 
 
-    public static List<RadialBlurInfo> RadialBlurInfos = new List<RadialBlurInfo>(100);
+    public static List<RadialBlurInfo> RadialBlurInfos = new(16);
 
     public static List<RadialWaveWarp> RadialWaveWarpList = new List<RadialWaveWarp>(100);
 
@@ -76,6 +76,7 @@ public class DrawSystem : ModSystem
 
     public override void Unload()
     {
+        RadialBlurInfos.Clear();
         var state = bloomScissor;
         bloomScissor = null;
         if (state != null) Main.QueueMainThreadAction(state.Dispose);
@@ -172,18 +173,31 @@ public class DrawSystem : ModSystem
     }
     
 
-    public override void PostUpdateProjectiles()
+    public override void OnWorldUnload() => RadialBlurInfos.Clear();
+
+    public static RadialBlurInfo StrongestRadialBlur(out float strength)
     {
+        RadialBlurInfo winner = null;
+        strength = 0f;
+        // 反向遍历使等强时后提交者优先。符号只决定方向，不改变强度排名。
         for (int i = RadialBlurInfos.Count - 1; i >= 0; i--)
         {
-            var radialBlurInfo = RadialBlurInfos[i];
-            radialBlurInfo.Update();
-
-            if (!radialBlurInfo.Active)
-            {
-                RadialBlurInfos.RemoveAt(i);
-            }
+            var candidate = RadialBlurInfos[i];
+            float current = candidate.CurrentStrength;
+            if (MathF.Abs(current) <= MathF.Abs(strength)) continue;
+            winner = candidate;
+            strength = current;
         }
+        return winner;
+    }
+
+    public override void PostUpdateProjectiles()
+    {
+        RadialBlurInfos.RemoveAll(static blur =>
+        {
+            blur.Update();
+            return !blur.Active;
+        });
 
         // 使用反向遍历，一边更新一边删除
         for (int i = RadialWaveWarpList.Count - 1; i >= 0; i--)
@@ -229,6 +243,7 @@ public class DrawSystem : ModSystem
 
     private void On_Main_DrawDust(On_Main.orig_DrawDust orig, Main self)
     {
+        if (WorldScene.Skips(WorldDrawMask.Dust)) return;
         FlushLayerRequests(LayerDrawRequestSystem.DrawTargetLayer.Dust, LayerDrawRequestSystem.DrawTiming.Before);
         orig(self);
         FlushLayerRequests(LayerDrawRequestSystem.DrawTargetLayer.Dust, LayerDrawRequestSystem.DrawTiming.After);
@@ -236,6 +251,7 @@ public class DrawSystem : ModSystem
 
     private void On_Main_DrawPlayers_AfterProjectiles(On_Main.orig_DrawPlayers_AfterProjectiles orig, Main self)
     {
+        if (WorldScene.Skips(WorldDrawMask.Players)) return;
         FlushLayerRequests(LayerDrawRequestSystem.DrawTargetLayer.PlayersAfterProjectiles, LayerDrawRequestSystem.DrawTiming.Before);
         orig(self);
         FlushLayerRequests(LayerDrawRequestSystem.DrawTargetLayer.PlayersAfterProjectiles, LayerDrawRequestSystem.DrawTiming.After);
@@ -473,7 +489,7 @@ public class DrawSystem : ModSystem
             value.RasterizerState, value.Effect, value.TransformMatrix);
     }
 
-    private void On_Main_CacheProjDraws(On_Main.orig_CacheProjDraws orig, Main self)
+    internal static void ClearWorldRequests()
     {
         LayerDrawRequestSystem.ClearFrame();
         DrawCacheProjsBehindNPCsAndTiles.Clear();
@@ -484,8 +500,11 @@ public class DrawSystem : ModSystem
         DrawBloomProj.Clear();
 
         KLDustList.Clear();
+    }
 
-        
+    private void On_Main_CacheProjDraws(On_Main.orig_CacheProjDraws orig, Main self)
+    {
+        ClearWorldRequests();
         CanUseRender = true;
         if (Lighting.Mode is LightMode.Retro or LightMode.Trippy)
         {
@@ -529,6 +548,7 @@ public class DrawSystem : ModSystem
     private void On_Main_DrawCachedProjs(On_Main.orig_DrawCachedProjs orig, Main self, List<int> projCache,
         bool startSpriteBatch)
     {
+        if (WorldScene.Skips(WorldDrawMask.Projectiles)) return;
                 
         if (ReferenceEquals(projCache, self.DrawCacheProjsBehindNPCsAndTiles))
         {
@@ -589,10 +609,10 @@ public class DrawSystem : ModSystem
         if (!Main.LocalPlayer.active) return;
         if(!CanUseRender)return;
         
-        if (ReferenceEquals(projCache, self.DrawCacheProjsOverWiresUI))
-        {
-            if (RadialBlurInfos.Count > 0 || RadialWaveWarpList.Count > 0) RenderRadialBlurAndWaterWave();
-        }
+        // 地图相机也会绘制该层，但它自行结束批次，且并非游戏的 screenTarget。
+        if (!startSpriteBatch && ReferenceEquals(projCache, self.DrawCacheProjsOverWiresUI) &&
+            (RadialBlurInfos.Count > 0 || RadialWaveWarpList.Count > 0))
+            RenderRadialBlurAndWaterWave();
         
     }
 
@@ -602,16 +622,8 @@ public class DrawSystem : ModSystem
         if (!Main.LocalPlayer.active) return;
         if (!CanUseRender) return;
 
-        foreach (var radialBlur in RadialBlurInfos)
-        {
-            RenderHelper.SaveScreenTarget();
-            RenderHelper.SwitchRender(Main.screenTarget);
-
-            float strength = MathHelper.Lerp(radialBlur.Strength, 0, radialBlur.CurrentFrame / radialBlur.TotalFrames);
-            RadialBlurEffect(radialBlur.Position.GetScreenPosition(), strength, radialBlur.Iterations);
-
-            Main.spriteBatch.Draw(RenderHelper.SaveScreenRender, Vector2.Zero, Color.White);
-        }
+        if (!WorldScene.CompositeBlur && StrongestRadialBlur(out float strength) is { } blur)
+            DrawScreenRadialBlur(blur.Position.GetScreenPosition(), strength, blur.Iterations);
 
         foreach (var radialBlur in RadialWaveWarpList)
         {
@@ -635,12 +647,13 @@ public class DrawSystem : ModSystem
 
     private void On_Main_DrawProjectiles(On_Main.orig_DrawProjectiles orig, Main self)
     {
+        if (WorldScene.Skips(WorldDrawMask.Projectiles)) return;
         CurrentDrawLayer = DrawLayer.Normal;
         FlushLayerRequests(LayerDrawRequestSystem.DrawTargetLayer.Projectiles, LayerDrawRequestSystem.DrawTiming.Before);
         orig(self);
         // Dust.PreDraw runs later than this target. Submit from live dust now so particles
         // share this frame's projectile bloom, with order keeping them above the bodies.
-        KLBasicDust.SubmitBloomDrawRequests();
+        if (!WorldScene.Skips(WorldDrawMask.Dust)) KLBasicDust.SubmitBloomDrawRequests();
         FlushLayerRequests(LayerDrawRequestSystem.DrawTargetLayer.Projectiles, LayerDrawRequestSystem.DrawTiming.After);
     }
 

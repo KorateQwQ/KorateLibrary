@@ -1,0 +1,132 @@
+using System.Diagnostics;
+using KL.Drawing;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using SDL2;
+
+using var game = new Probe(args);
+game.RunOneFrame();
+if (!game.Done) throw new InvalidOperationException("Missing draw");
+
+sealed class Probe : Game
+{
+    public bool Done { get; private set; }
+    readonly string output, inputs;
+    readonly bool bench;
+    SpriteBatch batch;
+    Effect oldEffect, effect;
+    RenderTarget2D scratch;
+    public Probe(string[] args)
+    {
+        Content.RootDirectory = args[0]; output = args[1];
+        inputs = args.Skip(2).FirstOrDefault(x => x != "--bench");
+        bench = args.Contains("--bench");
+        _ = new GraphicsDeviceManager(this) { GraphicsProfile = GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace = false };
+        IsFixedTimeStep = false;
+        SDL.SDL_HideWindow(Window.Handle); Hidden();
+    }
+    void Hidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException("Visible preview");
+    }
+    protected override void LoadContent()
+    {
+        Hidden(); batch = new SpriteBatch(GraphicsDevice);
+        effect = Content.Load<Effect>("RadialBlurMip"); oldEffect = Content.Load<Effect>("RadialBlur");
+    }
+    protected override void Draw(GameTime time)
+    {
+        if (Done) return;
+        Hidden();
+        foreach (int w in new[]{1920, 3840})
+        {
+            Run(w, w*9/16, "spire", new(.4901203f, .8379522f), .3796225f * (31.5f/32f) / 29f, 30);
+            Run(w, w*9/16, "fire", new(.5f), .009f, 12);
+        }
+        Run(1366,768,"water",new(.5f),.01f,30);
+        Run(2560,1440,"shard",new(.5f),.0085f,14);
+        scratch.Dispose(); batch.Dispose(); Done=true;
+        Console.WriteLine("PASS: cold start, different preceding states, direct mip, target resize/reuse, range and image comparison");
+    }
+    Texture2D Input(int w, int h, string name)
+    {
+        if (inputs != null)
+        {
+            using var file = File.OpenRead(Path.Combine(inputs, name+w+".png"));
+            return Texture2D.FromStream(GraphicsDevice,file);
+        }
+        var tex = new Texture2D(GraphicsDevice,w,h);
+        var px = new Color[w*h];
+        for(int y=0; y<h; y++) for(int x=0; x<w; x++)
+            px[y*w+x] = x%59<3 || y%113<4 ? Color.White : new Color((byte)(x%256),(byte)(y%256),(byte)98,(byte)255);
+        tex.SetData(px); return tex;
+    }
+    void Run(int w,int h,string name,Vector2 pivot,float strength,int taps)
+    {
+        var gd = GraphicsDevice;
+        using var image = Input(w,h,name);
+        using var scene = new RenderTarget2D(gd,w,h);
+        using var fp = new RenderTarget2D(gd,w,h,false,SurfaceFormat.Vector4,DepthFormat.None);
+        var center = pivot*new Vector2(w,h);
+        void Begin(BlendState state, SamplerState sampler) => batch.Begin(SpriteSortMode.Immediate,state,sampler,DepthStencilState.None,RasterizerState.CullNone);
+        void Render(int mode)
+        {
+            Hidden(); gd.SetRenderTarget(scene);
+            Begin(BlendState.Opaque,SamplerState.LinearClamp); batch.Draw(image, scene.Bounds,Color.White);
+            if (mode==1)
+                RadialBlurPass.DrawScreen(batch,effect,scene,ref scratch,center,strength,taps);
+            else if (mode==2)
+            {
+                batch.End(); gd.SetRenderTarget(fp); gd.Clear(Color.Transparent);
+                Begin(BlendState.AlphaBlend,SamplerState.LinearClamp); batch.Draw(scene,Vector2.Zero,Color.White); batch.End();
+                gd.SetRenderTarget(scene); gd.Clear(Color.Transparent); Begin(BlendState.AlphaBlend,SamplerState.LinearClamp);
+                oldEffect.Parameters["center"].SetValue(pivot);
+                oldEffect.Parameters["Iteration"].SetValue(taps);
+                oldEffect.Parameters["strength"].SetValue(strength);
+                oldEffect.CurrentTechnique.Passes[0].Apply(); batch.Draw(fp,Vector2.Zero,Color.White);
+            }
+            batch.End(); gd.SetRenderTarget(null);
+        }
+        Color[] Read(string suffix)
+        {
+            var data = new Color[w*h]; scene.GetData(data);
+            if (suffix != null) { using var file = File.Create(Path.Combine(output,$"{name}{w}-{suffix}.png"));scene.SaveAsPng(file,w,h); }
+            return data;
+        }
+        var before = scratch;
+        Render(1); var original = Read("new");
+        if (before != null && before != scratch && !before.IsDisposed) throw new Exception("Leaked old target");
+        if (scratch.Width != w || scratch.Height != h || scratch.Format != SurfaceFormat.Color || scratch.LevelCount < 2) throw new Exception("Invalid mip chain");
+        var allocated=scratch;
+        gd.SetRenderTarget(scene); Begin(BlendState.Opaque,SamplerState.LinearClamp);
+        RadialBlurPass.DrawFromMip(batch,effect,scratch,center,strength,taps); batch.End(); gd.SetRenderTarget(null);
+        if (!original.SequenceEqual(Read(null))) throw new Exception("Direct mip differs");
+        Render(0); var raw = Read(null);
+        Render(2); var baseline = Read("old");
+        if (raw.SequenceEqual(original) || baseline.SequenceEqual(original)) throw new Exception("No visible blur/change");
+        var ray = effect.Parameters["ray"].GetValueVector4();
+        if (ray.W > taps || ray.W < 2 || Math.Abs((ray.W-1)*ray.Z - (taps-1)*strength) > .00001f)
+            throw new Exception("Blur range changed");
+        gd.SamplerStates[0] = SamplerState.PointWrap;
+        effect.Parameters["ray"].SetValue(new Vector4(.78f,.33f,.12f,3f));
+        effect.Parameters["filterPixels"].SetValue(Vector2.One);
+        Render(1);
+        if (scratch != allocated || !original.SequenceEqual(Read(null))) throw new Exception("Stale state or new allocation");
+        if (!bench || w<1920 || name=="shard") return;
+        var sample = new Color[1];
+        var times = new[]{new List<double>(),new List<double>(),new List<double>()};
+        int count = w>1920?4:10;
+        for(int j=-4;j<19;j++) for(int k=0;k<3;k++)
+        {
+            int mode=(j+4+k)%3;
+            long start=Stopwatch.GetTimestamp();
+            for(int i=0;i<count;i++) Render(mode);
+            scene.GetData(0,new Rectangle(0,0,1,1),sample,0,1);
+            if(j>=0)times[mode].Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds/count);
+        }
+        foreach(var t in times)t.Sort();
+        Console.WriteLine($"{name} {w}x{h} requested={taps} median ms input/new/old {times[0][9]:F3}/{times[1][9]:F3}/{times[2][9]:F3}");
+    }
+}

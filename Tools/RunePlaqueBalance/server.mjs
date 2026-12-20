@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { environmentNames, root } from './sync.mjs';
+import { mechanicNames, root } from './sync.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
@@ -11,7 +11,7 @@ const assets = new Map([
   ['/editor.mjs', ['editor.mjs', 'text/javascript']],
   ['/model.mjs', ['model.mjs', 'text/javascript']],
 ]);
-const icons = new Map([['/plaque.png','无相'], ...Object.entries(environmentNames).map(([key,name])=>[`/${key}.png`,name])]);
+const icons = new Map([['/plaque.png','无相'], ...Object.entries(mechanicNames).map(([key,name])=>[`/${key}.png`,name])]);
 
 // 网页直接读取磁盘脚本，后台也要跟随规则更新。内容不变时复用同一个模块实例。
 function loadRules() {
@@ -64,8 +64,8 @@ export function editorServer(dir = root) {
       const current = rules.readProject(dir);
       if (revision !== current.revision) return reply(409,{error:'磁盘文件已被其他窗口修改，未覆盖。请先保留当前改动，再重新读取。'});
       const removed = (before,after) => before.some(old => !after.some(e=>e.id === old.id));
-      if (removed(current.data.effects,data.effects) || Object.keys(rules.environmentNames).some(key=>
-        removed(current.environments.pools[key],environments.pools[key])))
+      const before=rules.mechanicGroups(current.environments), after=rules.mechanicGroups(environments);
+      if (removed(current.data.effects,data.effects) || Object.keys(before).some(key=>removed(before[key],after[key])))
         return reply(422,{error:'已有 ID 不能删除、更换或移到其他池。暂时不抽取的词条请设为停用。'});
       rules.writeChanges(rules.changes(current,data,environments));
       reply(200,state(dir,rules));

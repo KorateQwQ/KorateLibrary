@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { environmentNames, mechanicText, problem, projectProblem, range, strength, value } from './model.mjs';
+import { chargedAttackBonus, condition, environmentNames, mechanicText, problem, projectProblem, range, strength, value } from './model.mjs';
 import { changes, environmentSection, readProject, root, section, serialize, writeChanges } from './sync.mjs';
 import { editorServer } from './server.mjs';
 
@@ -83,6 +83,137 @@ test('小数等级、上下限、整数及小数取整、逐层只取整一次',
   assert.equal(value(sample,b,2,100,1),1);
   assert.deepEqual([1,2,3].map(i=>value(sample,b,8.5,100,i)),[2,5,7]);
   assert.equal(value(sample,{...b,base:5},2,100),3);
+});
+
+test('环境牌直接治疗只乘品质，同池独立伤害仍按共鸣成长',()=>{
+  const data=structuredClone(envSample);
+  data.stats.heal={label:'生命恢复量',unit:'points'};
+  data.stats.strike={label:'追加伤害',unit:'points'};
+  const [heal,strike]=data.pools.Ocean;
+  Object.assign(heal,{stat:'heal',base:15,trigger:{kind:'mechanic',when:'武器攻击造成伤害时',description:'各恢复 {值} 点生命。'}});
+  Object.assign(strike,{stat:'strike',base:15});
+  assert.equal(problem(data,true),'');
+  for (const level of [1,7,17,27]) {
+    assert.deepEqual([80,100,120].map(q=>value(data,heal,level,q)),[12,15,18]);
+    assert.equal(mechanicText(data,heal,value(data,heal,level,100)),'各恢复 15 点生命。');
+  }
+  assert.deepEqual([1,7,17].map(l=>value(data,strike,l,100)),[6,15,30]);
+  assert.match(environmentSection(data),/直接治疗量[^。，]*不乘共鸣/);
+});
+
+test('临时召唤数量的基础加成只随品质改变，不能套用召唤伤害曲线',()=>{
+  const data=structuredClone(envSample);
+  data.stats.broodBonus={label:'临时召唤数量基础加成',unit:'percent'};
+  const effect=data.pools.Jungle[0];
+  Object.assign(effect,{stat:'broodBonus',base:20,trigger:{kind:'mechanic',when:'召唤时',description:'数量提高 {值}。'}});
+  assert.equal(problem(data,true),'');
+  for (const level of [1,7,17,27]) {
+    assert.deepEqual([80,100,120].map(q=>value(data,effect,level,q)),[16,20,24]);
+    assert.equal(mechanicText(data,effect,value(data,effect,level,100)),'数量提高 20%。');
+  }
+  assert.match(environmentSection(data),/临时召唤数量加成[^。，]*不乘共鸣/);
+});
+
+test('显化增伤和异常加速只看品质，诅咒代价不随试算等级和品质变化',()=>{
+  const data=structuredClone(envSample);
+  data.stats.manifestationDamage={label:'显化伤害加成',unit:'percent'};
+  data.stats.afflictionSpeed={label:'异常结算速度加成',unit:'percent'};
+  const [book,contract]=data.pools.Dungeon;
+  Object.assign(book,{stat:'manifestationDamage',base:30,trigger:{kind:'mechanic',when:'诅咒',description:'武器伤害降低 15%，显化伤害提高 {值}。'}});
+  Object.assign(contract,{stat:'afflictionSpeed',base:35,trigger:{kind:'mechanic',when:'诅咒',description:'受到的治疗量降低 40%，结算速度提高 {值}。'}});
+  assert.equal(problem(data,true),'');
+  for (const level of [1,7,17,27]) {
+    assert.equal(range(data,book,level),'21～39%');
+    assert.deepEqual([80,100,120].map(q=>value(data,contract,level,q)),[28,35,42]);
+    assert.equal(mechanicText(data,contract,value(data,contract,level,120)),'受到的治疗量降低 40%，结算速度提高 42%。');
+    assert.equal(mechanicText(data,book,value(data,book,level,80)),'武器伤害降低 15%，显化伤害提高 24%。');
+  }
+  assert.match(environmentSection(data),/显化伤害加成、异常结算速度加成[^。，]*不乘共鸣/);
+});
+
+test('复合和距离增伤、额外跳伤比例只看品质，独立远程攻击按单发成长',()=>{
+  const data=structuredClone(envSample);
+  const examples=[
+    ['hybridDamage',8,'常驻','近战伤害和持续伤害各提高 {值}。',[6.4,8,9.6]],
+    ['distanceDamage',10,'与敌人相距不超过 500 码时','直接伤害提高 {值}。',[8,10,12]],
+    ['distanceDamage',10,'与敌人相距至少 800 码时','直接伤害提高 {值}。',[8,10,12]],
+    ['dotPulseRatio',100,'命中 500 码内的敌人时，每 4 秒最多一次','额外造成单次伤害的 {值}。',[80,100,120]],
+  ];
+  const pool=data.pools.Sky;
+  for (const [i,[stat,base,when,description]] of examples.entries()) {
+    data.stats[stat]={label:stat,unit:'percent'};
+    Object.assign(pool[i],{stat,base,trigger:{kind:'mechanic',when,description}});
+  }
+  data.stats.strike={label:'追加伤害',unit:'points'};
+  const arrow=pool[4];
+  Object.assign(arrow,{stat:'strike',base:32,trigger:{kind:'mechanic',when:'远程命中时',description:'射下 3 对星矢，每支造成 {值} 点远程伤害。'}});
+  assert.equal(problem(data,true),'');
+  const section=environmentSection(data);
+  assert.match(section,/复合增伤、距离增伤、额外结算的单跳比例[^。，]*不乘共鸣/);
+  for (const [i,[,base,when,description,expected]] of examples.entries()) {
+    for (const level of [1,7,12.5,17,27]) {
+      assert.deepEqual([80,100,120].map(q=>value(data,pool[i],level,q)),expected);
+      assert.equal(mechanicText(data,pool[i],value(data,pool[i],level,100)),description.replace('{值}',`${base}%`));
+    }
+    assert.ok(section.includes(when+' | '+description.replace('{值}',`**${base}%**`)));
+  }
+  assert.deepEqual([1,7,17].map(l=>value(data,arrow,l,100)),[13,32,64]);
+  assert.equal(mechanicText(data,arrow,value(data,arrow,17,100)),'射下 3 对星矢，每支造成 64 点远程伤害。');
+});
+
+test('烙印取直伤比例，熔甲按每点防御换近战增伤；独立火伤和光矛才乘共鸣',()=>{
+  const data=structuredClone(envSample);
+  const entries=[
+    ['brandRatio',10,'percent',[8,10,12]],
+    ['meleePerDefense',1,'percent',[0.8,1,1.2]],
+    ['dot',8,'rate',[6.4,8,9.6]],
+    ['strike',60,'points',[48,60,72]],
+  ];
+  for (const [index,[stat,base,unit,values]] of entries.entries()) {
+    data.stats[stat]={label:stat,unit};
+    const effect=Object.assign(data.pools.Underworld[index],{stat,base});
+    for (const level of [1,7,17]) {
+      const multiplier=unit==='percent' ? 1 : strength(data,level)/100;
+      assert.deepEqual([80,100,120].map(q=>value(data,effect,level,q)),values.map(v=>Number((v*multiplier).toFixed(unit==='points'?0:1))));
+    }
+  }
+  assert.equal(problem(data,true),'');
+  assert.match(environmentSection(data),/烙印每秒伤害占比、每点防御换取的近战增伤[^。，]*不乘共鸣/);
+});
+
+test('棱彩与十个环境分开保存，共用成长与 ID 校验，不允许加入试抽',()=>{
+  const environments=structuredClone(envSample);
+  const entry={...environments.pools.Dungeon[0],id:'king',name:'棱彩样本',enabled:false};
+  environments.prismatic=[entry];
+  assert.equal(projectProblem({data:sample,environments}),'');
+  assert.deepEqual(JSON.parse(serialize(environments)),environments);
+  assert.equal(environmentSection(environments),environmentSection(envSample));
+  for (const patch of [{enabled:true},{id:'one'},{id:'testDungeon0'},{name:'地牢效果0'},{trigger:{kind:'always'}}]) {
+    const invalid=structuredClone(environments);
+    Object.assign(invalid.prismatic[0],patch);
+    assert.match(projectProblem({data:sample,environments:invalid}),/棱彩/);
+  }
+  assert.ok(problem({...environments,prismatic:null},true));
+});
+
+test('蓄势试算按出手间隔与品质取值，满蓄上限不随共鸣变化',()=>{
+  const draft=structuredClone(sample);
+  const attack={id:'shot',name:'齐射',stat:'damage',base:30,enabled:true,trigger:{kind:'chargedAttack',seconds:3}};
+  draft.effects.push(attack);
+  assert.equal(problem(draft),'');
+  assert.match(condition(attack),/3 秒.*出手.*所有弹幕.*范围伤害/);
+  assert.ok(section(draft).includes(condition(attack)));
+  assert.deepEqual([1,7,12,27].map(l=>range(draft,attack,l)),Array(4).fill('24～36%'));
+  const bonus=s=>chargedAttackBonus(draft,attack,100,s);
+  assert.deepEqual([0,0.1,0.5,0.8,1,2,3,8].map(bonus),[0,1,5,8,10,20,30,30]);
+  assert.equal(chargedAttackBonus(draft,attack,120,1),12);
+  // 30.09 的一半为 15.045，不能先把满蓄值取整到 30.1 再折半。
+  assert.equal(chargedAttackBonus(draft,{...attack,base:30.09},100,1.5),15);
+  attack.trigger.seconds=2.5;
+  assert.equal(bonus(1),12);
+  assert.match(section(draft),/2\.5 秒/);
+  attack.trigger.seconds=0;
+  assert.match(problem(draft),/时间/);
 });
 
 test('非法定义会拒绝保存，允许按已有模板组合和自定义条件',()=>{
@@ -230,4 +361,35 @@ test('编辑器保存、停用、修订冲突与非生成段保护',async t=>{
   assert.throws(()=>readProject(dir),/environments/);
   writeFileSync(plan,'无标记');
   assert.throws(()=>readProject(dir),/标记/);
+});
+
+test('旧配置可单独录入和修改棱彩，不改变试抽，保存时不得丢失或移入环境池',async t=>{
+  const {dir}=testProject();
+  const server=editorServer(dir);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const origin='http://127.0.0.1:'+server.address().port;
+  const api=origin+'/api/config';
+  const put=book=>fetch(api,{method:'PUT',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(book)});
+  const before=readProject(dir);
+  const draft=await (await fetch(api)).json();
+  const entry={...draft.environments.pools.Jungle[0],id:'king',name:'棱彩样本',enabled:false};
+  draft.environments.prismatic=[entry];
+  const response=await put(draft);
+  assert.equal(response.status,200);
+  const saved=await response.json();
+  assert.deepEqual(saved.environments.prismatic,[entry]);
+  assert.notEqual(saved.revision,draft.revision);
+  assert.equal((await put(draft)).status,409);
+  saved.environments.prismatic[0].base=180;
+  const revised=await (await put(saved)).json();
+  const after=readProject(dir);
+  assert.equal(after.environments.prismatic[0].base,180);
+  assert.equal(after.envSnapshot,before.envSnapshot);
+  assert.equal(after.document,before.document);
+  delete revised.environments.prismatic;
+  assert.equal((await put(revised)).status,422);
+  revised.environments.pools.Dungeon.push(entry);
+  assert.equal((await put(revised)).status,422);
+  assert.equal(readProject(dir).revision,after.revision);
 });

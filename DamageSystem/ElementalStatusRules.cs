@@ -20,8 +20,9 @@ public static partial class ElementalStatusRules
         return ReplacementBuildupMultiplier;
     }
 
+    /// <summary>索敌、增伤和元素反应共用的冻结判定。包含普通与强制冻结，不含解冻后的霜裂。</summary>
     public static bool IsFrozen(NPC npc) => npc.GetElementAnchorNPC() is { } anchor
-        && anchor.HasBuff<ElementalAffliction_Freeze>();
+        && (anchor.HasBuff<ElementalAffliction_Freeze>() || anchor.GetGlobalNPC<ForcedFreeze>().Active);
 
     public static bool IsFrozenOrFrostFractured(NPC npc) => IsFrozen(npc) || npc.GetFreezeCooldown() > 0;
 

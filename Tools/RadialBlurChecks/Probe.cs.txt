@@ -1,0 +1,99 @@
+using System.Numerics;
+using MathHelper = Microsoft.Xna.Framework.MathHelper;
+
+new DrawSystem().Check();
+static class WorldScene { public static bool CompositeBlur => false; }
+
+class UpdateHook { public virtual void PostUpdateProjectiles() {} }
+class DrawSystem : UpdateHook
+{
+    // MEMBERS
+    static readonly List<RadialBlurInfo> RadialBlurInfos = new();
+    static readonly List<RadialWaveWarp> RadialWaveWarpList = new();
+    static bool CanUseRender = true;
+    static readonly List<(Vector2 center, float strength, int taps)> calls = new();
+    static void RadialBlurEffect(Vector2 center, float strength, int taps) => calls.Add((center, strength, taps));
+    static void DrawScreenRadialBlur(Vector2 center, float strength, int taps)
+    {
+        RenderHelper.SaveScreenTarget();
+        RadialBlurEffect(center, strength, taps);
+        Main.spriteBatch.Draw(null, Vector2.Zero, 1);
+    }
+    static void AirDistortionEffect_RadialWaveWarp(Vector2 p, float a, float b, float c) {}
+    static void EndBeginDraw(int state = 0, int mode = 0, bool adjust = true) {}
+
+    void Frame(int expected)
+    {
+        calls.Clear(); RenderHelper.saves = Main.spriteBatch.draws = 0;
+        RenderRadialBlurAndWaterWave();
+        int passes = expected + RadialWaveWarpList.Count;
+        if (calls.Count != expected || RenderHelper.saves != passes || Main.spriteBatch.draws != passes)
+            throw new Exception($"Expected {expected} blurs, {passes} saves/draws; got {calls.Count}, {RenderHelper.saves}/{Main.spriteBatch.draws}");
+    }
+
+    public void Check()
+    {
+        Frame(0);
+        for (int i = 1; i <= 100; i++) CreateRadialBlur(new Vector2(i, 0), 101-i, 60, iteration: 12);
+        Frame(1);
+        if (calls.Single() != (Vector2.UnitX, 100f, 12)) throw new Exception("Weaker last request interrupted strongest");
+        for (int i = 0; i < 60; i++) PostUpdateProjectiles();
+        Frame(0);
+        if (RadialBlurInfos.Count != 0) throw new Exception("Expired candidates retained");
+
+        CreateRadialBlur(Vector2.Zero, .5f, 16, iteration: 30);
+        CreateRadialBlur(Vector2.One, 1f, 4, iteration: 12);
+        CreateRadialBlur(Vector2.UnitY, .1f, 2, iteration: 14);
+        Frame(1); Frame(1);
+        if (calls.Single() != (Vector2.One, 1f, 12)) throw new Exception("Draw advanced time");
+        for (int i = 0; i < 3; i++) PostUpdateProjectiles();
+        Frame(1);
+        if (calls.Single() != (Vector2.Zero, .40625f, 30) || RadialBlurInfos.Count != 2) throw new Exception("No crossover before expiry");
+        CreateRadialBlur(Vector2.UnitX, 1f, 1);
+        Frame(1);
+        if (calls.Single().center != Vector2.UnitX) throw new Exception("Strong hit lost");
+        PostUpdateProjectiles(); Frame(1);
+        if (calls.Single() != (Vector2.Zero, .375f, 30)) throw new Exception("Long request did not continue at its own age");
+        RadialBlurInfos.Clear();
+        CreateRadialBlur(Vector2.One, 1f, 4, DecayType.SmoothStep);
+        CreateRadialBlur(Vector2.Zero, 1.0625f, 4);
+        PostUpdateProjectiles(); Frame(1);
+        if (calls.Single() != (Vector2.One, .84375f, 30)) throw new Exception("Smooth decay ignored");
+        RadialBlurInfos.Clear();
+        CreateRadialBlur(Vector2.One, 0); CreateRadialBlur(Vector2.Zero, 10, 0);
+        Frame(0);
+        RadialWaveWarpList.Add(new(Vector2.One)); RadialWaveWarpList.Add(new(Vector2.Zero));
+        RadialBlurInfos.Add(new(Vector2.Zero)); RadialBlurInfos.Add(new(Vector2.One, totalFrames: 1));
+        Frame(1);
+        if (calls.Single().center != Vector2.One) throw new Exception("Legacy append ignored");
+        PostUpdateProjectiles(); Frame(1);
+        if (calls.Single().center != Vector2.Zero) throw new Exception("Tied request removed old candidate");
+        if (RadialWaveWarpList.Count != 2 || RadialWaveWarpList.Any(w => w.CurrentFrame != 1)) throw new Exception("Wave affected");
+        Console.WriteLine("PASS: 100 requests -> 1 pass; crossover, independent ages, ties, expiry, smooth decay and waves");
+    }
+}
+static class RenderHelper
+{
+    public static int saves;
+    public static object SaveScreenRender => null;
+    public static void SaveScreenTarget() => saves++;
+    public static void SwitchRender(object target) {}
+}
+class Main
+{
+    public static Main LocalPlayer = new(), spriteBatch = new();
+    public static object screenTarget => null;
+    public bool active = true;
+    public int draws;
+    public void Draw(object texture, Vector2 position, int tint) => draws++;
+}
+static class Color { public static int White => 1; }
+static class Projection { public static Vector2 GetScreenPosition(this Vector2 p) => p; }
+namespace Microsoft.Xna.Framework
+{
+    static class MathHelper
+    {
+        public static float Lerp(float a, float b, float t) => a + (b - a) * t;
+        public static float SmoothStep(float a, float b, float t) => Lerp(a,b,t*t*(3-2*t));
+    }
+}

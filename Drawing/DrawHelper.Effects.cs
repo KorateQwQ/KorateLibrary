@@ -369,16 +369,17 @@ public partial class DrawHelper : ModSystem
     }
 
     /// <summary>
-    /// 直接创造一个径向模糊
+    /// 每个请求独立衰减，每次绘制只使用当前强度最大的请求。等强时取后提交的请求。
     /// </summary>
     /// <param name="position">径向模糊中心</param>
     /// <param name="strength">初始强度，随时间消减为0</param>
     /// <param name="totalFrames"></param>
     /// <param name="decay"></param>
-    /// <param name="iteration"></param>
+    /// <param name="iteration">原始采样数，决定拖影长度。实际绘制可减少采样并补偿步长。</param>
     public static void CreateRadialBlur(Vector2 position,float strength = 0.004f, int totalFrames = 16, DecayType decay = DecayType.Lerp,int iteration = 30)
-    {        
-        DrawSystem.RadialBlurInfos.Add(new RadialBlurInfo(position,strength, totalFrames, decay,iteration));
+    {
+        if (strength == 0f || totalFrames <= 0 || iteration < 2) return;
+        DrawSystem.RadialBlurInfos.Add(new RadialBlurInfo(position, strength, totalFrames, decay, iteration));
     }
 
     public static void CreateRadialWaveWarp(Vector2 position, float minRadius = 50, float maxRadius = 400,
@@ -611,13 +612,25 @@ public partial class DrawHelper : ModSystem
         
     }
     
+    /// <summary>直接绘制已有 mip 链的成片，不保存屏幕也不参与队列。使用不同的输出目标，并开启 Immediate + LinearClamp。</summary>
+    public static void DrawRadialBlurFromMip(SpriteBatch batch, Texture2D source, Vector2 screenPosition, float strength, int iteration)
+    {
+        RadialBlurPass.DrawFromMip(batch, radialBlurMip, source, screenPosition, strength, iteration);
+    }
+
+    internal static void DrawScreenRadialBlur(Vector2 screenPosition, float strength, int iteration)
+    {
+        var targets = Main.instance.GraphicsDevice.GetRenderTargets();
+        if (targets.Length != 1 || targets[0].RenderTarget is not RenderTarget2D scene) return;
+        RadialBlurPass.DrawScreen(Main.spriteBatch, radialBlurMip, scene, ref RenderHelper.RadialBlurRender,
+            screenPosition, strength, iteration);
+    }
+
+    /// <summary>立即处理当前画面，不进入 CreateRadialBlur 的定时请求队列。</summary>
     public static void QuickRadialBlurEffect(Vector2 screenPosition, float strength, int iteration = 30)
     {
-        RenderHelper.SaveScreenTarget();
-        RenderHelper.SwitchRender(Main.screenTarget,false);
-        RadialBlurEffect(screenPosition,strength);
-        Main.spriteBatch.Draw(RenderHelper.SaveScreenRender,Vector2.Zero, Color.White);
-        
+        if (DrawSystem.CanUseRender && strength != 0f && iteration >= 2)
+            DrawScreenRadialBlur(screenPosition, strength, iteration);
     }
     public static void HeatNoisePerturbEffect(float strength, Texture2D noise = null,Vector2? uTime = null)
     {

@@ -1,4 +1,4 @@
-import { attribute, condition, environmentLimit, environmentNames, format, mechanicText, problem, projectProblem, range, sampleLevels, stages, strength, triggers, units, value } from './model.mjs';
+import { attribute, chargedAttackBonus, condition, environmentLimit, format, mechanicGroups, mechanicNames, mechanicText, problem, projectProblem, range, sampleLevels, stages, strength, triggers, units, value } from './model.mjs';
 
 const $ = id => document.getElementById(id);
 const pool = $('pool').tBodies[0];
@@ -6,14 +6,15 @@ const growth = $('growth').tBodies[0];
 const chooser = $('poolSelect');
 let disk, draft, selected = 0, busy = false;
 const settings = (book = draft) => chooser.value ? book.environments : book.data;
-const effects = (book = draft) => chooser.value ? book.environments.pools[chooser.value] : book.data.effects;
+const isPrismatic = () => chooser.value === 'Prismatic';
+const effects = (book = draft) => chooser.value ? mechanicGroups(book.environments)[chooser.value] : book.data.effects;
 const current = () => effects()[selected];
 const original = () => effects(disk)[selected];
 const changed = (a,b) => JSON.stringify(a) !== JSON.stringify(b);
 const dirty = () => !!draft && (changed(draft.data,disk.data) || changed(draft.environments,disk.environments));
 const number = input => Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null;
 
-for (const [key,name] of Object.entries(environmentNames)) chooser.add(new Option(name+'铭牌',key));
+for (const [key,name] of Object.entries(mechanicNames)) chooser.add(new Option(name+'铭牌',key));
 chooser.onchange = () => {
   selected = 0;
   $('plaqueIcon').src = chooser.value ? `/${chooser.value}.png` : '/plaque.png';
@@ -114,7 +115,8 @@ function render() {
   const ready = !problemText && !previewError;
   const modified = dirty();
   const count = entries.filter(e=>e.enabled).length;
-  const full = env && count >= environmentLimit;
+  const previewOnly = isPrismatic();
+  const full = env && !previewOnly && count >= environmentLimit;
   const pending = disk.needsSync || modified;
   showError(problemText || previewError);
   $('save').disabled = busy || !!problemText || !pending;
@@ -125,7 +127,9 @@ function render() {
   $('strength').textContent = ready ? Number(strength(data,level).toFixed(2))+'%' : '—';
   $('unit').textContent = effect ? units[data.stats[effect.stat].unit].label : '';
   $('probability').textContent = effect?.enabled ? `入池概率 1/${count}` : '仅保留定义';
-  $('enabled').disabled = full && effect && !effect.enabled;
+  $('enabled').disabled = previewOnly || (full && effect && !effect.enabled);
+  $('enabled').parentElement.hidden = previewOnly;
+  $('filter').hidden = previewOnly;
   $('revert').disabled = !effect || (original() && !changed(effect,original()));
   $('revert').textContent = original() ? '还原本条' : '撤销新增';
   $('copy').disabled = !effect || full || !!problemText;
@@ -142,17 +146,18 @@ function render() {
     const button = document.createElement('button');
     button.textContent = e.name || '新效果';
     if (changed(e,effects(disk)[index])) button.className = 'changed';
-    if (!e.enabled) row.className = 'off';
+    if (!e.enabled && !previewOnly) row.className = 'off';
     row.insertCell().append(button);
     const preview = ready ? display(e,value(data,e,level,q)) : '—';
     const when = env ? condition(e) : triggers[e.trigger.kind].label;
-    addCells(row, e.enabled ? when : '停用', attribute(data,e),
+    addCells(row, e.enabled || previewOnly ? when : '停用', attribute(data,e),
       e.base === null ? '—' : format(data,e,e.base), preview, ready ? range(data,e,level) : '—');
   }
   pool.parentElement.parentElement.scrollTop = oldScroll;
   $('empty').hidden = pool.rows.length > 0;
-  $('empty').textContent = entries.length ? '没有符合条件的效果' : '这个环境暂无候选，点击“新增效果”开始设计。';
-  $('count').textContent = `${count}${env ? '/'+environmentLimit : ''} 条启用 · ${entries.length-count} 条停用`;
+  $('empty').textContent = entries.length ? '没有符合条件的效果' : '暂无效果，点击“新增效果”开始设计。';
+  $('count').textContent = previewOnly ? `${entries.length} 条定义 · 仅供试算`
+    : `${count}${env ? '/'+environmentLimit : ''} 条启用 · ${entries.length-count} 条停用`;
   $('fields').hidden = !effect;
   $('detailEmpty').hidden = !!effect;
   $('result').hidden = !effect;
@@ -174,9 +179,15 @@ function render() {
   $('phaseQuality').textContent = ready ? `按品质 ${q}% 试算` : '';
   growth.replaceChildren();
   const stacks = effect.trigger.stacks;
-  $('layers').hidden = !ready || !stacks;
+  const charging = effect.trigger.kind === 'chargedAttack';
+  $('layers').hidden = !ready || !(stacks || charging);
   if (!ready) return;
-  if (stacks) {
+  if (charging) {
+    const full = effect.trigger.seconds;
+    const intervals = [0.5,1,2].filter(t=>t<full).concat(full);
+    const gains = intervals.map(t=>`${t} 秒 ${display(effect,chargedAttackBonus(data,effect,q,t))}`);
+    $('layers').textContent = `出手间隔　${gains.join(' · ')}`;
+  } else if (stacks) {
     const gains = Array.from({length:stacks},(_,i)=>format(data,effect,value(data,effect,level,q,i+1)));
     $('layers').textContent = `各层加成　${gains.join(' → ')}`;
   }
@@ -202,6 +213,7 @@ const fieldLabels = {seconds:'持续时间（秒）', threshold:'生命低于（
 function fieldLabel(kind,field) {
   if (kind === 'mechanic') return field === 'when' ? '触发条件' : '效果说明（用 {值} 表示成长数值）';
   if (field === 'seconds' && kind === 'repeatHit') return '断连清空（秒）';
+  if (field === 'seconds' && kind === 'chargedAttack') return '蓄满时间（秒）';
   if (field === 'seconds' && ['outOfCombat','nextHit'].includes(kind)) return '等待时间（秒）';
   return fieldLabels[field];
 }
@@ -214,6 +226,7 @@ function loadParams() {
     label.textContent = fieldLabel(trigger.kind,key);
     const text = key === 'description' || key === 'when';
     const input = document.createElement(key === 'description' ? 'textarea' : 'input');
+    if (key === 'description' && trigger.kind === 'mechanic') input.rows = 3;
     input.id = `param-${key}`;
     if (text) input.maxLength = key === 'when' ? 60 : 240;
     else { input.type = 'number'; input.step = key === 'stacks' ? 1 : 0.01; }
@@ -234,7 +247,7 @@ function loadFields() {
     $('revert').disabled = true;
     $('copy').disabled = true;
     $('title').textContent = '暂无候选';
-    $('detailEmpty').textContent = '这个环境暂无候选。新增效果即可开始设计。';
+    $('detailEmpty').textContent = '暂无效果。新增效果即可开始设计。';
     $('unit').textContent = '';
     $('bonus').textContent = '';
     $('description').textContent = '';
@@ -289,15 +302,16 @@ $('statForm').onsubmit = event=>{
 };
 
 function addEffect(copy) {
+  if (isPrismatic()) draft.environments.prismatic ??= [];
   const entries = effects();
   const trigger = chooser.value ? {kind:'mechanic',when:'命中敌人',description:'额外造成 {值} 点伤害。'} : {kind:'always'};
   const effect = copy ? structuredClone(current()) : {stat:Object.keys(settings().stats)[0],base:1,trigger};
   const prefix = copy ? effect.id.slice(0,54)+'_' : 'effect';
   const label = copy ? effect.name.slice(0,23)+' 副本' : '新效果';
   let i=1;
-  const all = draft.data.effects.concat(...Object.values(draft.environments.pools));
+  const all = draft.data.effects.concat(...Object.values(mechanicGroups(draft.environments)));
   while (all.some(e=>e.id===prefix+i || e.name===label+i)) i++;
-  entries.push({id:prefix+i,name:label+i,stat:effect.stat,base:effect.base,trigger:effect.trigger,enabled:true});
+  entries.push({id:prefix+i,name:label+i,stat:effect.stat,base:effect.base,trigger:effect.trigger,enabled:!isPrismatic()});
   selected = entries.length - 1;
   clearFilters();
   loadFields();
@@ -339,7 +353,7 @@ function addPoint(point) {
   $('points').append(group);
 }
 $('rules').onclick = ()=>{
-  $('settingsTitle').textContent = (chooser.value ? '全部环境牌' : '无相牌') + ' · 共鸣与品质';
+  $('settingsTitle').textContent = (chooser.value ? '环境与棱彩铭牌' : '无相牌') + ' · 共鸣与品质';
   $('min').value = settings().quality.min;
   $('max').value = settings().quality.max;
   $('curveForm').querySelector('.warning').textContent = '';

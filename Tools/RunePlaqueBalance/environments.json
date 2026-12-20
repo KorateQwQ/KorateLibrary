@@ -10,6 +10,14 @@
   "stats": {
     "strike": {"label": "追加伤害", "unit": "points"},
     "summon": {"label": "召唤基础伤害", "unit": "points"},
+    "broodBonus": {"label": "临时召唤数量基础加成", "unit": "percent"},
+    "manifestationDamage": {"label": "显化伤害加成", "unit": "percent"},
+    "afflictionSpeed": {"label": "异常结算速度加成", "unit": "percent"},
+    "hybridDamage": {"label": "复合增伤（每项）", "unit": "percent"},
+    "distanceDamage": {"label": "距离增伤", "unit": "percent"},
+    "dotPulseRatio": {"label": "额外结算的单跳比例", "unit": "percent"},
+    "brandRatio": {"label": "烙印每秒伤害占比", "unit": "percent"},
+    "meleePerDefense": {"label": "每点防御换取的近战增伤", "unit": "percent"},
     "echo": {"label": "命中伤害占比", "unit": "percent"},
     "dot": {"label": "持续伤害", "unit": "rate"},
     "dotConversion": {"label": "转为持续伤害的比例", "unit": "percent"},
@@ -20,7 +28,6 @@
     "crit": {"label": "暴击率", "unit": "chance"},
     "critRoll": {"label": "随机暴伤上限倍率", "unit": "percent"},
     "bloodStorage": {"label": "损血转储比例", "unit": "percent"},
-    "bloodShock": {"label": "献血转伤害倍率", "unit": "percent"},
     "penetration": {"label": "护甲穿透", "unit": "points"},
     "heal": {"label": "生命恢复量", "unit": "points"},
     "potionHealing": {"label": "治疗药水治疗量加成", "unit": "percent"},
@@ -36,48 +43,71 @@
   },
   "pools": {
     "Corruption": [
-      {"id": "manaSwarm", "name": "噬魔虫群", "stat": "summon", "base": 30, "trigger": {"kind": "mechanic", "when": "每 6 秒，附近有可攻击的敌人且当前魔力至少为 1 点时", "description": "吞噬当前魔力的 20%（最多 80 点），在你身边孵出 2 只噬魂虫。吞噬量达到 30、40 点时各多孵出 1 只。噬魂虫从不同方向包围敌人，轮流扑咬，持续 6 秒，不占仆从栏。每吞噬 10 点魔力，整群每轮获得 {值} 点基础伤害，零头按比例计算，超过 40 点的部分收益减半。每轮伤害由全体噬魂虫均分，受召唤伤害加成。"}, "enabled": true},
-      {"id": "hungryFlame", "name": "饥饿之炎", "stat": "dot", "base": 20, "trigger": {"kind": "mechanic", "when": "攻击命中敌人时", "description": "点燃持续 6 秒的诅咒焰，每秒灼烧一次，每次造成 {值} 点持续伤害。每秒从你施加的其他减益中最多选取 3 种，各吞噬 1 秒，累计吞满 1 秒就额外灼烧一次。可吞噬熔核的倒计时。再次命中只刷新火焰持续时间。"}, "enabled": false},
+      {"id": "manaSwarm", "name": "噬魔虫群", "stat": "summon", "base": 30, "trigger": {"kind": "mechanic", "when": "没有噬魂虫且有魔力时，你的武器攻击首次命中，或你指挥仆从进攻", "description": "吞噬当前魔力的 20%（最多 80 点），在你身边孵出 2 只噬魂虫。吞噬量达到 30、40 点时各多孵出 1 只。噬魂虫从不同方向包围敌人，轮流扑咬，持续 6 秒，不占仆从栏。每吞噬 10 点魔力，整群每轮获得 {值} 点基础伤害，零头按比例计算，超过 40 点的部分收益减半。每轮伤害由原本孵出的噬魂虫均分，受召唤伤害加成。"}, "enabled": true},
+      {"id": "hungryFlame", "name": "饥饿之炎", "stat": "dot", "base": 20, "trigger": {"kind": "mechanic", "when": "你的武器攻击命中敌人时", "description": "点燃持续 6 秒的诅咒焰，每秒灼烧一次，每次造成 {值} 点持续伤害。每秒从你施加的其他减益中最多选取 3 种，各吞噬 1 秒，累计吞满 1 秒就额外灼烧一次。可吞噬熔核的倒计时。再次命中只刷新火焰持续时间。"}, "enabled": false},
       {"id": "manyAfflictions", "name": "百病缠身", "stat": "dotPerKind", "base": 10, "trigger": {"kind": "mechanic", "when": "敌人受到你施加的持续伤害时", "description": "目标身上每有一种你施加的持续伤害，你对它造成的所有持续伤害提高 {值}，最多计入 3 种。"}, "enabled": false},
-      {"id": "barbedBriars", "name": "倒生荆棘", "stat": "dot", "base": 12, "trigger": {"kind": "mechanic", "when": "攻击命中敌人时", "description": "腐棘缠绕目标 6 秒，每秒撕裂一次，目标每移动 8 格额外撕裂一次。每次撕裂造成 {值} 点持续伤害。再次命中刷新持续时间。"}, "enabled": false}
+      {"id": "barbedBriars", "name": "倒生荆棘", "stat": "dot", "base": 12, "trigger": {"kind": "mechanic", "when": "你的武器攻击命中敌人时", "description": "腐棘缠绕目标 6 秒，每秒撕裂一次，目标每移动 8 格额外撕裂一次。每次撕裂造成 {值} 点持续伤害。再次命中刷新持续时间。"}, "enabled": false},
+      {"id": "parasitism", "name": "寄生", "stat": "hybridDamage", "base": 8, "trigger": {"kind": "mechanic", "when": "常驻", "description": "召唤伤害和持续伤害各提高 {值}。"}, "enabled": false}
     ],
     "Hallow": [
-      {"id": "divineSword", "name": "神圣之剑", "stat": "critRoll", "base": 100, "trigger": {"kind": "mechanic", "when": "攻击造成暴击时", "description": "随机追加伤害，最低为 0，最高为普通命中伤害 × 本次攻击的暴击率 × {值}。超过 100% 的暴击率也计入上限。"}, "enabled": false},
-      {"id": "prismaticLens", "name": "折光棱镜", "stat": "summon", "base": 60, "trigger": {"kind": "mechanic", "when": "首次暴击时在你的位置召唤一面固定的棱镜，不占仆从栏", "description": "与棱镜相距至少 12 格时再次暴击，棱镜向本次目标射出贯穿虹光，造成 {值} 点召唤基础伤害，随后移至你当前的位置。"}, "enabled": false}
+      {"id": "divineSword", "name": "神圣之剑", "stat": "critRoll", "base": 100, "trigger": {"kind": "mechanic", "when": "你的武器攻击造成暴击时", "description": "随机追加伤害，最低为 0，最高为普通命中伤害 × 本次攻击的暴击率 × {值}。超过 100% 的暴击率也计入上限。"}, "enabled": false},
+      {"id": "prismaticLens", "name": "折光棱镜", "stat": "summon", "base": 60, "trigger": {"kind": "mechanic", "when": "你的武器攻击首次暴击时，在你的位置召唤一面固定的棱镜，不占仆从栏", "description": "与棱镜相距至少 12 格时再次暴击，棱镜向本次目标射出贯穿虹光，造成 {值} 点召唤基础伤害，随后移至你当前的位置。"}, "enabled": false},
+      {"id": "glazedFlame", "name": "琉璃火", "stat": "dot", "base": 8, "trigger": {"kind": "mechanic", "when": "你的武器攻击暴击时", "description": "点燃一层琉璃火，每层每秒造成 {值} 点持续伤害，最多叠加 5 层。每层独立持续 4 秒。"}, "enabled": false},
+      {"id": "judgmentSpear", "name": "裁决之矛", "stat": "strike", "base": 60, "trigger": {"kind": "mechanic", "when": "每 1.5 秒凝聚一柄光矛，最多储存 4 柄", "description": "你的武器攻击暴击时，所有光矛向目标齐射，每柄对沿途敌人造成 {值} 点魔法伤害。"}, "enabled": false}
     ],
     "Crimson": [
       {"id": "bloodChalice", "name": "鲜血圣杯", "stat": "bloodStorage", "base": 50, "trigger": {"kind": "mechanic", "when": "献血或受伤损失生命时", "description": "按实际损失生命的 {值} 储血，最多储存生命上限的 30%。受到致命伤害前，若储量已达生命上限的 10%，则消耗全部储血抵挡此次伤害，并恢复等量生命。冷却 90 秒。"}, "enabled": false},
-      {"id": "fleshHeart", "name": "血肉之心", "stat": "bloodShock", "base": 1000, "trigger": {"kind": "mechanic", "when": "战斗中每秒献出当前生命的 2%，至少保留 1 点生命", "description": "每 2 秒向周围释放一次血肉冲击，造成相当于这段时间内本铭牌献血量 {值} 的伤害。命中时恢复已损失生命的 4%，每次冲击只恢复一次。"}, "enabled": false},
+      {"id": "fleshHeart", "name": "血肉之心", "stat": "strike", "base": 120, "trigger": {"kind": "mechanic", "when": "你的武器攻击命中你周围 10 格内的敌人时，冷却 2 秒", "description": "献出当前生命的 4%（至少保留 1 点），向周围 10 格释放血肉冲击。按献血前的生命比例造成伤害，满血时造成 {值} 点近战伤害。冲击命中时恢复已损失生命的 4%，每次冲击只恢复一次。"}, "enabled": false},
       {"id": "boilingBlood", "name": "沸血", "stat": "maxAttackSpeed", "base": 20, "trigger": {"kind": "mechanic", "when": "每缺少生命上限的 5%", "description": "获得一层攻速加成。生命降至一半时达到 10 层，攻击速度共提高 {值}。生命恢复时层数随之降低。"}, "enabled": false},
-      {"id": "boneCrown", "name": "骨冠", "stat": "penetration", "base": 30, "trigger": {"kind": "mechanic", "when": "战斗中每累计实际恢复 20 点生命", "description": "骨冠成长 1 层，最多 30 层。每层等量提高护甲穿透，满层共提高 {值} 点。骨冠每溢出 1 点穿透，对该目标的伤害提高 0.2%。连续 8 秒未实际恢复生命时失去全部层数。"}, "enabled": false}
+      {"id": "boneCrown", "name": "骨冠", "stat": "penetration", "base": 30, "trigger": {"kind": "mechanic", "when": "战斗中每累计受到 20 点治疗（含溢出）", "description": "骨冠成长 1 层，最多 30 层。每层等量提高护甲穿透，满层共提高 {值} 点。骨冠每溢出 1 点穿透，对该目标的伤害提高 0.2%。连续 8 秒未受到治疗后，每秒失去 1 层，直到再次受到治疗。"}, "enabled": false},
+      {"id": "bloodEdge", "name": "血刃", "stat": "hybridDamage", "base": 8, "trigger": {"kind": "mechanic", "when": "常驻", "description": "近战伤害和持续伤害各提高 {值}。"}, "enabled": false}
     ],
     "Jungle": [
-      {"id": "beehive", "name": "蜂巢", "stat": "summon", "base": 20, "trigger": {"kind": "mechanic", "when": "附近有可攻击的敌人时，每 4 秒", "description": "放出 5 只自动追踪敌人的蜜蜂，每只造成 {值} 点召唤基础伤害。蜜蜂不占仆从栏，享受蜂巢背包等蜜蜂强化。"}, "enabled": false}
+      {"id": "beehive", "name": "蜂巢", "stat": "broodBonus", "base": 20, "trigger": {"kind": "mechanic", "when": "召唤临时召唤物时", "description": "召唤数量提高 {值}。每占用 1 个仆从栏，再提高 5 个百分点，最多计 3 栏。不足 1 只的部分留到下次召唤同类时。"}, "enabled": false},
+      {"id": "wildInstinct", "name": "野性本能", "stat": "crit", "base": 8, "trigger": {"kind": "mechanic", "when": "仆从和临时召唤物攻击时", "description": "可以暴击，暴击率在原有基础上提高 {值} 个百分点，并享受通用暴击率加成。"}, "enabled": false},
+      {"id": "honeyBrew", "name": "蜜酿", "stat": "summon", "base": 20, "trigger": {"kind": "mechanic", "when": "你受到的治疗每累计溢出 5 点，储备 1 只蜜蜂", "description": "你的下一次武器攻击命中时，放出全部储备的蜜蜂追击该敌人。每只造成 {值} 点召唤基础伤害，不占仆从栏，享受蜜蜂强化。"}, "enabled": false},
+      {"id": "springAwakening", "name": "惊蛰", "stat": "dotPulseRatio", "base": 100, "trigger": {"kind": "mechanic", "when": "你的武器攻击命中距你 500 码内的敌人时，每 4 秒最多一次", "description": "你已对目标施加的每种持续伤害立即额外发作一次，伤害为平时的 {值}，持续时间不变。"}, "enabled": false},
+      {"id": "poisonwood", "name": "箭毒木", "stat": "hybridDamage", "base": 8, "trigger": {"kind": "mechanic", "when": "常驻", "description": "远程伤害和持续伤害各提高 {值}。"}, "enabled": false}
     ],
     "Blizzard": [
-      {"id": "iceTrail", "name": "冰带", "stat": "strike", "base": 30, "trigger": {"kind": "mechanic", "when": "跑动或飞行时每移动 2 格", "description": "沿途留下一段持续 3 秒的冰带。敌人接触冰带时直接受到 {值} 点冰冻伤害并短暂减速。每段只生效一次，同一敌人每 0.3 秒最多受到一次伤害。"}, "enabled": false},
-      {"id": "frostbite", "name": "冻伤", "stat": "dot", "base": 16, "trigger": {"kind": "mechanic", "when": "攻击命中敌人时", "description": "使敌人冻伤 6 秒，每秒造成 {值} 点冰冻伤害。再次命中使冻伤延长 2 秒，剩余时间最多 12 秒。"}, "enabled": false},
-      {"id": "bitterCold", "name": "寒冷刺骨", "stat": "crit", "base": 10, "trigger": {"kind": "mechanic", "when": "攻击处于减速或冻结状态的敌人时", "description": "本次攻击的暴击率提高 {值} 个百分点。"}, "enabled": false},
-      {"id": "avalanche", "name": "雪崩", "stat": "strike", "base": 120, "trigger": {"kind": "mechanic", "when": "攻击命中时积累 1 层积雪，每 0.25 秒最多积累 1 层", "description": "积满 8 层时消耗全部积雪，在命中处引发雪崩，对目标及周围敌人造成 {值} 点冰冻伤害。连续 3 秒未命中后，每秒失去 1 层积雪。"}, "enabled": false}
+      {"id": "iceTrail", "name": "冰带", "stat": "strike", "base": 30, "trigger": {"kind": "mechanic", "when": "你的武器攻击首次命中时，获得 24 格铺冰路程，最多储备 48 格", "description": "跑动或飞行时，每移动 2 格消耗等量路程，留下一段持续 3 秒的冰带。敌人接触时受到 {值} 点魔法伤害并短暂减速。每段只生效一次，同一敌人每 0.3 秒最多受伤一次。"}, "enabled": false},
+      {"id": "frostbite", "name": "冻伤", "stat": "dot", "base": 16, "trigger": {"kind": "mechanic", "when": "你的武器攻击命中敌人时", "description": "使敌人冻伤 6 秒，每秒造成 {值} 点持续伤害。再次命中使冻伤延长 2 秒，剩余时间最多 12 秒。"}, "enabled": false},
+      {"id": "bitterCold", "name": "寒冷刺骨", "stat": "crit", "base": 10, "trigger": {"kind": "mechanic", "when": "你的武器攻击命中减速或冻结的敌人时", "description": "本次攻击的暴击率提高 {值} 个百分点。"}, "enabled": false},
+      {"id": "avalanche", "name": "雪崩", "stat": "strike", "base": 120, "trigger": {"kind": "mechanic", "when": "你的武器攻击命中时积累 1 层积雪，每 0.25 秒最多积累 1 层", "description": "积满 8 层时消耗全部积雪，在命中处引发雪崩，对目标及周围敌人造成 {值} 点冰冻伤害。连续 3 秒未命中后，每秒失去 1 层积雪。"}, "enabled": false},
+      {"id": "frostErosion", "name": "霜蚀", "stat": "hybridDamage", "base": 8, "trigger": {"kind": "mechanic", "when": "常驻", "description": "魔法伤害和持续伤害各提高 {值}。"}, "enabled": false}
     ],
     "Sandstorm": [
-      {"id": "stormEye", "name": "风眼", "stat": "strike", "base": 5, "trigger": {"kind": "mechanic", "when": "战斗中，沙尘暴环绕你移动", "description": "与你相距 10～20 格的敌人每 0.1 秒受到 {值} 点伤害。风眼内和沙尘暴外的敌人不受伤害。"}, "enabled": false},
-      {"id": "windScour", "name": "风蚀", "stat": "maxVulnerability", "base": 10, "trigger": {"kind": "mechanic", "when": "每命中同一敌人 5 次（包括风眼等铭牌的额外攻击）", "description": "施加 1 层风蚀印记，最多 5 层。每层等量提高目标受到的伤害，满层共提高 {值}。目标连续 2 秒未被命中后，每 0.2 秒失去 1 层。"}, "enabled": false}
+      {"id": "stormEye", "name": "风眼", "stat": "strike", "base": 5, "trigger": {"kind": "mechanic", "when": "你的武器攻击首次命中时", "description": "在身边掀起持续 4 秒的沙尘暴，随你移动。与你相距 10～20 格的敌人每 0.1 秒受到 {值} 点伤害。后续攻击只刷新持续时间。"}, "enabled": false},
+      {"id": "windScour", "name": "风蚀", "stat": "maxVulnerability", "base": 10, "trigger": {"kind": "mechanic", "when": "每命中同一敌人 5 次（包括风眼等铭牌的额外攻击）", "description": "施加 1 层风蚀印记，最多 5 层。每层等量提高目标受到的伤害，满层共提高 {值}。目标连续 2 秒未被命中后，每 0.2 秒失去 1 层。"}, "enabled": false},
+      {"id": "closeQuarters", "name": "缠斗", "stat": "distanceDamage", "base": 10, "trigger": {"kind": "mechanic", "when": "与敌人相距不超过 500 码时", "description": "你对该敌人造成的直接伤害提高 {值}。"}, "enabled": false}
     ],
     "Underworld": [
-      {"id": "moltenCore", "name": "熔核", "stat": "strike", "base": 240, "trigger": {"kind": "mechanic", "when": "攻击命中尚未埋入熔核的敌人时", "description": "埋入一枚熔核，倒计时 8 秒后爆炸，对目标及周围敌人造成 {值} 点伤害。再次命中不会重置倒计时。饥饿之炎耗尽倒计时也会引爆熔核。"}, "enabled": false},
-      {"id": "embers", "name": "余火", "stat": "dotConversion", "base": 15, "trigger": {"kind": "mechanic", "when": "直接攻击命中敌人时", "description": "将本次伤害的 {值} 转为余火。余火在 3 秒内造成转化量 2 倍的持续伤害，可叠加。"}, "enabled": false}
+      {"id": "moltenCore", "name": "熔核", "stat": "strike", "base": 240, "trigger": {"kind": "mechanic", "when": "你的武器攻击命中尚未埋入熔核的敌人时", "description": "埋入一枚熔核，倒计时 8 秒后爆炸，对目标及周围敌人造成 {值} 点伤害。再次命中不会重置倒计时。饥饿之炎耗尽倒计时也会引爆熔核。"}, "enabled": false},
+      {"id": "embers", "name": "余火", "stat": "dotConversion", "base": 15, "trigger": {"kind": "mechanic", "when": "你的武器攻击命中敌人时", "description": "将本次伤害的 {值} 转为余火。余火在 3 秒内造成转化量 2 倍的持续伤害，可叠加。"}, "enabled": false},
+      {"id": "soulburnPact", "name": "焚魂契约", "stat": "afflictionSpeed", "base": 35, "trigger": {"kind": "mechanic", "when": "诅咒：你受到的治疗量降低 40%", "description": "你施加的持续伤害和延时引爆的结算速度提高 {值}，持续时间相应缩短。"}, "enabled": false},
+      {"id": "searingBrand", "name": "烙印", "stat": "brandRatio", "base": 10, "trigger": {"kind": "mechanic", "when": "你的武器攻击造成伤害时", "description": "留下持续 4 秒的烙印，每秒额外造成相当于本次直接伤害 {值} 的持续伤害。每个敌人只保留你最强的一道烙印，较弱的攻击不会续时。"}, "enabled": false},
+      {"id": "smeltArmor", "name": "熔甲", "stat": "meleePerDefense", "base": 1, "trigger": {"kind": "mechanic", "when": "诅咒：熔去自身 25% 的防御，最多 25 点", "description": "每熔去 1 点防御，你的近战伤害提高 {值}。"}, "enabled": false}
     ],
     "Ocean": [
-      {"id": "motherOfPearl", "name": "珍珠母", "stat": "strike", "base": 30, "trigger": {"kind": "mechanic", "when": "战斗中每移动 40 格，间隔至少 4 秒", "description": "沿途留下一颗珍珠，保留 20 秒，最多同时存在 3 颗。你可以折返拾取，也可以留给队友。拾取时恢复 2 点生命，并向最近的敌人射出 1 道水刃。珍珠每 2 秒长大一次，最多两次，每次增加 2 点治疗和 1 道水刃。每道水刃造成 {值} 点伤害，满血也能触发。"}, "enabled": false},
-      {"id": "longTide", "name": "长潮", "stat": "potionHealing", "base": 50, "trigger": {"kind": "mechanic", "when": "饮用治疗药水时", "description": "药水的治疗量提高 {值}，改为在 10 秒内逐渐恢复。"}, "enabled": false}
+      {"id": "longTide", "name": "长潮", "stat": "potionHealing", "base": 50, "trigger": {"kind": "mechanic", "when": "饮用治疗药水时", "description": "药水的治疗量提高 {值}，改为在 10 秒内逐渐恢复。"}, "enabled": false},
+      {"id": "returningTide", "name": "回澜", "stat": "heal", "base": 15, "trigger": {"kind": "mechanic", "when": "你的武器攻击对敌人造成伤害时", "description": "将伤害的 1% 存为潮能，储量无上限。若此时潮能不少于 30 点，消耗 30 点，为你和周围 30 格内的所有友军各恢复 {值} 点生命。每 10 秒最多治疗一次，冷却期间仍可储存。"}, "enabled": false},
+      {"id": "sharkAmbush", "name": "鲨鱼伏击", "stat": "summon", "base": 90, "trigger": {"kind": "mechanic", "when": "你的武器攻击首次命中时，召来 1 条潜鲨，每 3 秒最多一次", "description": "你周围 500 码内有敌人时，潜鲨一齐扑咬，每条造成 {值} 点召唤基础伤害。每潜游 1 秒，伤害提高 15%，最多提高 60%。身边最多有 3 条潜鲨，满员后再召唤时，最早的潜鲨会扑向本次命中的敌人。"}, "enabled": false},
+      {"id": "sirenSong", "name": "海妖之歌", "stat": "manifestationDamage", "base": 35, "trigger": {"kind": "mechanic", "when": "每累计受到 10 点治疗（含溢出）", "description": "获得 1 秒潮歌，最多积存 10 秒。潮歌期间，你的显化伤害提高 {值}。"}, "enabled": false},
+      {"id": "tideTorpedo", "name": "潮雷", "stat": "strike", "base": 120, "trigger": {"kind": "mechanic", "when": "你的武器攻击造成远程伤害时，每 3 秒最多一次", "description": "从身旁发射一枚追踪目标的鱼雷，命中后爆炸，对目标及附近敌人造成 {值} 点远程伤害。"}, "enabled": false}
     ],
     "Dungeon": [
-      {"id": "forbiddenPages", "name": "禁书残页", "stat": "magicSummonDamage", "base": 30, "trigger": {"kind": "mechanic", "when": "每累计消耗 20 点魔力（包括噬魔虫群吞噬的魔力）", "description": "获得 1 层禁忌知识，最多 10 层。每层等量提高魔法伤害和召唤伤害，满层时各提高 {值}。连续 8 秒未消耗魔力后，每秒失去 1 层。"}, "enabled": true}
+      {"id": "forbiddenPages", "name": "禁书残页", "stat": "magicSummonDamage", "base": 30, "trigger": {"kind": "mechanic", "when": "每累计消耗 20 点魔力（包括噬魔虫群吞噬的魔力）", "description": "获得 1 层禁忌知识，最多 10 层。每层等量提高魔法伤害和召唤伤害，满层时各提高 {值}。连续 8 秒未消耗魔力后，每秒失去 1 层。"}, "enabled": true},
+      {"id": "forbiddenGrimoire", "name": "禁术抄本", "stat": "manifestationDamage", "base": 30, "trigger": {"kind": "mechanic", "when": "诅咒：你的武器攻击造成的伤害降低 15%", "description": "你的显化伤害提高 {值}，并额外享受魔法伤害加成。"}, "enabled": false},
+      {"id": "nightsEdge", "name": "永夜之刃", "stat": "strike", "base": 100, "trigger": {"kind": "mechanic", "when": "你的武器攻击造成近战伤害时，每隔一段时间可发动一次", "description": "以命中的敌人为中心，随机对范围内的多个目标发动永夜斩击，每道斩击造成 {值} 点近战伤害。"}, "enabled": false}
     ],
     "Sky": [
-      {"id": "returningGeese", "name": "归雁", "stat": "strike", "base": 25, "trigger": {"kind": "mechanic", "when": "每飞行 20 格或每有一只临时召唤物自然退场时", "description": "获得 1 枚风羽，最多积攒 6 枚。攒满或取得首枚风羽满 4 秒时，向最近的敌人齐射全部风羽，每枚造成 {值} 点伤害。没有目标时保留风羽，直到有敌人可攻击。"}, "enabled": false},
-      {"id": "tailwind", "name": "顺风", "stat": "movement", "base": 8, "trigger": {"kind": "mechanic", "when": "飞行或骑乘时", "description": "移动速度上限提高 {值}。"}, "enabled": false}
+      {"id": "returningGeese", "name": "归雁", "stat": "strike", "base": 25, "trigger": {"kind": "mechanic", "when": "每飞行 20 格，或你的临时召唤物自然退场时", "description": "在飞经处或召唤物退场处留下一枚风羽，最多同时停留 6 枚。你与风羽相距 24 格时，风羽飞回你身边，对沿途每个敌人造成一次 {值} 点伤害。"}, "enabled": false},
+      {"id": "tailwind", "name": "顺风", "stat": "movement", "base": 8, "trigger": {"kind": "mechanic", "when": "飞行或骑乘时", "description": "移动速度上限提高 {值}。"}, "enabled": false},
+      {"id": "starRain", "name": "星之雨", "stat": "strike", "base": 32, "trigger": {"kind": "mechanic", "when": "你的武器攻击造成远程伤害时，每 4 秒最多一次", "description": "在命中处上方展开星盘，连续射下 3 对贯穿星矢。每对星矢在命中处交叉，每支造成 {值} 点远程伤害。"}, "enabled": false},
+      {"id": "eagleEye", "name": "鹰眼", "stat": "distanceDamage", "base": 10, "trigger": {"kind": "mechanic", "when": "与敌人相距至少 800 码时", "description": "你对该敌人造成的直接伤害提高 {值}。"}, "enabled": false}
     ]
-  }
+  },
+  "prismatic": [
+    {"id": "loneKing", "name": "孤王", "stat": "summon", "base": 180, "trigger": {"kind": "mechanic", "when": "你的骸骨君王不在场时", "description": "献祭你新召出的临时召唤物，每只积累 1 层。满 8 层时消耗全部层数，召唤骸骨君王为你作战 15 秒，每次挥剑造成 {值} 点召唤伤害。君王在场时，你的临时召唤物照常出场。"}, "enabled": false}
+  ]
 }
