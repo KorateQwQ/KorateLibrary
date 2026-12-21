@@ -1,0 +1,101 @@
+// 原图按行排列。齿尖在格内向下伸出，靠同一个原点保留这段位移。
+sealed class BiteWave
+{
+    static int Columns => 4;
+    static int Rows => 2;
+    public static int Frames => Columns * Rows;
+    static int FrameTicks => 2;
+    static int ImpactFrame => 2;
+    public static int FrameStart(int frame) => (frame - ImpactFrame) * FrameTicks;
+    public static int Start => FrameStart(0);
+    public static int End => FrameStart(Frames);
+    static float Width => 89;
+    static float SmallWidth => 65;
+    static float Follow => .41f;
+    static float BaseGain => .82f;
+    static float HitGain => 1.10f;
+    static float PulseTicks => FrameTicks * 2;
+    static float Anchor => .48f;
+    static float FadeInTicks => FrameTicks;
+    static float FadeFrom => .6f;
+
+    readonly SpriteBatch batch;
+    readonly Texture2D sheet;
+    readonly Effect effect;
+
+    public BiteWave(SpriteBatch batch, Texture2D sheet, Effect effect)
+    {
+        this.batch = batch;
+        this.sheet = sheet;
+        this.effect = effect;
+        var pixels = new Color[sheet.Width * sheet.Height];
+        sheet.GetData(pixels);
+        Validate(pixels, sheet.Width, sheet.Height);
+    }
+
+    static void Validate(Color[] pixels, int width, int height)
+    {
+        if (width % Columns != 0 || height % Rows != 0)
+            throw new InvalidDataException("撕咬图集不能均分成 4×2 格");
+        var active = new bool[Frames];
+        for (int i = 0; i < pixels.Length; ++i)
+        {
+            Color p = pixels[i];
+            if (p.R != p.G || p.R != p.B) throw new InvalidDataException($"撕咬遮罩第 {i} 像素带有颜色");
+            if (p.A == 0) continue;
+            int x = i % width, y = i / width;
+            if (x % (width/Columns) == 0 || y % (height/Rows) == 0 ||
+                (x+1) % (width/Columns) == 0 || (y+1) % (height/Rows) == 0)
+                throw new InvalidDataException($"撕咬帧跨格 {x},{y}");
+            active[y / (height/Rows) * Columns + x / (width/Columns)] = true;
+        }
+        if (active.Contains(false)) throw new InvalidDataException("撕咬图集含有空帧");
+    }
+
+    public static void Bake(SpriteBatch batch, Texture2D source, Effect effect, string output)
+    {
+        var device = batch.GraphicsDevice;
+        using var target = new RenderTarget2D(device, source.Width, source.Height);
+        device.SetRenderTarget(target);
+        device.Clear(Color.Transparent);
+        batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone);
+        effect.CurrentTechnique.Passes["Grayscale"].Apply();
+        batch.Draw(source, Vector2.Zero, Color.White);
+        batch.End();
+        device.SetRenderTarget(null);
+        var input = new Color[source.Width * source.Height];
+        var result = new Color[input.Length];
+        source.GetData(input);
+        target.GetData(result);
+        Validate(result, source.Width, source.Height);
+        var weights = effect.Parameters["Luminance"].GetValueVector3();
+        for (int i = 0; i < input.Length; ++i)
+        {
+            Color p = input[i];
+            float luma = Vector3.Dot(new Vector3(p.R, p.G, p.B), weights);
+            if (p.A != result[i].A || MathF.Abs(luma - result[i].R) > 1)
+                throw new InvalidDataException($"撕咬图集第 {i} 像素的透明度或亮度不符");
+        }
+        using var png = File.Create(output);
+        target.SaveAsPng(png, source.Width, source.Height);
+        Console.WriteLine($"已导出 {Frames} 帧灰度遮罩，{input.Length} 像素的透明度完全一致");
+    }
+
+    public void Draw(int age, Vector2 point, Vector2 head, Vector2 velocity, float targetWidth)
+    {
+        int frame = (age - Start) / FrameTicks;
+        int w = sheet.Width / Columns, h = sheet.Height / Rows;
+        var rect = new Rectangle(frame % Columns * w, frame / Columns * h, w, h);
+        float angle = MathF.Atan2(velocity.Y, velocity.X) - MathF.PI/2;
+        float scale = Math.Clamp(targetWidth, SmallWidth, Width) / w;
+        float pulse = MathHelper.SmoothStep(1, 0, Math.Abs(age) / PulseTicks);
+        float fade = MathHelper.SmoothStep(0, 1, (age - Start + 1) / FadeInTicks)
+            * MathHelper.SmoothStep(1, 0, (age / (float)End - FadeFrom)/(1-FadeFrom));
+        effect.Parameters["Gain"].SetValue(MathHelper.Lerp(BaseGain, HitGain, pulse));
+        effect.CurrentTechnique.Passes["Impact"].Apply();
+        batch.Draw(sheet, Vector2.Lerp(point, head, Follow), rect, Color.White * fade, angle,
+            new Vector2(w/2f, h * Anchor), scale, SpriteEffects.None, 0);
+        // 结束此请求的材质，下一条请求由 KL 恢复默认批次。
+        batch.End();
+    }
+}

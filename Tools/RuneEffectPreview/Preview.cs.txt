@@ -1,0 +1,158 @@
+using System.Text.Json;
+using KL.Items.刻印牌;
+using SDL2;
+
+using var preview = new Preview(args[0], args[1], args[2], args[3] == "probe", args.ElementAtOrDefault(4));
+preview.RunOneFrame();
+if (!preview.Exported) throw new InvalidOperationException("FNA 未完成导出。");
+
+sealed class Preview : Game
+{
+    readonly string root, output;
+    readonly GraphicsDeviceManager graphics;
+    readonly bool probe;
+    readonly string? maskSource;
+    static int[] Presets => [100, 150, 200];
+    static int PlaqueWidth => 320;
+    static int PlaqueHeight => 192;
+    static int PlaqueLength => Stage.Fps * 4;
+    static float PlaqueScale => 1f;
+    static int ExitLead => 22;
+    static int ShotRounds => Math.Min(2, ManaSwarm.Rounds);
+    static object[] SwarmShots => [
+        new { name = "孵化", start = 0, end = ManaSwarm.Enclose, x = 320, y = 292 },
+        new { name = "轮咬", start = ManaSwarm.Enclose, end = ManaSwarm.FirstBite + ManaSwarm.Round * ShotRounds,
+            x = Stage.Focus.X, y = Stage.Focus.Y },
+        new { name = "退场", start = ManaSwarm.Duration - ExitLead, end = ManaSwarm.End,
+            x = Stage.Focus.X, y = Stage.Focus.Y }
+    ];
+    public bool Exported { get; private set; }
+    int hiddenChecks;
+
+    public Preview(string root, string content, string output, bool probe, string? maskSource)
+    {
+        this.root = root;
+        this.output = output;
+        this.probe = probe;
+        this.maskSource = maskSource;
+        Content.RootDirectory = content;
+        graphics = new GraphicsDeviceManager(this) { PreferredBackBufferWidth = Stage.Width, PreferredBackBufferHeight = Stage.Height,
+            GraphicsProfile = GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace = false };
+        IsFixedTimeStep = false;
+        SDL.SDL_HideWindow(Window.Handle);
+        CheckHidden();
+    }
+
+    void CheckHidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException($"预览窗口意外显示 {flags}");
+        ++hiddenChecks;
+    }
+
+    protected override void LoadContent() => CheckHidden();
+
+    Texture2D Load(string name)
+    {
+        using var stream = File.OpenRead(Path.Combine(root, name));
+        return Texture2D.FromStream(GraphicsDevice, stream);
+    }
+
+    protected override void Draw(GameTime gameTime)
+    {
+        CheckHidden();
+        Directory.CreateDirectory(output);
+        using var batch = new SpriteBatch(GraphicsDevice);
+        using var bloom = new KL.Drawing.DrawSystem(this, batch, root);
+        string assets = Path.Combine(root, "Tools/RuneEffectPreview");
+        using var shaders = new Microsoft.Xna.Framework.Content.ContentManager(Services, assets);
+        var waveEffect = shaders.Load<Effect>("BiteWave");
+        string mask = Path.Combine(assets, "BiteWaveMask.png");
+        if (maskSource != null)
+        {
+            using var source = Load(maskSource);
+            BiteWave.Bake(batch, source, waveEffect, mask);
+            CheckHidden();
+        }
+        using var sheet = Load(mask);
+        var wave = new BiteWave(batch, sheet, waveEffect);
+        using var atlas = Load("Effects/Tex/RunePlaqueParticles.png");
+        using var plaque = Load("Items/刻印牌/腐化铭牌.png");
+        var stage = new Stage(Content, batch);
+        var writer = new Frames(GraphicsDevice, batch, output, CheckHidden, probe);
+        using var noise = Load("Effects/Tex/PerlinX.png");
+        using var spectrum = Load("Tools/RuneEffectPreview/BlackSunSpectrum.png");
+        using var silk = BlackSun.FilterTrail(Load("Effects/Tex/Trail/T_Trail73.PNG"));
+        using var ribbon = BlackSun.FilterTrail(Load("Effects/Tex/Trail/T_VFX_Trail_1.PNG"));
+        using var halo = Load("Effects/Tex/Burst/T_Circle_03.PNG");
+        using var blast = Load("Effects/Tex/Burst/144839pgy7wrtr2g79w2g2.png");
+        var sun = new BlackSun(batch, stage, bloom, shaders.Load<Effect>("BlackSun"), noise, atlas,
+            spectrum, silk, ribbon, halo, blast);
+        foreach (var target in Stage.Targets)
+        {
+            var portrait = Content.Load<Texture2D>($"Images/NPC_Head_Boss_{target.Portrait}");
+            using var png = File.Create(Path.Combine(output, target.Id + ".png"));
+            portrait.SaveAsPng(png, portrait.Width, portrait.Height);
+        }
+        var presets = Presets;
+        int[] limits = [0, 1, 149, 150, 199, 200, 400, 999];
+        if (!limits.Select(ManaSwarm.Population).SequenceEqual(new[] { 0, 2, 2, 3, 3, 4, 4, 4 }) || ManaSwarm.Cost(999) != 80)
+            throw new InvalidOperationException("孵化档位不符");
+        int bite = ManaSwarm.FirstBite, round = ManaSwarm.Round;
+        int[] samples = [0, 3, 6, 8, 10, 12, 14, 16, 18, 21, 25, 29, 48, bite-9, bite-6,
+            ..Enumerable.Range(bite+BiteWave.Start, BiteWave.End-BiteWave.Start+1),
+            bite+round/4, bite+round/2, 114, bite+round*3/4, bite+round+BiteWave.Start, bite+round, bite+round+6, 172, 225, 346,
+            ManaSwarm.Duration - 1, ManaSwarm.Duration, ManaSwarm.Duration + 8, ManaSwarm.End - 1];
+        foreach (var target in Stage.Targets)
+        foreach (int mana in presets)
+        {
+            var swarm = new ManaSwarm(Content, batch, stage, atlas, wave, bloom, target.Id, ManaSwarm.Population(mana));
+            writer.Export($"manaSwarm/{target.Id}-{mana}", Stage.Width, Stage.Height, ManaSwarm.End, swarm.Draw, samples, additive: true);
+        }
+        // 现成的不依赖敌人的演出也走同一个播放器。保留图集零 Alpha 的叠色。
+        int w = PlaqueWidth, h = PlaqueHeight, length = PlaqueLength;
+        writer.Export("plaque/idle", w, h, length, t => RunePlaqueVisual.Draw(batch, plaque, atlas, RunePlaqueStyle.Corruption,
+            new Vector2(w, h) / 2, (float)t / Stage.Fps, 0, PlaqueScale, Color.White, w, h), [1, 80, 150], additive: true);
+        // KL 的下采样分辨率取自后缓冲。扩大活动区时同步调整，保持每级的采样步长。
+        // 解绑上一次合成的 RT，再释放旧尺寸。否则绘制恢复 s1 时可能指向已释放的纹理。
+        GraphicsDevice.Textures[0] = GraphicsDevice.Textures[1] = null;
+        KL.Drawing.RenderHelper.Release();
+        graphics.PreferredBackBufferWidth = BlackSun.Width;
+        graphics.ApplyChanges();
+        CheckHidden();
+        writer.Export("blackSun/idle", BlackSun.Width, Stage.Height, BlackSun.Length, sun.Draw, BlackSun.Samples,
+            additive: true, pageColumns: BlackSun.Columns, crop: BlackSun.Crop);
+        writer.Complete();
+        CheckHidden();
+        if (!probe)
+        {
+            var catalog = new
+            {
+                fps = Stage.Fps, columns = Frames.Columns, rows = Frames.Rows,
+                targets = Stage.Targets.Select(t => new { id = t.Id, name = t.Name, ground = t.Ground }),
+                effects = new object[]
+                {
+                    new {
+                        id = "manaSwarm", title = "噬魔虫群", group = "腐化", icon = "腐化铭牌", targets = true,
+                        width = Stage.Width, height = Stage.Height, length = ManaSwarm.End, focusX = Stage.Focus.X, additive = true,
+                        option = "当前魔力", markName = "扑咬", variants = presets.Select(m => new {
+                            id = m, name = $"{m}", detail = $"吞噬 {ManaSwarm.Cost(m)} 点魔力，孵出 {ManaSwarm.Population(m)} 只噬魂虫",
+                            marks = ManaSwarm.Hits(ManaSwarm.Population(m)) }),
+                        shots = SwarmShots
+                    },
+                    new { id = "blackSun", title = "黑日", group = "棱彩", icon = "棱彩铭牌", targets = false,
+                        width = BlackSun.Crop.Width, height = BlackSun.Crop.Height, length = BlackSun.Length, additive = true,
+                        offsetX = BlackSun.OffsetX, columns = BlackSun.Columns, preload = true,
+                        focusX = BlackSun.Focus.X, focusY = BlackSun.Focus.Y },
+                    new { id = "plaque", title = "铭牌悬浮", group = "腐化", icon = "腐化铭牌", targets = false,
+                        width = w, height = h, length, additive = true }
+                }
+            };
+            File.WriteAllText(Path.Combine(output, "catalog.js"), "window.previewCatalog = " + JsonSerializer.Serialize(catalog) + ";\n");
+        }
+        Console.WriteLine($"完成。隐藏窗口检查 {hiddenChecks} 次。");
+        Exported = true;
+        Exit();
+    }
+}

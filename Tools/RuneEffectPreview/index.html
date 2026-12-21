@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>肉鸽特效预览 · KL</title>
+  <link rel="icon" href="../../Items/刻印牌/腐化铭牌.png">
+  <link rel="stylesheet" href="viewer.css">
+  <script id="catalog" defer src="../../.vissandbox/rune-effect-preview/frames/catalog.js"></script>
+  <script defer src="landscape.js"></script>
+  <script defer src="viewer.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+  <symbol id="pause" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4h4v16H6zM14 4h4v16h-4z"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 3.6 21 12 6 20.4z"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path d="M5 5 16 12 5 19z" fill="currentColor" stroke="none"/><path d="M18 5v14" stroke-width="2.3"/></symbol>
+  <symbol id="repeat" viewBox="0 0 24 24"><path d="m16 2.8 3.2 3.3L16 9.3M19 6H7a4 4 0 0 0-4 4v2m5 9.2-3.2-3.3L8 14.7M5 18h12a4 4 0 0 0 4-4v-2"/></symbol>
+  <symbol id="replay" viewBox="0 0 24 24"><path d="M3 5v5h5M3.4 10a8.6 8.6 0 1 1 2.1 8.1"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="full" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+  <symbol id="small" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/></symbol>
+</svg>
+<main>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="36" height="36" aria-hidden="true" shape-rendering="crispEdges">
+        <path fill="#ae85ff" d="M14 0h4v4h4v4h4v4h4v8h-4v4h-4v4h-4v4h-4v-4h-4v-4H6v-4H2v-8h4V8h4V4h4z"/>
+        <path fill="#563f8d" d="M14 28h4v-4h4v-4h4v-8h4v8h-4v4h-4v4h-4v4h-4zM6 12h4V8h4V4h4v4h4v4h4v8h-4v4h-4v4h-4v-4h-4v-4H6z"/>
+        <path fill="#f2e5ff" d="M14 8h4v5h4v5h-4v6h-4v-6h-4v-5h4z"/>
+      </svg>
+      <h1>肉鸽特效预览</h1><span class="wordmark">KL</span>
+    </div>
+    <div class="hints"><span><kbd>空格</kbd>播放 / 暂停</span><span><kbd>←</kbd><kbd>→</kbd>逐帧</span><span><kbd>R</kbd>重播</span></div>
+  </header>
+  <div class="workspace">
+    <section id="player" class="panel" aria-label="演出播放">
+      <div id="viewport">
+        <canvas width="1920" height="1024" id="scene" aria-label="特效预览画面"></canvas>
+        <div id="loading" role="status">正在加载画面…</div>
+        <div id="fault" role="alert" hidden></div>
+      </div>
+      <div class="transport">
+        <div class="timebar">
+          <div class="rail"><div id="progress"></div><div id="marks"></div></div>
+          <input id="time" type="range" min="0" max="1" value="0" aria-label="时间轴" step="1">
+        </div>
+        <div class="buttons">
+          <button id="restart" title="重播 (R)" aria-label="重播"><svg><use href="#replay"/></svg></button>
+          <button id="back" title="上一帧 (←)" aria-label="上一帧"><svg class="reverse"><use href="#next"/></svg></button>
+          <button id="toggle" title="暂停 (空格)" aria-label="暂停"><svg><use href="#pause"/></svg></button>
+          <button id="forward" title="下一帧 (→)" aria-label="下一帧"><svg><use href="#next"/></svg></button>
+          <output id="clock"></output><span id="frame"></span>
+          <span class="spacer"></span>
+          <button id="loop" title="循环播放" aria-pressed="true" aria-label="循环播放"><svg><use href="#repeat"/></svg></button>
+          <label class="speed"><span>速度</span><select id="speed" aria-label="播放速度" title="播放速度">
+            <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+          </select><svg><use href="#down"/></svg></label>
+          <div class="camera"><span>镜头</span><div id="zoom" role="group" aria-label="镜头倍率"></div></div>
+          <button id="fullscreen" title="全屏 (F)" aria-label="全屏"><svg><use href="#full"/></svg></button>
+        </div>
+      </div>
+    </section>
+    <aside class="panel" aria-label="预览设置">
+      <div class="settings"><svg><use href="#sliders"/></svg><h2>预览设置</h2><button id="reset" title="恢复初始设置">重置</button></div>
+      <section>
+        <label for="effect">特效与演出</label>
+        <div class="effect"><img id="icon" alt=""><strong id="title"></strong><small id="group"></small><svg><use href="#down"/></svg><select id="effect" aria-label="特效与演出"></select></div>
+      </section>
+      <section id="enemies"><h3>敌人</h3><div id="targets" class="choices" role="group" aria-label="敌人"></div></section>
+      <section id="options"><h3 id="option-title"></h3><div id="variants" class="choices" role="group" aria-labelledby="option-title"></div><p id="detail"></p></section>
+      <section id="cuts"><h3>播放片段</h3><div id="shots" class="choices" role="group" aria-label="播放片段"></div></section>
+      <section id="background"><h3>背景</h3><div id="scenes" class="choices" role="group" aria-label="背景"></div></section>
+    </aside>
+  </div>
+  <footer><button id="legend" title="跳到下一个标记，Shift + ← / → 切换前后标记"></button><span class="spacer"></span><span>FNA 离线预览</span><b>·</b><span>60 FPS</span></footer>
+</main>
+</body>
+</html>

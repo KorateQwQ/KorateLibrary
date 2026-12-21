@@ -1,0 +1,329 @@
+using KL.Drawing;
+using KL.Items.刻印牌;
+using static KL.Drawing.LayerDrawRequestSystem;
+
+// 只重放一次定向照射。每一帧都能由帧号直接重建，抽帧和完整导出共用同一条时间线。
+sealed class BlackSun(SpriteBatch batch, Stage stage, DrawSystem bloom, Effect effect, Texture2D noise,
+    Texture2D atlas, Texture2D spectrum, Texture2D silk, Texture2D ribbon, Texture2D halo, Texture2D blast)
+{
+    public static int Length => 2 * Stage.Fps;
+    static int OpenTicks => 6;
+    static int SettleTicks => 12;
+    static int FlashPeak => 2;
+    static int FlashEnd => 8;
+    static int BlastTicks => 17;
+    static float PulseStep => 137f;
+    static float BloomKick => .38f;
+    static int TailTicks => 15;
+    static int ThreadTick => Length - TailTicks;
+    static int NarrowTicks => 11;
+    static int NarrowStart => ThreadTick - NarrowTicks;
+    static int FractureTick => ThreadTick + 2;
+    static int CollapseTicks => 10;
+    public static int[] Samples => [..Enumerable.Range(0, OpenTicks + SettleTicks + 1), 30, 42, 60, 84,
+        ..Enumerable.Range(NarrowStart, Length - NarrowStart)];
+    static Vector2 Sun => Stage.Player - new Vector2(0, 124);
+    static float Radius => 41f;
+    // 保留原舞台的落脚点，向右多导出半个舞台，覆盖 1× 视野的最右侧。
+    public static int Width => Stage.Width * 3 / 2;
+    public static int Columns => 1;
+    public static Rectangle Crop => new(32, 32, Width - 32, Stage.Height - 64);
+    public static int OffsetX => Crop.X + (Crop.Width - Stage.Width) / 2;
+    static float Angle => .103f;
+    static float Reach => (Width - Sun.X) / Axis.X + WingExtent;
+    static float HalfWidth => 21f;
+    static float Overshoot => .38f;
+    static float BloomStrength => 1.26f;
+    static int BloomLevels => 5;
+    static Vector2 Axis => Unit(Angle);
+    static Vector2 Normal => new(-Axis.Y, Axis.X);
+    public static Vector2 Focus => Sun + new Vector2(128, 32) - new Vector2(Crop.X, Crop.Y);
+    static Vector2 Unit(float a) => new(MathF.Cos(a), MathF.Sin(a));
+    static float Ease(float x) => MathHelper.SmoothStep(0, 1, Math.Clamp(x, 0, 1));
+    readonly Texture2D[] layers = [spectrum, silk, ribbon, halo];
+    readonly SamplerState[] samplers = new SamplerState[4];
+    readonly Texture[] previous = new Texture[4];
+    static float CoronaExtent => Radius + 96;
+    static float CoreExtent => (1 + Overshoot) * (HalfWidth + 12);
+    static float WingExtent => CoreExtent + 62;
+    static float ForegroundBloom => .93f;
+    static int ForegroundLevels => 3;
+    static float BlastExtent => 128;
+    static int TrailRows => 64;
+
+    // 导帧前仅沿横截面做面积平均。保留沿轴的 512 列，避免原图细褶在约 60 像素内跳闪。
+    public static Texture2D FilterTrail(Texture2D source)
+    {
+        using (source)
+        {
+            int rows = TrailRows;
+            if (source.Height % rows != 0) throw new InvalidDataException("拖尾贴图高度无法按束宽整分");
+            int w = source.Width, count = source.Height / rows;
+            var data = new Color[w * source.Height];
+            source.GetData(data);
+            for (int y = 0; y < rows; ++y)
+            for (int x = 0; x < w; ++x)
+            {
+                int sum = 0;
+                for (int j = 0; j < count; j++) sum += data[(y * count + j) * w + x].R;
+                int v = (sum + count / 2) / count;
+                data[y * w + x] = new Color(v, v, v, 255);
+            }
+            var result = new Texture2D(source.GraphicsDevice, w, rows);
+            result.SetData(data, 0, w * rows);
+            return result;
+        }
+    }
+
+    public void Draw(int tick)
+    {
+        float t = tick / (float)Stage.Fps;
+        float open = Ease((tick + 1f) / OpenTicks);
+        float recoil = 1 - Ease((tick - OpenTicks) / (float)SettleTicks);
+        float release = 1 - Ease((tick - NarrowStart) / (float)NarrowTicks);
+        float width = open * (1 + Overshoot * recoil) * release;
+        // 亮度先于束宽到峰，冲击环和沿束推进的亮带继续移动。
+        float flash = Ease(tick / (float)FlashPeak) * (1 - Ease((tick - FlashPeak) / (float)(FlashEnd - FlashPeak)));
+        flash *= flash;
+        float shock = Math.Min(1, tick / (float)BlastTicks);
+        float disk = 1 - Ease((tick - FractureTick) / (float)CollapseTicks);
+        stage.DrawPlayer();
+        var device = batch.GraphicsDevice;
+        for (int i = 0; i < layers.Length; i++)
+        {
+            samplers[i] = device.SamplerStates[i + 1];
+            previous[i] = device.Textures[i + 1];
+        }
+        effect.Parameters["HalfWidth"].SetValue(HalfWidth);
+        effect.Parameters["Frame"].SetValue(new Vector4(t, width, flash, release));
+        effect.Parameters["Radius"].SetValue(Radius);
+        effect.Parameters["Shock"].SetValue(new Vector2(shock, Radius + tick * PulseStep));
+
+        // 先合成日冕、远弧和束壁的泛光。暗芯隔开前后两层，遮住远弧。
+        RequestBloom("BlackSun", DrawTargetLayer.Projectiles, DrawTiming.After, () => {
+            batch.End();
+            BeginFilm();
+            if (disk > 0)
+            {
+                Layer("Orbit", -CoronaExtent, CoronaExtent, CoronaExtent, disk);
+                Layer("Corona", -CoronaExtent, CoronaExtent, CoronaExtent, disk);
+                Layer("Flashes", -CoronaExtent, CoronaExtent, CoronaExtent, disk);
+            }
+            if (width > 0)
+            {
+                Layer("Wings", Radius, Reach, WingExtent);
+                Layer("Sheath", Radius - 10, Reach, WingExtent);
+            }
+            if (tick < BlastTicks)
+                Layer("Impact", Radius - BlastExtent, Radius + BlastExtent, BlastExtent, texture: blast);
+            batch.End();
+        });
+        bloom.Flush(BloomStrength + BloomKick * flash, BloomLevels);
+        if (width > 0)
+        {
+            batch.End();
+            BeginFilm();
+            Layer("Obsidian", Radius - 10, Reach, CoreExtent);
+        }
+        // 近弧和粒子只绘制一次，在暗芯上方独立做小范围泛光，保留黑色束身。
+        RequestBloom("BlackSunFront", DrawTargetLayer.Projectiles, DrawTiming.After, () => {
+            batch.End();
+            if (tick < BlastTicks)
+            {
+                BeginFilm();
+                Layer("NearArc", Radius - BlastExtent, Radius + BlastExtent, BlastExtent);
+                batch.End();
+            }
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
+                DepthStencilState.None, RasterizerState.CullNone);
+            if (tick >= NarrowStart) Breakup(tick, release);
+            Ejecta(tick);
+            Projectiles(tick);
+            batch.End();
+        });
+        bloom.Flush(ForegroundBloom, ForegroundLevels);
+        batch.End();
+        BeginFilm();
+        if (disk > 0) Layer("Eclipse", -Radius, Radius, Radius, disk);
+        batch.End();
+        for (int i = 0; i < layers.Length; i++)
+        {
+            device.Textures[i + 1] = previous[i];
+            device.SamplerStates[i + 1] = samplers[i];
+        }
+        batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
+            DepthStencilState.None, RasterizerState.CullNone);
+    }
+
+    void BeginFilm()
+    {
+        // KL 合成会占用 s1，后处理之后再绑定一次。
+        var device = batch.GraphicsDevice;
+        for (int i = 0; i < layers.Length; i++)
+        {
+            device.Textures[i + 1] = layers[i];
+            device.SamplerStates[i + 1] = i == 3 ? SamplerState.LinearClamp : SamplerState.LinearWrap;
+        }
+        batch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, SamplerState.LinearWrap,
+            DepthStencilState.None, RasterizerState.CullNone);
+    }
+
+    // 每一层只提交对应的有向矩形，着色器直接使用沿光轴和垂直于光轴的坐标。
+    void Layer(string pass, float left, float right, float extent, float scale = 1, Texture2D? texture = null)
+    {
+        var size = new Vector2(right - left, extent * 2);
+        effect.Parameters["Plane"].SetValue(new Vector4(size, left, -extent));
+        effect.CurrentTechnique.Passes[pass].Apply();
+        var source = texture ?? noise;
+        batch.Draw(source, Sun + (Axis * left - Normal * extent) * scale, null, Color.White, Angle, Vector2.Zero,
+            scale * size / new Vector2(source.Width, source.Height), SpriteEffects.None, 0);
+    }
+
+    static int LaunchCount => 285;
+    static float SlowSpeed => 12f;  // 世界像素 / 帧
+    static float FastSpeed => 30f;
+    static float LaunchOffset => Radius * .29f;
+    static float SpraySpeed => 8.4f;
+    static float ParticleFadeTicks => 13;
+    static float DustInterval => 8;
+    static float KickDuration => 6f;
+    static float KickRange => 36f;
+    static float Drift => .61f;
+    static float StarSize => 15;
+    static float TrailSize => 32;
+    static int BlastCount => 184;
+    static float BlastDrag => 4.6f;
+    static float BlastDistance => 140;
+    static float BlastStreak => 107;
+    static float BlastSize => 13;
+    static float SprayAngle => .63f;
+    static float SprayReach => 1.32f;
+    static float TailFraction => .71f;
+    static float ShardLife => 27;
+    static float FragmentWidth => 42;
+    static float BreakSpread => 4;
+    static float BreakDuration => 4;
+    static float DustDrift => 3.8f;
+    static float DustLife => 10;
+    static Color Tint(int index) => (index % 6) switch {
+        0 => new(255, 119, 172, 0), 1 => new(98, 236, 255, 0), 2 => new(255, 206, 134, 0),
+        3 => new(167, 126, 255, 0), 4 => new(129, 165, 255, 0), _ => new(255, 242, 248, 0)
+    };
+    static float Frac(float x) => x - MathF.Floor(x);
+    static float Seed(int i) => Frac(437.57f * MathF.Sin(12.9898f * i + 4.319f));
+
+    void Particle(RuneParticle kind, Vector2 p, float angle, float w, float h, Color color)
+    {
+        int cell = atlas.Height;
+        batch.Draw(atlas, p, new Rectangle((int)kind * cell, 0, cell, cell), color, angle,
+            new Vector2(cell * .5f), new Vector2(w, h) / cell, SpriteEffects.None, 0);
+    }
+
+    // 按发射时间重建弹道。初速度沿轴不变，横向冲量衰减后只剩少量漂移。
+    // 所有距离都从出生点算起，收束只停止发射，不拉回已经飞出的粒子。
+    void Projectiles(int tick)
+    {
+        for (int i = 0; i < LaunchCount; i++)
+        {
+            float birth = (i + Seed(i)) * NarrowStart / LaunchCount;
+            float age = tick - birth;
+            if (age < 0) break;
+            float speed = MathHelper.Lerp(SlowSpeed, FastSpeed, Seed(i + 51));
+            float distance = speed * age;
+            if (distance > Reach) continue;
+            float side = i % 2 == 0 ? -1 : 1;
+            float kick = KickRange * (.34f + .66f * Seed(i + 17));
+            float drift = Drift * Seed(i + 27);
+            float drag = MathF.Exp(-age / KickDuration);
+            float offset = LaunchOffset + kick * (1 - drag) + drift * age;
+            var p = Sun + Axis * (Radius + distance) + Normal * (side * offset);
+            float angle = Angle + side * MathF.Atan2(drift + kick * drag / KickDuration, speed);
+            float life = Math.Min((Reach - Radius) / speed, Length - birth);
+            float k = Ease(age / 3) * Ease((life-age) / ParticleFadeTicks) * (.46f + .54f * Seed(i + 77));
+            if (k <= 0) continue;
+            if (i % 7 == 0)
+            {
+                float shine = StarSize * (.88f + .43f * MathF.Sin(age * .24f + i));
+                Particle(RuneParticle.Glow, p, angle, shine*2.4f, shine*2.4f, Tint(i) * (.47f*k));
+                Particle(RuneParticle.Star, p, angle, shine, shine * 1.34f, Tint(i) * k);
+            }
+            else Particle(RuneParticle.Shard, p, angle + MathF.PI/2,
+                2 + 5 * Seed(i + 15), TrailSize * (.23f + Seed(i + 88)), Tint(i) * k);
+        }
+    }
+
+    // 第一簇从同一爆心放射，第二簇向前喷出。尾迹沿速度方向向后拉，不能穿过爆心。
+    void Ejecta(int tick)
+    {
+        if (tick > ShardLife + OpenTicks) return;
+        Vector2 port = Sun + Axis * Radius;
+        for (int i = 0; i < BlastCount; i++)
+        {
+            bool spray = i % 2 == 0;
+            float age = tick - Seed(i+33) * (spray ? OpenTicks : FlashPeak);
+            float life = ShardLife * (.52f + .48f * Seed(i+97));
+            if (age <= 0 || age >= life) continue;
+            float a = Angle + (spray ? (2*Seed(i+61)-1) * SprayAngle : i * 2.4f);
+            float drag = MathF.Exp(-age / BlastDrag);
+            float distance = BlastDistance * (.39f + .61f * Seed(i+3)) * (1-drag);
+            if (spray) distance = distance * SprayReach + age * SpraySpeed * (.27f + .73f * Seed(i+86));
+            float k = 1 - Ease(age / life);
+            float weight = Seed(i+35);
+            float size = BlastSize * (.36f + .64f * weight) * MathF.Sqrt(k);
+            // 速度越高，拖尾越长。喷射簇稍晚离开日缘，穿过已经展开的近弧。
+            float streak = Math.Min(distance * TailFraction, size + BlastStreak * MathF.Sqrt(drag) * (.22f + .78f * Seed(i+67)));
+            Vector2 dir = Unit(a), head = port + dir * distance;
+            Color light = Tint(i) * (k * (.32f + .61f * weight) * (spray ? .84f : 1));
+            Particle(RuneParticle.Shard, head - dir * (streak * .47f), a + MathF.PI/2,
+                size * .68f, streak * 1.4f, light);
+            Particle(RuneParticle.Glow, head, a, size*2.7f, size*2.7f, light * .52f);
+            if (weight > .78f) Particle(RuneParticle.Star, head, a, size*1.28f, size, light);
+        }
+    }
+
+    // 收细时先接成连续的亮丝。每段有自己的断裂时刻，两端向内蚀退，
+    // 退到某个位置时才剥落该点的余烬。断开后运动不再依赖线段。
+    void Breakup(int tick, float release)
+    {
+        float intensity = 1 - Ease(release * 4);
+        if (intensity <= 0) return;
+        int cell = atlas.Height;
+        var pixel = new Rectangle((int)RuneParticle.Dot * cell + cell / 2, cell / 2, 1, 1);
+        float start = Radius;
+        for (int i = 0; start < Reach; ++i)
+        {
+            float span = FragmentWidth * (.35f + 1.3f * Seed(i+313));
+            float snap = FractureTick + BreakSpread * (.74f * Seed(i+17) + .26f * start / Reach);
+            float age = tick - snap;
+            float duration = BreakDuration * (.64f + .64f * Seed(i+26));
+            float fraction = Math.Clamp(age / duration, 0, 1);
+            var center = Sun + Axis * (start + span * .5f);
+            if (fraction < 1)
+            {
+                float width = span * (1 - fraction);
+                var color = Color.Lerp(Tint(i), new Color(255, 245, 255, 0), .62f);
+                batch.Draw(atlas, center, pixel, color * intensity, Angle, new Vector2(.5f),
+                    new Vector2(width, 1.7f - .65f*fraction), SpriteEffects.None, 0);
+                Particle(RuneParticle.Glow, center, Angle, width*1.9f, 13, Tint(i) * (.56f*intensity));
+            }
+            int count = (int)MathF.Ceiling(span / DustInterval);
+            for (int j = 0; j < count; ++j)
+            {
+                int id = i * 37 + j;
+                float u = (j + Seed(id+10)) / count;
+                float elapsed = age - (1 - Math.Abs(2*u-1)) * duration;
+                if (elapsed < 0 || elapsed >= DustLife) continue;
+                float fade = 1 - Ease(elapsed / Math.Min(DustLife, Length - tick + elapsed));
+                float velocity = DustDrift * (.22f + .78f * Seed(id+36)) * (id % 2 == 0 ? 1 : -1);
+                var p = Sun + Axis * (start + span*u + elapsed * (1 + Seed(id+42)))
+                    + Normal * (velocity * elapsed);
+                float size = (5 + 6*Seed(id+74)) * MathF.Sqrt(fade);
+                Color color = Tint(id) * fade;
+                Particle(RuneParticle.Glow, p, Angle, 2*size, 2*size, color * .61f);
+                Particle(id % 5 == 0 ? RuneParticle.Star : RuneParticle.Shard, p,
+                    Angle + 1.57f + elapsed * (.64f * Seed(id+18) - .32f), size*.7f, size*(1.65f-.07f*elapsed), color);
+            }
+            start += span;
+        }
+    }
+}

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TmlPath Condition="'$(TmlPath)' == ''">D:/Steam/steamapps/common/tModLoader</TmlPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Tools/RuneEffectPreview/*.cs.txt" />
+    <Compile Include="Bloom.g.cs" />
+    <Compile Include="../../Drawing/LayerDrawRequestSystem.cs" />
+    <Compile Include="../../Items/刻印牌/RunePlaqueVisual.cs" />
+    <Reference Include="tModLoader" HintPath="$(TmlPath)/tModLoader.dll" Private="false" />
+    <Reference Include="FNA" HintPath="$(TmlPath)/Libraries/FNA/1.0.0/FNA.dll" />
+    <None Include="$(TmlPath)/Libraries/Native/Windows/*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

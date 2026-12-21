@@ -1,0 +1,129 @@
+global using Microsoft.Xna.Framework;
+global using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Content;
+using Terraria.ID;
+
+// 敌人的受击中心和外缘同时供演出与预览靶使用。只读本机贴图，不创建 NPC。
+readonly record struct Target(string Id, string Name, int Portrait, bool Ground);
+readonly record struct Pose(Vector2 Center, Vector2 Rim);
+
+sealed class Stage
+{
+    public static int Width => 960;
+    public static int Height => 512;
+    public static int Fps => 60;
+    public static Vector2 Player => new(204, 328);
+    public static Vector2 Focus => new(596, 242);
+    public static Target[] Targets => [new("fishron", "猪鲨", 4, false), new("golem", "石巨人", 5, true), new("destroyer", "毁灭者", 25, false)];
+    static float DestroyerScale => 1.25f;
+    static float SegmentStride => 44 * DestroyerScale;
+    static float MotionPeriod => Stage.Fps * 6.4f;
+    static int LiftTicks => 3;
+    static int HoldUntil => 19;
+    static int RestAt => 25;
+    static Vector2 Swim => new(38, 21);
+    static Vector2 Dive => new(40, 32);
+    static Vector2 GolemCenter => Focus + new Vector2(0, 14);
+    static Vector2 DrillCenter => Focus + new Vector2(-64, 4);
+    static int BodyParts => 9;
+    static float CurveAngle(int i, float phase) => -1.01f + .15f * i + .135f * MathF.Sin(phase * 2 - .46f * i)
+        + 1.82f * MathHelper.SmoothStep(0, 1, (i - 4) / 6f);
+    static Color Shade => new(224, 215, 248);
+    readonly Texture2D fish, golem, head, left, right, drill, joint, tip, helmet, armor, legs;
+    readonly SpriteBatch batch;
+
+    public Stage(ContentManager content, SpriteBatch batch)
+    {
+        this.batch = batch;
+        Texture2D Npc(int id) => content.Load<Texture2D>($"Images/NPC_{id}");
+        fish = Npc(NPCID.DukeFishron);
+        golem = Npc(NPCID.Golem);
+        head = Npc(NPCID.GolemHead);
+        left = Npc(NPCID.GolemFistLeft);
+        right = Npc(NPCID.GolemFistRight);
+        drill = Npc(NPCID.TheDestroyer);
+        joint = Npc(NPCID.TheDestroyerBody);
+        tip = Npc(NPCID.TheDestroyerTail);
+        helmet = content.Load<Texture2D>("Images/Armor_Head_5");
+        armor = content.Load<Texture2D>("Images/Armor/Armor_5");
+        legs = content.Load<Texture2D>("Images/Armor_Legs_5");
+        Console.WriteLine($"猪鲨 {fish.Bounds}，石巨人 {golem.Bounds}，毁灭者 {drill.Bounds} {joint.Bounds} {tip.Bounds}");
+    }
+
+    public static Pose At(string target, float tick)
+    {
+        float phase = MathF.Tau * tick / MotionPeriod;
+        return target switch
+        {
+            "fishron" => new(Focus + Swim * new Vector2(MathF.Sin(phase * 2), MathF.Sin(phase * 3)), new(68, 43)),
+            "golem" => new(GolemCenter, new(74, 70)),
+            "destroyer" => new(DrillCenter + Dive * new Vector2(MathF.Sin(phase), MathF.Sin(phase * 2)), new(26)),
+            _ => throw new ArgumentOutOfRangeException(nameof(target), target, "未知预览目标")
+        };
+    }
+
+    public void DrawPlayer() => DrawPlayer(RestAt);
+
+    public void DrawPlayer(int tick)
+    {
+        // 暗影套的原版复合帧。仅在吞魔时抬手，角色站在原位。
+        int arm = tick < LiftTicks ? 4 : tick < HoldUntil ? 5 : tick < RestAt ? 6 : 2;
+        void Part(Texture2D tex, int x, int y) => batch.Draw(tex, Player, new Rectangle(x * 40, y * 56, 40, 56),
+            Color.White, 0, new Vector2(20, 28), 1, SpriteEffects.None, 0);
+        Part(armor, arm, 2);
+        Part(armor, 1, 1);
+        Part(legs, 0, 0);
+        Part(armor, 0, 0);
+        Part(helmet, 0, 0);
+        Part(armor, arm, 0);
+        Part(armor, 0, 1);
+    }
+
+    public void DrawTarget(string target, int tick, float impact)
+    {
+        Vector2 center = At(target, tick).Center;
+        Color light = Color.Lerp(Shade, Color.White, impact);
+        if (target == "fishron")
+        {
+            int height = fish.Height / 8;
+            batch.Draw(fish, center, new Rectangle(0, tick / 6 % 6 * height, fish.Width, height), light,
+                0, new Vector2(fish.Width / 2, height / 2), 1, SpriteEffects.FlipHorizontally, 0);
+        }
+        else if (target == "golem")
+        {
+            // AI_046/047 的附着中心，沿用 ShardbindPreview 的原版底部对齐。
+            void Part(Texture2D tex, int frames, int hitbox, int x, int y)
+            {
+                int h = tex.Height / frames;
+                batch.Draw(tex, center + new Vector2(x, y + hitbox / 2 + 4), new Rectangle(0, 0, tex.Width, h),
+                    light, 0, new Vector2(tex.Width / 2, h), 1, SpriteEffects.None, 0);
+            }
+            Part(golem, 7, 140, 0, 0);
+            Part(head, 6, 70, -3, -57);
+            Part(left, 1, 30, -84, -9);
+            Part(right, 1, 30, 78, -9);
+        }
+        else
+        {
+            // 展示一段缩短的机身和尾部，头为锁定部位。体节按原版距离相连。
+            Span<Vector2> line = stackalloc Vector2[BodyParts + 2];
+            line[0] = center;
+            for (int i = 1; i < line.Length; ++i)
+            {
+                float a = CurveAngle(i, MathF.Tau * tick / MotionPeriod);
+                line[i] = line[i - 1] + new Vector2(MathF.Cos(a), MathF.Sin(a)) * SegmentStride;
+                if (line[i].X > Width - 36 || line[i].Y > Height - 36 || line[i].Y < 36)
+                    throw new InvalidOperationException($"毁灭者第 {i} 节在第 {tick} 帧出画");
+            }
+            for (int i = line.Length - 1; i >= 0; --i)
+            {
+                Texture2D tex = i == 0 ? drill : i == line.Length - 1 ? tip : joint;
+                Vector2 forward = line[Math.Max(0, i - 1)] - line[Math.Min(line.Length - 1, i + 1)];
+                int h = tex.Height / (tex == joint ? 2 : 1);
+                batch.Draw(tex, line[i], new Rectangle(0, 0, tex.Width, h), i == 0 ? light : Shade,
+                    MathF.Atan2(forward.Y, forward.X) + MathF.PI / 2, new Vector2(tex.Width / 2, h / 2),
+                    DestroyerScale, SpriteEffects.None, 0);
+            }
+        }
+    }
+}

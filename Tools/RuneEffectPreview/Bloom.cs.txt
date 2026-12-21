@@ -1,0 +1,58 @@
+using Microsoft.Xna.Framework.Content;
+using static KL.Drawing.LayerDrawRequestSystem;
+
+namespace KL.Drawing;
+
+// 只给离线宿主补齐游戏上下文。绘制队列、RT 分配、采样和合成来自 KL 的源码。
+public class ModSystem { }
+static class Main
+{
+    public static Game instance = null!;
+    public static Game graphics => instance;
+    public static SpriteBatch spriteBatch = null!;
+    public static int screenWidth => instance.GraphicsDevice.PresentationParameters.BackBufferWidth;
+    public static int screenHeight => instance.GraphicsDevice.PresentationParameters.BackBufferHeight;
+    public static SamplerState DefaultSamplerState => SamplerState.LinearClamp;
+    public static class GameViewMatrix { public static Matrix TransformationMatrix => Matrix.Identity; }
+}
+static class RenderPerformanceDiagnostics
+{
+    public static void RecordAllocation(long start) { }
+    public static void RecordBloom(long start, DrawTargetLayer layer, DrawTiming timing) { }
+}
+static partial class DrawHelper
+{
+    internal static Effect bloom = null!, reColor = null!;
+}
+static partial class RenderHelper
+{
+    internal static void Release() => DisposeTargets(DetachRenderTargets());
+}
+
+public partial class DrawSystem : IDisposable
+{
+    readonly ContentManager effects;
+    public DrawSystem(Game game, SpriteBatch batch, string root)
+    {
+        Main.instance = game;
+        Main.spriteBatch = batch;
+        effects = new ContentManager(game.Services, Path.Combine(root, "Effects/Content"));
+        DrawHelper.bloom = effects.Load<Effect>("Bloom");
+        DrawHelper.reColor = effects.Load<Effect>("ReColor");
+    }
+
+    internal void Flush(float strength, int levels)
+    {
+        SetBloomInfo(strength, levels);
+        FlushLayerRequests(DrawTargetLayer.Projectiles, DrawTiming.After);
+    }
+
+    public void Dispose()
+    {
+        ClearFrame();
+        RenderHelper.Release();
+        bloomScissor?.Dispose();
+        bloomScissor = null;
+        effects.Dispose();
+    }
+}

@@ -1,0 +1,411 @@
+using Microsoft.Xna.Framework.Content;
+using KL.Drawing;
+using KL.Items.刻印牌;
+using static KL.Drawing.LayerDrawRequestSystem;
+using Terraria.ID;
+
+// 一批只有一条时间线。头部领航，体节从各自上一帧的位置等距跟随。
+sealed class ManaSwarm
+{
+    public static int Duration => Stage.Fps * 6;
+    public static int End => Duration + ScatterTicks;
+    public static int FirstBite => 69;
+    public static int Round => 72;
+    public static int Rounds => 4;
+    public static int Enclose => 52;
+    static int Spawn => 8;
+    static int SpawnInterval => 2;
+    static int HatchTicks => 6;
+    static float SectionDelay => 1.25f;
+    static int ScatterTicks => 24;
+    static int TrailTicks => 9;
+    static int FlashTicks => 5;
+    static int GhostStep => 2;
+    static float GhostOpacity => .22f;
+    static int GhostCount => 2;
+    static int PassTicks => Round / 4;
+    static int Sections => 5;
+    static float Size => .88f;
+    static float Spacing => Size * 18;
+    static float MaxBend => .63f;
+    static float Runout => 136;
+    static float LaneSpacing => 10;
+    static float Dash => 124;
+    static float Bank => 20;
+    static float TurnHeight => 135;
+    static float LaneHeight => 77;
+    static float BiteOffset => .25f;
+    static float BiteShift => .16f;
+    static float ExitAngle => 1.08f;
+    static float SpawnRadius => 20;
+    static float LaunchReach => .52f;
+    static float NearLift => 99;
+    static float Overflight => 350;
+    static float Underflight => 154;
+    static float LaunchSway => 14;
+    static float LaunchCycles => 1.6f;
+    static float ShadowOpacity => .8f;
+    static float StartScale => .48f;
+    static int ScalesPerSection => 5;
+    static float Linger => 7;
+    static Color Violet => new(170, 102, 218);
+    static Color Deep => new(54, 25, 88);
+    static Color Lilac => new(232, 184, 252);
+    static Color Mana => new(105, 175, 249);
+    static Color Shadow => new(46, 20, 65);
+    static Color Skin => new(238, 209, 255);
+    static Vector2 Hand => Stage.Player + new Vector2(16, -2);
+    static float Tau => MathF.Tau;
+    static Vector2 Unit(float a) => new(MathF.Cos(a), MathF.Sin(a));
+    static float Angle(Vector2 v) => MathF.Atan2(v.Y, v.X);
+    static float Clamp(float t) => Math.Clamp(t, 0, 1);
+    static float Ease(float t) => MathHelper.SmoothStep(0, 1, Clamp(t));
+    static int Hatch(int i) => Spawn + i * SpawnInterval;
+    static float BurstAngle(int i, int count) => -MathF.PI * .64f + Tau * i / count;
+    public static int Cost(int mana) => mana <= 0 ? 0 : Math.Clamp(mana / 5, 1, 80);
+    public static int Population(int mana) => mana <= 0 ? 0 : Cost(mana) switch { < 30 => 2, < 40 => 3, _ => 4 };
+    public static int[] Hits(int count) => Enumerable.Range(0, count * Rounds).Select(i => FirstBite + i * Round / count).ToArray();
+
+    readonly SpriteBatch batch;
+    readonly Texture2D head, body, tail, atlas;
+    readonly BiteWave wave;
+    readonly DrawSystem bloom;
+    readonly Stage stage;
+    readonly string target;
+    readonly int count;
+    readonly int[] hits;
+    readonly Vector2[,,] path;
+    public ManaSwarm(ContentManager content, SpriteBatch batch, Stage stage, Texture2D atlas,
+        BiteWave wave, DrawSystem bloom, string target, int count)
+    {
+        this.batch = batch;
+        this.stage = stage;
+        this.target = target;
+        this.count = count;
+        this.atlas = atlas;
+        this.wave = wave;
+        this.bloom = bloom;
+        head = content.Load<Texture2D>($"Images/NPC_{NPCID.DevourerHead}");
+        body = content.Load<Texture2D>($"Images/NPC_{NPCID.DevourerBody}");
+        tail = content.Load<Texture2D>($"Images/NPC_{NPCID.DevourerTail}");
+        hits = Hits(count);
+        path = new Vector2[count, Duration, Sections];
+        for (int i = 0; i < count; ++i)
+        for (int t = Hatch(i); t < Duration; ++t)
+        {
+            path[i,t,0] = Flight(i, t);
+            Vector2 lead = t == Hatch(i) ? Flight(i, t+1) - path[i,t,0] : path[i,t,0] - path[i,t-1,0];
+            float heading = Angle(lead);
+            for (int j = 1; j < Sections; ++j)
+            {
+                Vector2 start = path[i,t,j-1];
+                // 每节从上一帧的位置跟随前节。限制局部弯曲，急转时尾部沿弧线甩过来。
+                if (t > Hatch(i))
+                {
+                    float desired = Angle(start - path[i,t-1,j]);
+                    heading = j == 1 ? desired : heading + Math.Clamp(MathHelper.WrapAngle(desired - heading), -MaxBend, MaxBend);
+                }
+                path[i,t,j] = start - Unit(heading) * Spacing;
+            }
+        }
+        CheckMotion();
+    }
+
+    int RelativeBite(int worm, int t)
+    {
+        int relative = t - hits[worm];
+        int round = Math.Clamp((relative + Round / 2) / Round, 0, Rounds - 1);
+        return relative - round * Round;
+    }
+
+    int Lane(int i) => i * 2 < count ? -1 : 1;
+    static int Heading(int i) => i % 2 == 0 ? 1 : -1;
+
+    Vector2 Flight(int i, int tick)
+    {
+        int turn = hits[i] - Round / 2;
+        if (tick >= turn) return Pass(i, tick);
+        Vector2 outwards = Unit(BurstAngle(i, count));
+        Vector2 start = Hand + outwards * SpawnRadius;
+        Vector2 end = Pass(i, turn);
+        float duration = turn - Hatch(i), t = (tick - Hatch(i)) / duration, u = 1 - t;
+        // 远侧的虫先从目标上方或下方绕过去。末端切线与第一次转向相接。
+        float lift = Heading(i) > 0 ? NearLift : Lane(i) < 0 ? Overflight : Underflight;
+        Vector2 arc = new((end.X - start.X) * LaunchReach, Lane(i) * lift);
+        Vector2 approach = end - (Pass(i, turn + 1) - end) * (duration / 3);
+        Vector2 bend = new(0, MathF.Sin(t * Tau * LaunchCycles + i) * LaunchSway * MathF.Pow(MathF.Sin(t * MathF.PI), 2));
+        return u*u*u * start + 3*u*u*t * (start + arc) + 3*u*t*t * approach + t*t*t * end + bend;
+    }
+
+    Vector2 Pass(int i, int tick)
+    {
+        Pose pose = Stage.At(target, tick);
+        // 半个周期横穿一次。咬合点水平速度最大，远端仍有纵向速度，虫头沿弧线转回来。
+        float angle = MathF.PI * (tick - hits[i]) / Round;
+        float lastTurn = MathF.PI * (Rounds - .5f);
+        if (angle > lastTurn) angle = lastTurn + ExitAngle * MathF.Tanh((angle - lastTurn) / ExitAngle);
+        float s = MathF.Sin(angle), c = MathF.Cos(angle);
+        float distance = pose.Rim.X + Runout + i * LaneSpacing;
+        float x = Heading(i) * s * (distance + Dash * c*c*c*c);
+        float y = Lane(i) * (pose.Rim.Y * BiteOffset + LaneHeight * s*s
+            + Heading(i) * c * (pose.Rim.Y * BiteShift + TurnHeight * s*s));
+        return pose.Center + new Vector2(x, y + Heading(i) * Bank * s * c*c);
+    }
+
+    void CheckMotion()
+    {
+        if (hits.Zip(hits.Skip(1), (a, b) => b-a).Any(gap => gap < BiteWave.End-BiteWave.Start) ||
+            hits[^1] + Math.Max(PassTicks, BiteWave.End-1) >= Duration)
+            throw new InvalidOperationException("扑咬发生重叠或末轮未完成。");
+        for (int i = 0; i < count; ++i)
+        {
+            for (int t = Hatch(i); t < Duration; ++t)
+            for (int j = 0; j < Sections; ++j)
+            {
+                var p = path[i,t,j];
+                if (!float.IsFinite(p.X + p.Y) || p.X < 12 || p.Y < 12 || p.X > Stage.Width-12 || p.Y > Stage.Height-12)
+                    throw new InvalidOperationException($"第 {i+1} 只虫 {t} 帧体节越界 {p}");
+                if (j > 0 && MathF.Abs(Vector2.Distance(p, path[i,t,j-1]) - Spacing) > .05f)
+                    throw new InvalidOperationException($"第 {i+1} 只虫 {t} 帧第 {j} 节间距异常");
+            }
+            float X(int t, int section = 0) => path[i,t,section].X - Stage.At(target, t).Center.X;
+            int previous = 0;
+            for (int r = 0; r < Rounds; ++r)
+            {
+                int t = hits[r * count + i];
+                Pose pose = Stage.At(target, t);
+                if (((path[i,t,0] - pose.Center) / pose.Rim).Length() > 1f)
+                    throw new InvalidOperationException($"{target} 第 {r+1} 轮第 {i+1} 只虫未咬中");
+                int direction = Math.Sign(X(t+1) - X(t-1));
+                if (direction == previous || X(t-PassTicks) * direction >= -pose.Rim.X || X(t+PassTicks, Sections-1) * direction <= pose.Rim.X)
+                    throw new InvalidOperationException($"{target} 第 {i+1} 只虫第 {t} 帧未横穿并交替折返");
+                previous = direction;
+                // 两次咬合之间只许在远端掉头一次，末轮不能折回打出未标记的一口。
+                for (int dt = 1; dt < Round && t+dt < Duration; ++dt)
+                {
+                    float step = (X(t+dt) - X(t+dt-1)) * direction;
+                    if (X(t+dt) * direction <= 0 || (dt <= Round/2 ? step < 0 : step > 0))
+                        throw new InvalidOperationException($"{target} 第 {i+1} 只虫第 {t+dt} 帧折返方向异常");
+                }
+            }
+        }
+    }
+
+    public void Draw(int tick)
+    {
+        int time = Math.Min(tick, Duration - 1);
+        float hit = 0;
+        foreach (int t in hits) if (tick >= t && tick < t + FlashTicks) hit = 1 - (float)(tick-t) / FlashTicks;
+        stage.DrawPlayer(tick);
+        stage.DrawTarget(target, tick, hit);
+        if (tick < Hatch(count - 1) + WispTicks) HatchDust(tick);
+        for (int i = 0; i < count; ++i)
+        {
+            if (tick < Hatch(i)) continue;
+            if (tick < Duration)
+            {
+                int dt = RelativeBite(i, time);
+                bool fast = time < Enclose || Math.Abs(dt) < TrailTicks;
+                if (fast) for (int lag = GhostCount; lag > 0; --lag) Worm(i, time - lag*GhostStep, GhostOpacity / lag);
+                Wake(i, time);
+                Worm(i, time, 1);
+                if (dt >= BiteWave.Start && dt < BiteWave.End)
+                {
+                    int worm = i;
+                    RequestBloom("ManaSwarm.Bite", DrawTargetLayer.Projectiles, DrawTiming.After, () => Bite(worm, time, dt));
+                }
+            }
+            else Dissolve(i, time, tick - Duration);
+        }
+        bloom.Flush(BloomStrength, BloomLevels);
+    }
+
+    void Worm(int i, int t, float alpha)
+    {
+        int age = t - Hatch(i);
+        if (age < 0) return;
+        for (int j = Sections - 1; j >= 0; --j)
+        {
+            Vector2 p = path[i,t,j];
+            Vector2 facing = path[i,t,Math.Max(j-1,0)] - path[i,t,Math.Min(j+1,Sections-1)];
+            float turn = Angle(facing) + MathF.PI/2;
+            Texture2D tex = j == 0 ? head : j == Sections - 1 ? tail : body;
+            Vector2 origin = new(tex.Width/2f, tex.Height/2f);
+            float hatch = Ease((age - j * SectionDelay + 1) / HatchTicks);
+            if (hatch <= 0) continue;
+            float scale = Size * MathHelper.Lerp(StartScale, 1f, hatch);
+            if (alpha == 1)
+                batch.Draw(tex, p + new Vector2(0, 2), null, Shadow * (ShadowOpacity * hatch), turn, origin, scale, SpriteEffects.None, 0);
+            batch.Draw(tex, p, null, (alpha < 1 ? Violet : Skin) * (hatch * alpha), turn, origin, scale, SpriteEffects.None, 0);
+        }
+    }
+
+    void Shard(Vector2 p, float a, float length, float width, Color tint)
+    {
+        // KL 铭牌图集的碎晶，长轴沿局部 Y 方向。
+        int cell = atlas.Height;
+        batch.Draw(atlas, p, new Rectangle(0, 0, cell, cell), tint, a + MathF.PI/2,
+            new Vector2(cell/2f), new Vector2(width, length) * (1.7f / cell), SpriteEffects.None, 0);
+    }
+
+    void Chip(Vector2 p, float diameter, Color color)
+    {
+        int cell = atlas.Height;
+        var dot = new Rectangle(4*cell + cell/2, cell/2, 1, 1);
+        batch.Draw(atlas, p, dot, color, 0, new Vector2(.5f), diameter, SpriteEffects.None, 0);
+    }
+
+    // 时间取自粒子出生帧，慢放或前后拖动仍落在同一位置。
+    static int WakeInterval => 3;
+    static int WakeLife => 14;
+    static float WakeSpread => 14;
+    void Wake(int i, int time)
+    {
+        for (int age = (time + i) % WakeInterval; age < WakeLife; age += WakeInterval)
+        {
+            int born = time-age;
+            if (born < Hatch(i) + HatchTicks) break;
+            float k = (float)age / WakeLife;
+            float a = (born + i * 17) * 2.4f;
+            Vector2 p = path[i,born,Sections-2] + Unit(a) * (7 + k * WakeSpread) - Vector2.UnitY * (9*k*k);
+            Color c = (born % 5 == 0 ? Violet : Deep) * (1-k);
+            Chip(p, (1-k)*4, c);
+        }
+    }
+
+    static int WispTicks => 17;
+    static int LaunchTicks => HatchTicks + SpawnInterval;
+    static float WispReach => 46;
+    static float WispLift => 18;
+    static int MotesPerWorm => 4;
+    static float MoteSize => 2.6f;
+    static float CoreSize => 13;
+    static Vector2 FlareSize => new(CoreSize * 3.4f, CoreSize * .48f);
+    static float TrailWidth => 6;
+    static float LowerWidth => TrailWidth * .72f;
+    static float LaunchWidth => TrailWidth * 1.4f;
+    static float LowerDelay => (float)SpawnInterval / Spawn;
+    static float TrailLength => .56f;
+    static float HaloStrength => .46f;
+    static float TrailShadow => .48f;
+    static float MoteSpread => .28f;
+    static Vector2 UpperStart => Hand + new Vector2(-55, -13);
+    static Vector2 UpperBend => Hand + new Vector2(-18, -53);
+    static Vector2 LowerStart => Hand + new Vector2(-41, 14);
+    static Vector2 LowerBend => Hand + new Vector2(-4, 24);
+    static Color Core => new(251, 232, 255);
+    static Color Aura => new(145, 62, 246, 0);
+
+    void Glow(Vector2 p, Vector2 size, Color tint)
+    {
+        int cell = atlas.Height;
+        batch.Draw(atlas, p, new Rectangle((int)RuneParticle.Glow * cell, 0, cell, cell), tint,
+            0, new Vector2(cell / 2f), size / cell, SpriteEffects.None, 0);
+    }
+
+    // 沿二次弧线回采柔光点，越靠近尾端越细。深紫底衬让亮线在浅景里也可辨。
+    void Wisp(Vector2 start, Vector2 control, Vector2 end, float progress, float width, Color tint)
+    {
+        if (progress <= 0 || progress >= 1 + TrailLength) return;
+        Vector2 Point(float t) => Vector2.Lerp(Vector2.Lerp(start, control, t), Vector2.Lerp(control, end, t), t);
+        float length = Vector2.Distance(start, control) + Vector2.Distance(control, end);
+        int steps = Math.Max(1, (int)MathF.Ceiling(length));
+        for (int j = 0; j < steps * TrailLength; ++j)
+        {
+            float t = progress - (float)j / steps;
+            if (t < 0) break;
+            if (t > 1) continue;
+            float k = 1 - (progress - t) / TrailLength;
+            Vector2 p = Point(t);
+            float size = width * MathF.Sqrt(k);
+            Glow(p, new Vector2(size * 2), Deep * (k * tint.A / 255f * TrailShadow));
+            Glow(p, new Vector2(size), tint * k);
+        }
+        if (progress <= 1)
+        {
+            Vector2 tip = Point(progress);
+            float light = Ease(progress / LowerDelay) * (tint.A / 255f);
+            Glow(tip, new Vector2(width * 3), new Color(tint.R, tint.G, tint.B, (byte)0) * (light * HaloStrength));
+            Glow(tip, new Vector2(width), Core * light);
+        }
+    }
+
+    void HatchDust(int tick)
+    {
+        // 整批只吞魔一次。两缕错开的蓝光掠过肩上和腰侧，在掌心变紫。
+        float drain = (float)tick / Spawn;
+        if (drain < 1 + LowerDelay + TrailLength)
+        {
+            Color c = Color.Lerp(Mana, Lilac, Ease(drain)) * (1 - Ease(drain - 1));
+            Wisp(UpperStart, UpperBend, Hand, drain, TrailWidth, c);
+            Wisp(LowerStart, LowerBend, Hand, drain - LowerDelay, LowerWidth, c);
+        }
+        float pulse = Ease(drain) * (1 - Ease((float)(tick - Hatch(count-1)) / HatchTicks));
+        Glow(Hand, new Vector2(CoreSize * 4), Aura * (pulse * HaloStrength));
+        Glow(Hand, FlareSize, Lilac * pulse);
+        Glow(Hand, new Vector2(CoreSize), Core * pulse);
+
+        // 顺着虫头实际离开的方向送出短尾，残留光尘减速上浮。
+        for (int i = 0; i < count; ++i)
+        {
+            int age = tick - Hatch(i);
+            if (age < 0 || age >= WispTicks) continue;
+            Vector2 dir = Vector2.Normalize(path[i,Hatch(i)+HatchTicks,0] - Hand);
+            Vector2 side = new(-dir.Y, dir.X);
+            float travel = (float)age / LaunchTicks;
+            if (travel < 1)
+                Wisp(Hand, path[i,Hatch(i),0], Hand + dir * WispReach, travel * (1 + TrailLength),
+                    LaunchWidth, Lilac * (1 - Ease(travel)));
+            for (int j = 0; j < MotesPerWorm; ++j)
+            {
+                float t = Clamp((float)(age - j) / (WispTicks - j));
+                float phase = i * 7 + j * 2.4f;
+                Vector2 drift = dir * (WispReach * (1 - MoteSpread + MoteSpread * MathF.Sin(phase))) + side * (WispLift * MathF.Cos(phase));
+                Vector2 p = Hand + drift * (t * (2-t)) - Vector2.UnitY * (WispLift * t*t);
+                float light = MathF.Sin(MathF.PI * t);
+                Glow(p, new Vector2(CoreSize), Aura * (light * HaloStrength));
+                Chip(p, MoteSize * (1-t), (j % 2 == 0 ? Core : Violet) * light);
+            }
+        }
+    }
+
+    static float BloomStrength => 1.24f;
+    static int BloomLevels => 5;
+
+    void Bite(int i, int tick, int age)
+    {
+        int impact = tick - age;
+        Pose pose = Stage.At(target, tick);
+        Vector2 point = pose.Center + (path[i,impact,0] - Stage.At(target, impact).Center);
+        // 首尾淡出都沿命中帧的冲刺轴，折返时用新一轮速度定向。
+        Vector2 velocity = path[i,impact+1,0] - path[i,impact-1,0];
+        wave.Draw(age, point, path[i,tick,0], velocity, pose.Rim.X * 2);
+    }
+
+    void Dissolve(int i, int t, int age)
+    {
+        // 时限到了只留下粒子和正在崩解的残像，尾梢先于头部碎开。
+        for (int j = 0; j < Sections; ++j)
+        {
+            float delay = (Sections-1-j)*SectionDelay;
+            float f = Clamp((age - delay) / (ScatterTicks - delay));
+            float fade = Clamp(1 - (age - delay + 1) / Linger);
+            Vector2 center = path[i,t,j];
+            if (fade > 0)
+            {
+                Texture2D tex = j == 0 ? head : j == Sections-1 ? tail : body;
+                Vector2 dir = path[i,t,Math.Max(0,j-1)] - path[i,t,Math.Min(j+1,Sections-1)];
+                batch.Draw(tex, center, null, Color.Lerp(Violet, Skin, fade) * fade, Angle(dir) + MathF.PI/2,
+                    new Vector2(tex.Width/2f,tex.Height/2f), Size * fade, SpriteEffects.None, 0);
+            }
+            if (age < delay) continue;
+            for (int bit = 0; bit < ScalesPerSection; ++bit)
+            {
+                float a = bit * 2.4f + i + j;
+                Vector2 p = center + Unit(a) * (3 + MathF.Sqrt(f) * (9 + bit * 4)) - Vector2.UnitY * (f*f * 44);
+                Chip(p, (1-f)*6, Shadow * (1-f));
+                Shard(p, a + f*3, 11 * (1-f), 9 * (1-f), (bit == 0 ? Lilac : bit%2 == 0 ? Deep : Violet) * (1-f));
+            }
+        }
+    }
+}

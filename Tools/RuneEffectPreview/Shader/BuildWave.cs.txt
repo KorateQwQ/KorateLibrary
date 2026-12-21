@@ -1,0 +1,19 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+
+// 直接使用 KL 自带的 XNA 编译入口，避开命令行工具结尾的 ReadKey。
+static class BuildWave
+{
+    static void Main(string[] args)
+    {
+        var type = Assembly.LoadFrom(args[0]).GetType("XNBCompiler.XNBBuilder", true);
+        var builder = Activator.CreateInstance(type, "Windows", "HiDef", false);
+        object[] input = { new[] { args[1] }, args[2], true, Path.GetDirectoryName(args[1]), false };
+        type.GetMethod("PackageContent").Invoke(builder, input);
+        var errors = (List<string>)type.GetMethod("GetErrors").Invoke(builder, null);
+        if (!(bool)input[4] || errors.Count != 0)
+            throw new InvalidOperationException(Path.GetFileName(args[1]) + " 编译失败\n" + string.Join("\n", errors));
+    }
+}

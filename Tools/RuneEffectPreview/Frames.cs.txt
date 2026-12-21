@@ -1,0 +1,92 @@
+using System.Runtime.InteropServices;
+
+// 一张无损图集打包多帧。HTML 只选帧，不生成攻击、粒子或后处理。
+sealed class Frames(GraphicsDevice device, SpriteBatch batch, string root, Action checkHidden, bool probe)
+{
+    public static int Columns => 3;
+    public static int Rows => 4;
+    readonly Queue<Task> pending = new();
+    static int Workers => Math.Clamp(Environment.ProcessorCount / 2, 2, 6);
+
+    public void Export(string key, int sceneWidth, int sceneHeight, int length, Action<int> draw, int[] samples,
+        bool additive = false, int? pageColumns = null, Rectangle? crop = null)
+    {
+        var dir = Path.Combine(root, key);
+        Directory.CreateDirectory(dir);
+        using var scene = new RenderTarget2D(device, sceneWidth, sceneHeight);
+        int width = crop?.Width ?? sceneWidth, height = crop?.Height ?? sceneHeight;
+        var data = new Color[width * height];
+        int columns = pageColumns ?? Columns;
+        int stride = width * (additive ? 2 : 1), pitch = stride * columns, capacity = columns * Rows;
+        Color[] sheet = [];
+        for (int tick = 0; tick < length; ++tick)
+        {
+            if (probe && !samples.Contains(tick)) continue;
+            checkHidden();
+            device.SetRenderTarget(scene);
+            device.Clear(probe ? new Color(77, 72, 107) : Color.Transparent);
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone);
+            draw(tick);
+            batch.End();
+            device.SetRenderTarget(null);
+            if (probe)
+            {
+                using var png = File.Create(Path.Combine(dir, $"{tick}.png"));
+                scene.SaveAsPng(png, sceneWidth, sceneHeight);
+                continue;
+            }
+            scene.GetData(0, crop, data, 0, data.Length);
+            int slot = tick % capacity;
+            if (slot == 0) sheet = new Color[pitch * height * Rows];
+            int origin = slot / columns * height * pitch + slot % columns * stride;
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                Color c = data[y * width + x];
+                if (c.PackedValue == 0) continue;
+                if (crop.HasValue && (y == 0 || y == height-1 || x == 0))
+                    throw new InvalidDataException($"{key} 第 {tick} 帧触及裁边 {x},{y}");
+                int j = origin + y * pitch + x;
+                if (c.A == 255) { sheet[j] = c; continue; }
+                // FNA 是预乘色，WebP 使用直通色。仅把超出覆盖率的部分留给叠色层。
+                int a = c.A;
+                if (c.R > a || c.G > a || c.B > a)
+                {
+                    if (!additive) throw new InvalidDataException($"{key} 有未声明的叠色分量 {tick} {x},{y} {c}");
+                    sheet[j + width] = new Color(Math.Max(0, c.R-a), Math.Max(0, c.G-a), Math.Max(0, c.B-a), 255);
+                }
+                if (a != 0) sheet[j] = new Color(Math.Min(255, (c.R*255+a/2)/a), Math.Min(255, (c.G*255+a/2)/a),
+                    Math.Min(255, (c.B*255+a/2)/a), a);
+            }
+            if (slot == capacity - 1 || tick == length - 1)
+            {
+                if (pending.Count == Workers) pending.Dequeue().GetAwaiter().GetResult();
+                var page = sheet;
+                var path = Path.Combine(dir, $"{tick / capacity}.webp");
+                pending.Enqueue(Task.Run(() => Save(page, pitch, height * Rows, path)));
+            }
+        }
+        Console.WriteLine($"{key}  {width}×{height}，{(probe ? samples.Length : length)} 帧");
+    }
+
+    public void Complete()
+    {
+        while (pending.Count > 0) pending.Dequeue().GetAwaiter().GetResult();
+    }
+
+    // 直接使用本机 tModLoader 随 FNA 提供的编码器。
+    [DllImport("libwebp-7", CallingConvention = CallingConvention.Cdecl)]
+    static extern nuint WebPEncodeLosslessRGBA([In] Color[] rgba, int w, int h, int stride, out IntPtr data);
+    [DllImport("libwebp-7", CallingConvention = CallingConvention.Cdecl)]
+    static extern void WebPFree(IntPtr data);
+
+    static void Save(Color[] pixels, int w, int h, string path)
+    {
+        int size = checked((int)WebPEncodeLosslessRGBA(pixels, w, h, w * 4, out var encoded));
+        if (size == 0) throw new InvalidDataException($"WebP 编码失败 {path}");
+        byte[] data = new byte[size];
+        Marshal.Copy(encoded, data, 0, size);
+        WebPFree(encoded);
+        File.WriteAllBytes(path, data);
+    }
+}
