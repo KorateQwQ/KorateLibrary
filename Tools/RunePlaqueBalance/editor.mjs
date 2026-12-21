@@ -1,4 +1,4 @@
-import { attribute, chargedAttackBonus, condition, environmentLimit, format, mechanicGroups, mechanicNames, mechanicText, problem, projectProblem, range, sampleLevels, stages, strength, triggers, units, value } from './model.mjs';
+import { attribute, chargedAttackBonus, condition, conditionalFloor, environmentLimit, format, mechanicGroups, mechanicNames, mechanicText, problem, projectProblem, range, sampleLevels, stages, strength, triggers, units, value } from './model.mjs';
 
 const $ = id => document.getElementById(id);
 const pool = $('pool').tBodies[0];
@@ -180,9 +180,19 @@ function render() {
   growth.replaceChildren();
   const stacks = effect.trigger.stacks;
   const charging = effect.trigger.kind === 'chargedAttack';
-  $('layers').hidden = !ready || !(stacks || charging);
+  const floor = env && effect.stat === 'conditionalFloor';
+  $('layers').hidden = !ready || !(stacks || charging || floor);
   if (!ready) return;
-  if (charging) {
+  if (floor) {
+    const kinds = new Set(draft.data.effects.filter(e=>e.enabled && e.trigger.kind!=='always').map(e=>e.id));
+    const gains = [];
+    for (let i=1;i<=kinds.size;i++) {
+      const minimum = conditionalFloor(bonus,i);
+      gains.push(i+' 种 '+minimum+'%');
+      if (minimum===100) break;
+    }
+    $('layers').textContent = gains.length ? '最低效果　'+gains.join(' · ') : '暂无启用的条件型无相铭牌';
+  } else if (charging) {
     const full = effect.trigger.seconds;
     const intervals = [0.5,1,2].filter(t=>t<full).concat(full);
     const gains = intervals.map(t=>`${t} 秒 ${display(effect,chargedAttackBonus(data,effect,q,t))}`);

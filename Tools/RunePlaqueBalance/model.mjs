@@ -13,10 +13,11 @@ export function mechanicGroups(data) {
 
 // 已切换到只乘品质的环境属性。试算和生成说明共用，其他属性暂留旧曲线作对照。
 export const qualityOnlyStats = {
-  heal: '直接治疗量', manifestationDamage: '显化伤害加成',
+  heal: '直接治疗量',
   afflictionSpeed: '异常结算速度加成', broodBonus: '临时召唤数量加成',
   hybridDamage: '复合增伤', distanceDamage: '距离增伤', dotPulseRatio: '额外结算的单跳比例',
   brandRatio: '烙印每秒伤害占比', meleePerDefense: '每点防御换取的近战增伤',
+  crit: '暴击率加成',
 };
 
 // 编辑器与策划案生成器共用。数值均以面板单位录入，例如 5% 填 5。
@@ -171,6 +172,9 @@ export function chargedAttackBonus(data, effect, quality, elapsedSeconds) {
 export function value(data, effect, level, quality, stacks = effect.trigger.stacks ?? 1) {
   if (effect.trigger.kind === 'chargedAttack')
     return chargedAttackBonus(data,effect,quality,effect.trigger.seconds);
+  // 恒星只改变触发条件的最低收益，品质和共鸣已由各张无相牌计算。
+  if (effect.trigger.kind === 'mechanic' && effect.stat === 'conditionalFloor')
+    return scaledValue(data,effect,100,100,1,1);
   if (effect.trigger.kind === 'mechanic' && Object.hasOwn(qualityOnlyStats,effect.stat))
     return scaledValue(data,effect,100,quality,1,1);
   return scaledValue(data,effect,strength(data,level),quality,stacks,effect.trigger.stacks ?? 1);
@@ -178,6 +182,10 @@ export function value(data, effect, level, quality, stacks = effect.trigger.stac
 
 export function format(data, effect, n) {
   return `${n}${units[data.stats[effect.stat].unit].suffix}`;
+}
+
+export function conditionalFloor(percentPerKind, count) {
+  return Math.min(100,Math.round(percentPerKind*10)*count/10);
 }
 
 export function range(data, effect, level) {

@@ -11,7 +11,6 @@
     "strike": {"label": "追加伤害", "unit": "points"},
     "summon": {"label": "召唤基础伤害", "unit": "points"},
     "broodBonus": {"label": "临时召唤数量基础加成", "unit": "percent"},
-    "manifestationDamage": {"label": "显化伤害加成", "unit": "percent"},
     "afflictionSpeed": {"label": "异常结算速度加成", "unit": "percent"},
     "hybridDamage": {"label": "复合增伤（每项）", "unit": "percent"},
     "distanceDamage": {"label": "距离增伤", "unit": "percent"},
@@ -26,6 +25,7 @@
     "maxVulnerability": {"label": "满层易伤", "unit": "percent"},
     "maxAttackSpeed": {"label": "攻击速度加成上限", "unit": "percent"},
     "crit": {"label": "暴击率", "unit": "chance"},
+    "conditionalFloor": {"label": "每种无相的保底比例", "unit": "percent"},
     "critRoll": {"label": "随机暴伤上限倍率", "unit": "percent"},
     "bloodStorage": {"label": "损血转储比例", "unit": "percent"},
     "penetration": {"label": "护甲穿透", "unit": "points"},
@@ -92,12 +92,12 @@
       {"id": "longTide", "name": "长潮", "stat": "potionHealing", "base": 50, "trigger": {"kind": "mechanic", "when": "饮用治疗药水时", "description": "药水的治疗量提高 {值}，改为在 10 秒内逐渐恢复。"}, "enabled": false},
       {"id": "returningTide", "name": "回澜", "stat": "heal", "base": 15, "trigger": {"kind": "mechanic", "when": "你的武器攻击对敌人造成伤害时", "description": "将伤害的 1% 存为潮能，储量无上限。若此时潮能不少于 30 点，消耗 30 点，为你和周围 30 格内的所有友军各恢复 {值} 点生命。每 10 秒最多治疗一次，冷却期间仍可储存。"}, "enabled": false},
       {"id": "sharkAmbush", "name": "鲨鱼伏击", "stat": "summon", "base": 90, "trigger": {"kind": "mechanic", "when": "你的武器攻击首次命中时，召来 1 条潜鲨，每 3 秒最多一次", "description": "你周围 500 码内有敌人时，潜鲨一齐扑咬，每条造成 {值} 点召唤基础伤害。每潜游 1 秒，伤害提高 15%，最多提高 60%。身边最多有 3 条潜鲨，满员后再召唤时，最早的潜鲨会扑向本次命中的敌人。"}, "enabled": false},
-      {"id": "sirenSong", "name": "海妖之歌", "stat": "manifestationDamage", "base": 35, "trigger": {"kind": "mechanic", "when": "每累计受到 10 点治疗（含溢出）", "description": "获得 1 秒潮歌，最多积存 10 秒。潮歌期间，你的显化伤害提高 {值}。"}, "enabled": false},
+      {"id": "sirenSong", "name": "海妖之歌", "stat": "crit", "base": 12, "trigger": {"kind": "mechanic", "when": "每累计受到 10 点治疗（含溢出）", "description": "获得 1 秒潮歌，最多积存 10 秒。潮歌期间，暴击率提高 {值} 个百分点。"}, "enabled": false},
       {"id": "tideTorpedo", "name": "潮雷", "stat": "strike", "base": 120, "trigger": {"kind": "mechanic", "when": "你的武器攻击造成远程伤害时，每 3 秒最多一次", "description": "从身旁发射一枚追踪目标的鱼雷，命中后爆炸，对目标及附近敌人造成 {值} 点远程伤害。"}, "enabled": false}
     ],
     "Dungeon": [
       {"id": "forbiddenPages", "name": "禁书残页", "stat": "magicSummonDamage", "base": 30, "trigger": {"kind": "mechanic", "when": "每累计消耗 20 点魔力（包括噬魔虫群吞噬的魔力）", "description": "获得 1 层禁忌知识，最多 10 层。每层等量提高魔法伤害和召唤伤害，满层时各提高 {值}。连续 8 秒未消耗魔力后，每秒失去 1 层。"}, "enabled": true},
-      {"id": "forbiddenGrimoire", "name": "禁术抄本", "stat": "manifestationDamage", "base": 30, "trigger": {"kind": "mechanic", "when": "诅咒：你的武器攻击造成的伤害降低 15%", "description": "你的显化伤害提高 {值}，并额外享受魔法伤害加成。"}, "enabled": false},
+      {"id": "forbiddenGrimoire", "name": "禁术抄本", "stat": "crit", "base": 10, "trigger": {"kind": "mechanic", "when": "诅咒：生命上限降低 10%", "description": "你的持续伤害可以暴击，基础暴击率为 {值}%，并享受你所有伤害类型中最高的暴击率加成。"}, "enabled": false},
       {"id": "nightsEdge", "name": "永夜之刃", "stat": "strike", "base": 100, "trigger": {"kind": "mechanic", "when": "你的武器攻击造成近战伤害时，每隔一段时间可发动一次", "description": "以命中的敌人为中心，随机对范围内的多个目标发动永夜斩击，每道斩击造成 {值} 点近战伤害。"}, "enabled": false}
     ],
     "Sky": [
@@ -108,6 +108,8 @@
     ]
   },
   "prismatic": [
-    {"id": "loneKing", "name": "孤王", "stat": "summon", "base": 180, "trigger": {"kind": "mechanic", "when": "你的骸骨君王不在场时", "description": "献祭你新召出的临时召唤物，每只积累 1 层。满 8 层时消耗全部层数，召唤骸骨君王为你作战 15 秒，每次挥剑造成 {值} 点召唤伤害。君王在场时，你的临时召唤物照常出场。"}, "enabled": false}
+    {"id": "loneKing", "name": "孤王", "stat": "summon", "base": 180, "trigger": {"kind": "mechanic", "when": "你的骸骨君王不在场时", "description": "献祭你新召出的临时召唤物，每只积累 1 层。满 8 层时消耗全部层数，召唤骸骨君王为你作战 15 秒，每次挥剑造成 {值} 点召唤伤害。君王在场时，你的临时召唤物照常出场。"}, "enabled": false},
+    {"id": "fixedStar", "name": "恒星", "stat": "conditionalFloor", "base": 25, "trigger": {"kind": "mechanic", "when": "每装备一种有触发条件的无相铭牌", "description": "所有这类铭牌的最低生效比例提高 {值}，最多 100%。正常触发时取较高值。"}, "enabled": false},
+    {"id": "blackSun", "name": "黑日", "stat": "strike", "base": 30, "trigger": {"kind": "mechanic", "when": "同一敌人身上有至少 3 种你施加的持续伤害时", "description": "每次发作为头顶的黑日充能 1 点。充满 12 点后，黑日向目标射出贯穿光束，每 0.25 秒造成 {值} 点伤害，伤害类型与你伤害加成最高的职业一致。照射期间每秒消耗 6 点能量，仍可充能，耗尽时停止照射。"}, "enabled": false}
   ]
 }

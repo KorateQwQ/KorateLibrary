@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { chargedAttackBonus, condition, environmentNames, mechanicText, problem, projectProblem, range, strength, value } from './model.mjs';
+import { attribute, chargedAttackBonus, condition, conditionalFloor, environmentNames, format, mechanicGroups, mechanicText, problem, projectProblem, range, strength, value } from './model.mjs';
 import { changes, environmentSection, readProject, root, section, serialize, writeChanges } from './sync.mjs';
 import { editorServer } from './server.mjs';
 
@@ -30,6 +30,44 @@ test('实际项目可往返保存，文档和试抽已同步',()=>{
   assert.deepEqual(JSON.parse(serialize(p.data)),p.data);
   assert.deepEqual(JSON.parse(serialize(p.environments)),p.environments);
   assert.deepEqual(changes(p).map(([file])=>file),[]);
+});
+
+test('无相、环境和棱彩的牌面不显示内部流派名，包括未启用的试算稿',()=>{
+  const {data,environments}=readProject();
+  for (const [pool,effects] of [[data,data.effects],[environments,Object.values(mechanicGroups(environments)).flat()]]) {
+    for (const effect of effects) {
+      const parts=[effect.name,attribute(pool,effect),condition(effect)];
+      if (effect.trigger.kind==='mechanic') parts.push(mechanicText(pool,effect,value(pool,effect,7,100)));
+      assert.doesNotMatch(parts.join(' '),/显化/,effect.id);
+    }
+  }
+});
+
+test('潮歌等环境暴击率只乘品质，无相池保留原曲线',()=>{
+  const data=structuredClone(envSample);
+  const song=Object.assign(data.pools.Ocean[0],{stat:'crit',base:12,trigger:{kind:'mechanic',when:'潮歌期间',description:'暴击率提高 {值} 个百分点。'}});
+  for (const level of [1,7,17,27]) {
+    assert.deepEqual([80,100,120].map(q=>value(data,song,level,q)),[10,12,14]);
+    assert.equal(mechanicText(data,song,value(data,song,level,100)),'暴击率提高 12 个百分点。');
+  }
+  assert.deepEqual([1,7,17].map(l=>value(sample,sample.effects[1],l,100)),[2,6,12]);
+});
+
+test('恒星的每种保底比例不随品质或共鸣变化，棱彩不进入环境试抽',()=>{
+  const data=structuredClone(envSample);
+  data.stats.conditionalFloor={label:'每种无相的保底比例',unit:'percent'};
+  const star={id:'fixedStar',name:'恒星',stat:'conditionalFloor',base:25,enabled:false,
+    trigger:{kind:'mechanic',when:'装备条件型无相铭牌',description:'每种提供 {值} 的保底比例。'}};
+  data.prismatic=[star];
+  assert.equal(problem(data,true),'');
+  for (const level of [1,7,17,27]) {
+    assert.equal(range(data,star,level),'25%');
+    for (const q of [70,100,130]) assert.equal(value(data,star,level,q),25);
+  }
+  assert.doesNotMatch(environmentSection(data),/恒星/);
+  assert.deepEqual([0,1,2,3,4,5].map(n=>conditionalFloor(value(data,star,17,70),n)),[0,25,50,75,100,100]);
+  star.base=20;
+  assert.equal(conditionalFloor(value(data,star,1,130),4),80);
 });
 
 test('环境池逐一对应游戏的铭牌类型，试抽仅含本池启用词条',()=>{
@@ -114,21 +152,36 @@ test('临时召唤数量的基础加成只随品质改变，不能套用召唤�
   assert.match(environmentSection(data),/临时召唤数量加成[^。，]*不乘共鸣/);
 });
 
-test('显化增伤和异常加速只看品质，诅咒代价不随试算等级和品质变化',()=>{
+test('黑日随最高职业增伤选择直伤类型，单张预览按共鸣和品质显示每段基础伤害',()=>{
+  const {environments:data}=readProject();
+  const beam=data.prismatic.find(e=>e.id==='blackSun');
+  assert.equal(beam.stat,'strike');
+  const text=mechanicText(data,beam,value(data,beam,7,100));
+  assert.match(text,/伤害加成最高的职业/);
+  assert.doesNotMatch(text,/点(魔法|近战|远程|召唤|持续)伤害|所持武器/);
+  assert.ok(text.includes(format(data,beam,value(data,beam,7,100))+' 点伤害'));
+});
+
+test('抄本和焚魂契约只按品质提高收益，代价固定，射线每段直伤按共鸣成长',()=>{
   const data=structuredClone(envSample);
-  data.stats.manifestationDamage={label:'显化伤害加成',unit:'percent'};
   data.stats.afflictionSpeed={label:'异常结算速度加成',unit:'percent'};
+  data.stats.strike={label:'追加伤害',unit:'points'};
   const [book,contract]=data.pools.Dungeon;
-  Object.assign(book,{stat:'manifestationDamage',base:30,trigger:{kind:'mechanic',when:'诅咒',description:'武器伤害降低 15%，显化伤害提高 {值}。'}});
+  Object.assign(book,{stat:'crit',base:10,trigger:{kind:'mechanic',when:'诅咒：生命上限降低 10%',description:'持续伤害基础暴击率为 {值}%。'}});
   Object.assign(contract,{stat:'afflictionSpeed',base:35,trigger:{kind:'mechanic',when:'诅咒',description:'受到的治疗量降低 40%，结算速度提高 {值}。'}});
+  const beam={id:'beam',name:'光束',stat:'strike',base:30,enabled:false,trigger:{kind:'mechanic',when:'充满 12 点',description:'每 0.25 秒造成 {值} 点伤害。'}};
+  data.prismatic=[beam];
   assert.equal(problem(data,true),'');
   for (const level of [1,7,17,27]) {
-    assert.equal(range(data,book,level),'21～39%');
+    assert.equal(range(data,book,level),'7～13');
     assert.deepEqual([80,100,120].map(q=>value(data,contract,level,q)),[28,35,42]);
     assert.equal(mechanicText(data,contract,value(data,contract,level,120)),'受到的治疗量降低 40%，结算速度提高 42%。');
-    assert.equal(mechanicText(data,book,value(data,book,level,80)),'武器伤害降低 15%，显化伤害提高 24%。');
+    assert.equal(condition(book),'诅咒：生命上限降低 10%');
+    assert.equal(mechanicText(data,book,value(data,book,level,80)),'持续伤害基础暴击率为 8%。');
   }
-  assert.match(environmentSection(data),/显化伤害加成、异常结算速度加成[^。，]*不乘共鸣/);
+  assert.deepEqual([1,7,17].map(l=>value(data,beam,l,100)),[12,30,60]);
+  assert.equal(mechanicText(data,beam,value(data,beam,7,120)),'每 0.25 秒造成 36 点伤害。');
+  assert.match(environmentSection(data),/异常结算速度加成[^。，]*暴击率加成[^。，]*不乘共鸣/);
 });
 
 test('复合和距离增伤、额外跳伤比例只看品质，独立远程攻击按单发成长',()=>{
