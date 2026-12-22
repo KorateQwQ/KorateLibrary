@@ -1,0 +1,158 @@
+global using Microsoft.Xna.Framework;
+global using Microsoft.Xna.Framework.Graphics;
+global using static System.MathF;
+using System.Diagnostics;
+
+record Plaque(string Name, string Icon, string Palette, string Kind, string Place, string[] Lines,int StarOffset);
+record Samples(int Level, int Quality, Plaque[] Prism, Plaque[] Environment, Plaque[] Papers);
+enum Scenario { Starfall, Pickup, Trial, ItemPickup }
+enum Step { Opening, Browse, AtSite, Claiming, Inspect, Closing, Closed }
+
+// The live player samples wall time exactly once per update. Offline replay instead
+// injects elapsed time into the same state machine at explicit cue boundaries.
+sealed class UiClock
+{
+    long? previous;
+    public void Reset() => previous = null;
+    public float Sample(bool visible)
+    {
+        if (!visible) { Reset(); return 0; }
+        long now = Stopwatch.GetTimestamp();
+        long? last = previous;
+        previous = now;
+        return last.HasValue ? (float)Stopwatch.GetElapsedTime(last.Value, now).TotalSeconds : 0;
+    }
+}
+
+readonly record struct Layout(int Width, int Height, float UiScale)
+{
+    public static float CardWidth => 384;
+    public static float CardHeight => 512;
+    public static float Gap => 46;
+    public static float Lift => 18;
+    public static float CutCorner => 23;
+    static float MinimumHeight => 880;
+    public static float ActionY => 339;
+    public static Vector2 Button => new(260,58);
+    public float Scale => Min(UiScale,Min(Width/(3*CardWidth+4*Gap),Height/MinimumHeight));
+    public Vector2 Center => new(Width*.5f, Height*.5f);
+    public static float X(int index) => (index-1)*(CardWidth+Gap);
+    public Vector2 Local(Vector2 pixel) => (pixel-Center)/Scale;
+    public bool Action(Vector2 pixel)
+    {
+        var p=Local(pixel)-new Vector2(0,ActionY);
+        return Abs(p.Y)<=Button.Y/2 && Abs(p.X)<=Button.X/2-Abs(p.Y)*.65f;
+    }
+    public int Card(Vector2 pixel, Sequence s)
+    {
+        var p=Local(pixel);
+        for(int i=0;i<3;i++) {
+            float dx=CardWidth/2-Abs(p.X-X(i)),dy=CardHeight/2-Abs(p.Y+Lift*s.Focus(i));
+            if(dx>=0 && dy>=0 && dx+dy>=CutCorner) return i;
+        }
+        return -1;
+    }
+}
+
+sealed class Sequence(Samples samples)
+{
+    public static float Flip => .78f;
+    public static float Stagger => .115f;
+    public static float PickupLead => .38f;
+    public static float Charge => .2f;
+    public static float Dissolve => .42f;
+    public static float Fly => .53f;
+    public static float Arrival => Charge+Fly;
+    public static float Settle => .45f;
+    public static float CloseTime => .72f;
+    public static float FocusTime => .16f;
+    public static float PromptTime => .18f;
+    public bool IsPickup => Mode is Scenario.Pickup or Scenario.ItemPickup;
+    public float Intro => Flip+(IsPickup ? PickupLead : Stagger*2);
+    public Scenario Mode { get; private set; }
+    public Step Phase { get; private set; }
+    public float Age { get; private set; }
+    public float Time { get; private set; }
+    public int Index { get; private set; }
+    public bool ButtonHot { get; set; }
+    readonly float[] focus=new float[3];
+    public float Focus(int i) => focus[i]*focus[i]*(3-2*focus[i]);
+    public float SkyTime { get; private set; }
+    public float Dim { get; private set; }
+    public Plaque[] Cards => Mode==Scenario.Starfall ? samples.Prism : samples.Environment;
+    int paperIndex=Array.FindIndex(samples.Papers,p=>p.Icon=="divineSword");
+    public Plaque Pick => Mode==Scenario.ItemPickup ? samples.Papers[paperIndex] : Cards[Index];
+    public string Meta { get; } = $"共鸣 {samples.Level} 级   ·   品质 {samples.Quality}%";
+    public bool ShowsButton => Phase is Step.Browse or Step.AtSite or Step.Inspect;
+    public bool CanAct => ShowsButton && Age>=PromptTime;
+    public string Action => Phase switch {
+        Step.Browse => Mode == Scenario.Starfall ? "前往"+Pick.Place : "选择铭牌",
+        Step.AtSite => "确认领取",
+        Step.Inspect => "收起",
+        _ => ""
+    };
+    void Start(Step next)
+    {
+        if(next==Step.Closing) closingSingle=Phase==Step.Inspect;
+        Phase=next; Age=0; ButtonHot=false;
+    }
+    public void Open(Scenario mode)
+    {
+        Mode=mode; Index=1; Time=Dim=0; Array.Clear(focus);
+        Start(Step.Opening);
+    }
+    public void ShowPickup(bool itemStyle)
+    {
+        var mode=itemStyle?Scenario.ItemPickup:Scenario.Pickup;
+        // F2/F4 always compare the same sword. R repeats the currently displayed card.
+        paperIndex=Array.FindIndex(samples.Papers,p=>p.Icon=="divineSword");
+        if(IsPickup && Phase==Step.Inspect) Mode=mode;
+        else Open(mode);
+    }
+    public void Shift(int direction)
+    {
+        if(Mode==Scenario.ItemPickup && Phase==Step.Inspect)
+            paperIndex=(paperIndex+direction+samples.Papers.Length)%samples.Papers.Length;
+        else if(Phase==Step.Browse) Hover((Index+direction+Cards.Length)%Cards.Length);
+    }
+    public void Hover(int index)
+    {
+        if(Phase==Step.Browse && index is >=0 and <3) Index=index;
+    }
+    public void Advance()
+    {
+        if(Phase==Step.Closed) { Open(Mode); return; }
+        if(!CanAct) return;
+        if(Phase==Step.Browse) Start(Step.AtSite);
+        else if(Phase==Step.AtSite) Start(Step.Claiming);
+        else if(Phase==Step.Inspect) Start(Step.Closing);
+    }
+    public void Back()
+    {
+        if(Phase==Step.AtSite) Start(Step.Browse);
+        else if(Phase is Step.Inspect or Step.Browse) Start(Step.Closing);
+    }
+    public bool Single => IsPickup || Phase==Step.Inspect || (Phase==Step.Closing && closingSingle);
+    bool closingSingle;
+    public void Tick(float elapsed)
+    {
+        if(elapsed<0 || !float.IsFinite(elapsed)) throw new ArgumentOutOfRangeException(nameof(elapsed));
+        SkyTime+=elapsed;
+        Time+=elapsed;
+        Age+=elapsed;
+        if(Phase==Step.Opening && Age>=Intro) {
+            float remaining=Age-Intro;
+            Start(IsPickup ? Step.Inspect : Step.Browse);
+            elapsed=Age=remaining;
+        }
+        if(Phase==Step.Claiming && Age>=Arrival+Settle) {
+            float remaining=Age-Arrival-Settle;
+            Start(Step.Inspect); Age=remaining;
+        }
+        if(Phase==Step.Closing && Age>=CloseTime) Start(Step.Closed);
+        if(Phase is Step.Browse or Step.AtSite) {
+            Dim=Math.Clamp(Dim+(Phase==Step.AtSite?1:-1)*elapsed/FocusTime,0,1);
+            for(int i=0;i<3;i++) focus[i]=Math.Clamp(focus[i]+(i==Index?1:-1)*elapsed/FocusTime,0,1);
+        }
+    }
+}

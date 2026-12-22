@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } fro
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { attribute, chargedAttackBonus, condition, conditionalFloor, environmentNames, format, manaSwarm, mechanicGroups, mechanicText, problem, projectProblem, range, strength, value } from './model.mjs';
-import { changes, environmentSection, readProject, root, section, serialize, writeChanges } from './sync.mjs';
+import { changes, environmentSection, readProject, root, section, serialize, wikiCatalog, writeChanges } from './sync.mjs';
 import { editorServer } from './server.mjs';
 
 // 独立样本，实际改名、增删词条和调基准值时不需要同步修改测试。
@@ -36,12 +36,14 @@ test('噬魔虫群按余量分档，400 封顶，灰之魔女仅切换资源和�
 });
 
 test('虫群的每轮上限随共鸣与品质变化，灰之魔女的预览不改普通卡面',()=>{
-  const effect={...envSample.pools.Corruption[0],id:'manaSwarm',base:180};
+  const data=structuredClone(envSample);
+  data.stats.summon={label:'召唤基础伤害',unit:'points'};
+  const effect={...data.pools.Corruption[0],id:'manaSwarm',stat:'summon',base:180};
   for (const [level,q,cap] of [[1,100,72],[7,100,180],[17,100,360],[17,120,432]]) {
-    assert.equal(manaSwarm(value(envSample,effect,level,q),800).damage,cap);
+    assert.equal(manaSwarm(value(data,effect,level,q),800).damage,cap);
   }
-  assert.match(mechanicText(envSample,effect,180,true),/^吞噬最大魔力的 10%（最多 40 点）/);
-  assert.match(mechanicText(envSample,effect,180),/^吞噬当前魔力的 20%（最多 80 点）/);
+  assert.match(mechanicText(data,effect,180,true),/^吞噬最大魔力的 10%（最多 40 点）/);
+  assert.match(mechanicText(data,effect,180),/^吞噬当前魔力的 20%（最多 80 点）/);
 });
 
 test('实际项目可往返保存，文档和试抽已同步',()=>{
@@ -49,6 +51,23 @@ test('实际项目可往返保存，文档和试抽已同步',()=>{
   assert.deepEqual(JSON.parse(serialize(p.data)),p.data);
   assert.deepEqual(JSON.parse(serialize(p.environments)),p.environments);
   assert.deepEqual(changes(p).map(([file])=>file),[]);
+});
+
+test('图鉴按棱彩、十个环境、普通收录全部铭牌，各档数值与单张预览相同',()=>{
+  const {data,environments}=readProject();
+  const {levels,cards,special,ordinary}=wikiCatalog(data,environments);
+  const effects=[...environments.prismatic,...Object.values(environments.pools).flat(),...data.effects];
+  assert.deepEqual(cards.map(card=>card.id),effects.map(e=>e.id));
+  for (const [i,e] of effects.entries()) {
+    const pool=data.effects.includes(e) ? data : environments;
+    const qualities=pool===data ? ordinary : special;
+    assert.equal(cards[i].when,condition(e));
+    for (const [j,level] of levels.entries()) for (const [k,q] of qualities.entries()) {
+      const v=value(pool,e,level,q);
+      assert.equal(cards[i].values[j][k],format(pool,e,v));
+      if (cards[i].text) assert.equal(cards[i].text.replace('{值}',cards[i].values[j][k]),mechanicText(pool,e,v));
+    }
+  }
 });
 
 test('无相、环境和棱彩的牌面不显示内部流派名，包括未启用的试算稿',()=>{
@@ -329,6 +348,7 @@ function testProject() {
   const dir=mkdtempSync(join(out,'test-'));
   mkdirSync(join(dir,'Tools/RunePlaqueBalance'),{recursive:true});
   mkdirSync(join(dir,'Tools/RunePlaquePixel'));
+  mkdirSync(join(dir,'Tools/RunePlaqueWiki'));
   const plan=join(dir,'肉鸽系统策划案.md');
   writeFileSync(join(dir,'Tools/RunePlaqueBalance/formless.json'),serialize(sample));
   writeFileSync(join(dir,'Tools/RunePlaqueBalance/environments.json'),serialize(envSample));
@@ -387,6 +407,7 @@ test('常驻编辑器按新规则读取空池、添加首条、停用最后一�
   const final=readProject(dir);
   assert.match(final.document,/神圣（暂无候选）/);
   assert.doesNotMatch(final.envSnapshot,/神圣效果0|海洋效果/);
+  assert.match(readFileSync(final.catalog,'utf8'),/神圣效果0/);
   assert.deepEqual(changes(final),[]);
 
   // 只修改同步模板也要生效，不能依赖下一次改动校验规则。
@@ -476,6 +497,7 @@ test('旧配置可单独录入和修改棱彩，不改变试抽，保存时不�
   const after=readProject(dir);
   assert.equal(after.environments.prismatic[0].base,180);
   assert.equal(after.envSnapshot,before.envSnapshot);
+  assert.match(readFileSync(after.catalog,'utf8'),/棱彩样本/);
   assert.equal(after.document,before.document);
   delete revised.environments.prismatic;
   assert.equal((await put(revised)).status,422);

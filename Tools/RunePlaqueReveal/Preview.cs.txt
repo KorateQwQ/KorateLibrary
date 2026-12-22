@@ -1,0 +1,271 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Xna.Framework.Input;
+using SDL2;
+
+var home=AppContext.BaseDirectory;
+AppDomain.CurrentDomain.UnhandledException+=(_,error)=>
+    File.WriteAllText(Path.Combine(home,"error.log"),error.ExceptionObject.ToString());
+var mode=args.FirstOrDefault()??"--play";
+if(mode is not ("--play" or "--check" or "--smoke")) throw new ArgumentException(mode);
+if(mode=="--check") Console.OutputEncoding=System.Text.Encoding.UTF8;
+var samples=JsonSerializer.Deserialize<Samples>(File.ReadAllText(Path.Combine(home,"Art","cards.json")));
+float scale=args.Length>1?float.Parse(args[1],CultureInfo.InvariantCulture):1;
+using var host=new Preview(samples,mode,scale,args.ElementAtOrDefault(2));
+if(mode=="--play") host.Run();
+else {
+    host.RunOneFrame();
+    if(!host.Completed) throw new InvalidOperationException("离线预览未完成");
+}
+
+sealed class Preview : Game
+{
+    readonly string encoder;
+    static string Output => Path.GetFullPath("..",AppContext.BaseDirectory);
+    readonly bool play,smoke;
+    readonly float scale;
+    readonly Samples samples;
+    Sequence scene;
+    readonly UiClock clock=new();
+    KeyboardState keys;
+    MouseState mouse;
+    Renderer painter;
+    static int WindowWidth => 1280;
+    static int WindowHeight => 720;
+    public bool Completed { get; private set; }
+    Layout Screen => new(GraphicsDevice.Viewport.Width,GraphicsDevice.Viewport.Height,scale);
+
+    public Preview(Samples samples,string mode,float scale,string encoder)
+    {
+        if(!float.IsFinite(scale) || scale<=0) throw new ArgumentOutOfRangeException(nameof(scale));
+        this.samples=samples; this.scale=scale; this.encoder=encoder;
+        play=mode=="--play"; smoke=mode=="--smoke";
+        scene=new(samples); scene.Open(Scenario.Starfall);
+        _=new GraphicsDeviceManager(this){PreferredBackBufferWidth=WindowWidth,PreferredBackBufferHeight=WindowHeight,
+            GraphicsProfile=GraphicsProfile.HiDef,SynchronizeWithVerticalRetrace=play};
+        if(!play) { SDL.SDL_HideWindow(Window.Handle); EnsureHidden(); }
+        Window.Title="铭牌 · 星陨与拾取（独立预览）";
+        Window.AllowUserResizing=play;
+        IsMouseVisible=play; IsFixedTimeStep=false;
+        Activated+=(_,_)=>clock.Reset(); Deactivated+=(_,_)=>clock.Reset();
+    }
+
+    void EnsureHidden()
+    {
+        var flags=(SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if(!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException($"离线窗口意外可见：{flags}");
+    }
+    protected override void LoadContent()
+    {
+        if(!play) EnsureHidden();
+        painter=new Renderer(this,AppContext.BaseDirectory,Path.Combine(AppContext.BaseDirectory,"Art"),samples);
+    }
+    protected override void UnloadContent() => painter?.Dispose();
+
+    static void LiveUpdate(Sequence sequence,UiClock timer,GameTime _,bool active) => sequence.Tick(timer.Sample(active));
+
+    protected override void Update(GameTime time)
+    {
+        if(!play) return;
+        var flags=(SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        bool active=IsActive && (flags&(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN|SDL.SDL_WindowFlags.SDL_WINDOW_MINIMIZED))==0;
+        LiveUpdate(scene,clock,time,active);
+        Input(Screen,Keyboard.GetState(),Mouse.GetState(),active);
+    }
+    void Input(Layout layout,KeyboardState k,MouseState m,bool active)
+    {
+        bool Press(Keys key)=>k.IsKeyDown(key)&&keys.IsKeyUp(key);
+        bool click=m.LeftButton==ButtonState.Pressed && mouse.LeftButton==ButtonState.Released;
+        var p=new Vector2(m.X,m.Y);
+        if(active) {
+            var hit=layout.Card(p,scene);
+            if(m.X!=mouse.X || m.Y!=mouse.Y || click) scene.Hover(hit);
+            scene.ButtonHot=scene.CanAct && layout.Action(p);
+            if(Press(Keys.F1)) scene.Open(Scenario.Starfall);
+            else if(Press(Keys.F2)) scene.ShowPickup(false);
+            else if(Press(Keys.F3)) scene.Open(Scenario.Trial);
+            else if(Press(Keys.F4)) scene.ShowPickup(true);
+            else if(Press(Keys.R)) scene.Open(scene.Mode);
+            else if(Press(Keys.Escape) || (m.RightButton==ButtonState.Pressed && mouse.RightButton==ButtonState.Released)) {
+                if(scene.Phase==Step.Closed) Exit(); else scene.Back();
+            }
+            else if(Press(Keys.Left)) scene.Shift(-1);
+            else if(Press(Keys.Right)) scene.Shift(1);
+            else if(Press(Keys.Enter) || click && (scene.ButtonHot || (scene.Phase==Step.Browse && hit>=0))) scene.Advance();
+        }
+        keys=k; mouse=m;
+    }
+    protected override void Draw(GameTime time)
+    {
+        if(play) { painter.Draw(scene,Screen,true); return; }
+        EnsureHidden();
+        Check();
+        // Exercise the real back buffer and key hints without taking the Run() show-window path.
+        painter.Draw(scene,Screen,true);
+        EnsureHidden();
+        if(smoke) { Completed=true; return; }
+        ExportSheets();
+        foreach(var layout in new[]{new Layout(1920,1080,1),new(1366,768,1),new(1920,1080,1.125f),new(3840,2160,2)}) {
+            scene=new Sequence(samples);
+            using var canvas=new RenderTarget2D(GraphicsDevice,layout.Width,layout.Height);
+            string label=$"{layout.Width}-{layout.UiScale:0.###}";
+            void Shot(string name,bool controls=false,bool compare=false) {
+                Paint(canvas,layout,controls,compare);
+                using var png=File.Create(Path.Combine(Output,name+"-"+label+".png"));
+                canvas.SaveAsPng(png,canvas.Width,canvas.Height);
+            }
+            scene.Open(Scenario.Starfall);scene.Tick(.46f);Shot("deal");
+            scene.Tick(1.1f);Shot("choice");
+            scene.Hover(0);scene.Tick(.4f);scene.Advance();scene.Tick(.32f);Shot("confirm");
+            scene.Advance();scene.Tick(.32f);Shot("release");scene.Tick(1.35f);Shot("taken");
+            scene.Open(Scenario.Pickup);scene.Tick(1.6f);Shot("view");
+            scene.ShowPickup(true);Shot("item");
+            if(layout.Width==1920 && layout.UiScale==1) Shot("compare",compare:true);
+            for(int i=0;i<samples.Papers.Length;i++) {
+                scene.Shift(1);
+                if(layout.Width==1920 && layout.UiScale==1 || scene.Pick.Icon is "forbiddenPages" or "starRain" or "sharkAmbush")
+                    Shot(scene.Pick.Icon,true);
+                else Paint(canvas,layout,true);
+            }
+            scene.Open(Scenario.Trial);scene.Tick(1.7f);Shot("trial",true);
+            if(layout.Width==1366) {
+                scene.Hover(2);scene.Tick(.3f);scene.Advance();scene.Tick(.25f);scene.Advance();scene.Tick(1.4f);Shot("trial-result");
+            }
+            Console.WriteLine($"PASS {layout.Width}×{layout.Height} @ {layout.UiScale} / 实际倍率 {layout.Scale:0.###}");
+        }
+        if(encoder!=null) {
+            Movie("reveal.mp4",Scenario.Starfall,660,frame=>{
+                switch(frame) {
+                    case 103: scene.Hover(0); break;
+                    case 156: case 224: case 373: case 603: scene.Advance(); break;
+                    case 432: scene.Open(Scenario.Pickup); break;
+                }
+            });
+            Movie("item.mp4",Scenario.ItemPickup,300,frame=>{ if(frame==248) scene.Advance(); });
+        }
+        EnsureHidden(); Completed=true;
+    }
+
+    void ExportSheets()
+    {
+        // Never allocate a supersampled render target as tall as the entire catalogue.
+        var dir=Directory.CreateDirectory(Path.Combine(Output,"Sheets"));
+        var rows=samples.Papers.GroupBy(c=>c.Palette).SelectMany(g=>g.Chunk(Renderer.Columns));
+        var layout=Renderer.SheetSize;
+        using var target=new RenderTarget2D(GraphicsDevice,layout.Width,layout.Height);
+        int page=0;
+        foreach(var sheet in rows.Chunk(Renderer.Rows)) {
+            EnsureHidden();
+            painter.Draw(scene,layout,false,target,sheet:sheet);
+            EnsureHidden();
+            using var png=File.Create(Path.Combine(dir.FullName,$"{++page:D2}.png"));
+            target.SaveAsPng(png,target.Width,target.Height);
+        }
+        Console.WriteLine($"PASS {samples.Papers.Length} 张环境牌，{page} 页");
+    }
+
+    void Paint(RenderTarget2D canvas,Layout layout,bool controls,bool compare=false)
+    {
+        EnsureHidden();painter.Draw(scene,layout,controls,canvas,compare);EnsureHidden();
+    }
+
+    static void Require(bool ok,string label)
+    {
+        if(!ok) throw new InvalidOperationException(label);
+    }
+    void Check()
+    {
+        var s=new Sequence(samples);s.Open(Scenario.Starfall);
+        var watch=new UiClock();var zero=new GameTime();var tiny=new GameTime(TimeSpan.Zero,TimeSpan.FromTicks(1));
+        var real=Stopwatch.StartNew();
+        LiveUpdate(s,watch,zero,true);
+        foreach(var cached in new[]{zero,tiny,tiny,zero}) { Thread.Sleep(12); LiveUpdate(s,watch,cached,true); }
+        Require(s.Time>=.035 && Abs(s.Time-(float)real.Elapsed.TotalSeconds)<.03,"墙钟不应复用缓存帧间隔");
+        float saved=s.Time;LiveUpdate(s,watch,tiny,false);Thread.Sleep(22);LiveUpdate(s,watch,tiny,true);
+        Require(s.Time==saved,"失焦时间进入动画");
+        var screen=new Layout(WindowWidth,WindowHeight,1);
+        void Click(Vector2 p) {
+            var point=screen.Center+p*screen.Scale;
+            foreach(var state in new[]{ButtonState.Pressed,ButtonState.Pressed,ButtonState.Released})
+                Input(screen,default,new MouseState((int)point.X,(int)point.Y,0,state,0,0,0,0),true);
+        }
+        scene.Tick(2);
+        Click(new Vector2(Layout.X(0),0));
+        Require(scene.Index==0 && scene.Phase==Step.AtSite,"点选未能锁定第一张牌");
+        Input(screen,new KeyboardState(Keys.Escape),default,true);
+        Input(screen,default,default,true);
+        scene.Tick(.25f);Input(screen,new KeyboardState(Keys.Right),default,true);
+        Require(scene.Phase==Step.Browse && scene.Index==1,"返回和方向键选择失败");
+        Click(new Vector2(Layout.X(2),0));scene.Tick(.25f);Click(new Vector2(0,Layout.ActionY));
+        Require(scene.Index==2 && scene.Phase==Step.Claiming,"确认未领取右侧倒影");
+        Input(screen,new KeyboardState(Keys.F2),default,true);scene.Tick(2);
+        Require(scene.Phase==Step.Inspect && scene.Mode==Scenario.Pickup,"F2 未切换单张");
+        float reading=scene.Age;
+        var card=scene.Pick;
+        Input(screen,new KeyboardState(Keys.F4),default,true);
+        Require(scene.Mode==Scenario.ItemPickup && scene.Age==reading && scene.Pick.Name==card.Name &&
+            scene.Pick.Lines.SequenceEqual(card.Lines),"F4 切换时重置了阅读状态");
+        Input(screen,new KeyboardState(Keys.F2),default,true);
+        Require(scene.Mode==Scenario.Pickup && scene.Age==reading && scene.Pick==card,"F2 未保留同一次拾取");
+        Input(screen,new KeyboardState(Keys.F3),default,true);scene.Tick(2);
+        Require(scene.Phase==Step.Browse && scene.Mode==Scenario.Trial,"F3 未切换环境试选");
+        Input(screen,new KeyboardState(Keys.F4),default,true);scene.Tick(2);
+        Require(scene.Mode==Scenario.ItemPickup && scene.Phase==Step.Inspect && scene.Pick.Icon=="divineSword","F4 未直接拾取神圣之剑");
+        var seen=new HashSet<string>();
+        for(int i=0;i<samples.Papers.Length;i++) {
+            Input(screen,new KeyboardState(Keys.Right),default,true);
+            var current=scene.Pick;
+            Require(seen.Add(current.Icon) && scene.Phase==Step.Inspect,"环境切换未更新图标");
+            Input(screen,new KeyboardState(Keys.R),default,true);
+            Require(scene.Mode==Scenario.ItemPickup && scene.Phase==Step.Opening && scene.Pick==current,"重播丢失选中的牌");
+            scene.Tick(.24f);painter.Draw(scene,screen,true);EnsureHidden();
+            scene.Tick(2);painter.Draw(scene,screen,true);EnsureHidden();
+        }
+        Require(scene.Pick.Icon=="divineSword" && seen.SetEquals(samples.Papers.Select(p=>p.Icon)),"环境牌未完整循环");
+        Input(screen,new KeyboardState(Keys.Left),default,true);
+        int sword=Array.FindIndex(samples.Papers,p=>p.Icon=="divineSword");
+        Require(scene.Pick==samples.Papers[(sword+samples.Papers.Length-1)%samples.Papers.Length],"向左切换未返回上一张牌");
+        Input(screen,new KeyboardState(Keys.F4),default,true);
+        foreach(var mode in Enum.GetValues<Scenario>()) {
+            for(int i=0;i<3;i++) {
+                s.Open(mode);s.Advance();Require(s.Phase==Step.Opening,"开场误选");s.Tick(s.Intro+.3f);
+                if(!s.IsPickup) {
+                    s.Hover(i);s.Tick(.3f);
+                    foreach(var view in new[]{new Layout(1366,768,1),new(1920,1080,1.125f),new(3840,2160,2)}) {
+                        Require(view.Card(view.Center+new Vector2(Layout.X(i),0)*view.Scale,s)==i,"卡片命中");
+                        Require(view.Action(view.Center+new Vector2(0,Layout.ActionY)*view.Scale),"领取按钮命中");
+                        Require(view.Card(view.Center+new Vector2(Layout.X(0)/2,0)*view.Scale,s)<0,"间隔误选");
+                    }
+                    s.Advance();s.Hover((i+1)%3);s.Advance();Require(s.Phase==Step.AtSite,"连击误领");s.Back();
+                    Require(s.Phase==Step.Browse && s.Index==i,"返回不能改选或领奖");
+                    s.Tick(.3f);s.Advance();s.Tick(.3f);s.Advance();s.Back();s.Advance();s.Tick(2);
+                    Require(s.Index==i,"领取动画被打断");
+                } else Require(s.Pick.Icon==(mode==Scenario.Pickup?"wingedSword":"divineSword"),"拾取不应出现候选");
+                Require(s.Phase==Step.Inspect && s.Single,"展示单张铭牌");s.Tick(300);
+                Require(s.Phase==Step.Inspect,"阅读不能超时");s.Back();s.Tick(1);Require(s.Phase==Step.Closed,"收起");
+            }
+        }
+        Console.WriteLine($"PASS 独立时钟、失焦、三条路径、确认/返回、命中、持续阅读与收起、F2/F4 切换、{seen.Count} 张环境牌循环与重播");
+    }
+
+    void Movie(string file,Scenario scenario,int frames,Action<int> cue)
+    {
+        var layout=new Layout(1920,1080,1);
+        using var target=new RenderTarget2D(GraphicsDevice,layout.Width,layout.Height);
+        var info=new ProcessStartInfo(encoder){CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true};
+        foreach(var arg in new[]{"-y","-loglevel","error","-f","rawvideo","-pix_fmt","rgba","-s","1920x1080","-r","60","-i","pipe:0","-an","-c:v","libx264","-threads","4","-preset","veryfast","-crf","16","-pix_fmt","yuv420p","-movflags","+faststart",Path.Combine(Output,file)}) info.ArgumentList.Add(arg);
+        using var proc=Process.Start(info);
+        byte[] rgba=new byte[target.Width*target.Height*4];
+        scene=new Sequence(samples);scene.Open(scenario);
+        for(int frame=0;frame<frames;frame++) {
+            if(frame!=0) scene.Tick(1f/60);
+            cue(frame);
+            Paint(target,layout,false);
+            target.GetData(rgba);proc.StandardInput.BaseStream.Write(rgba);
+        }
+        proc.StandardInput.Close();proc.WaitForExit();Require(proc.ExitCode==0,"视频导出失败");
+        Console.WriteLine($"PASS {file}, 1920×1080, 60 fps, {frames/60f} s");
+    }
+}

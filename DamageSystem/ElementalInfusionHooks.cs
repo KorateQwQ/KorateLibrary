@@ -70,6 +70,11 @@ public sealed class ElementBuildupBatch
 
 public class ElementalGlobalProjectile : GlobalProjectile
 {
+    // 同一施法的多段命中可共享转换组；不同于逐脉冲重置的附着去重表。
+    private static ulong nextGroup;
+    public ulong ConversionGroup { get; set; }
+    public void BeginConversionGroup() => ConversionGroup = ++nextGroup;
+
     public ElementInfusion InfusionElement;
     public override bool InstancePerEntity => true;
     private ElementBuildupBatch attack;

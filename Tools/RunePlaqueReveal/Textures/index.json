@@ -1,0 +1,442 @@
+{
+  "manaSwarm": {
+    "name": "噬魔虫群",
+    "theme": "Corruption",
+    "place": "腐化",
+    "frame": "Frames/Corruption.png",
+    "icon": "Icons/manaSwarm.png",
+    "card": "Cards/manaSwarm.png",
+    "star": "Stars/Corruption.png",
+    "high": 23
+  },
+  "hungryFlame": {
+    "name": "饥饿之炎",
+    "theme": "Corruption",
+    "place": "腐化",
+    "frame": "Frames/Corruption.png",
+    "icon": "Icons/hungryFlame.png",
+    "card": "Cards/hungryFlame.png",
+    "star": "Stars/Corruption.png",
+    "high": 23
+  },
+  "manyAfflictions": {
+    "name": "百病缠身",
+    "theme": "Corruption",
+    "place": "腐化",
+    "frame": "Frames/Corruption.png",
+    "icon": "Icons/manyAfflictions.png",
+    "card": "Cards/manyAfflictions.png",
+    "star": "Stars/Corruption.png",
+    "high": 23
+  },
+  "barbedBriars": {
+    "name": "倒生荆棘",
+    "theme": "Corruption",
+    "place": "腐化",
+    "frame": "Frames/Corruption.png",
+    "icon": "Icons/barbedBriars.png",
+    "card": "Cards/barbedBriars.png",
+    "star": "Stars/Corruption.png",
+    "high": 23
+  },
+  "parasitism": {
+    "name": "寄生",
+    "theme": "Corruption",
+    "place": "腐化",
+    "frame": "Frames/Corruption.png",
+    "icon": "Icons/parasitism.png",
+    "card": "Cards/parasitism.png",
+    "star": "Stars/Corruption.png",
+    "high": 23
+  },
+  "divineSword": {
+    "name": "神圣之剑",
+    "theme": "Hallow",
+    "place": "神圣",
+    "frame": "Frames/Hallow.png",
+    "icon": "Icons/divineSword.png",
+    "card": "Cards/divineSword.png",
+    "star": "Stars/Hallow.png",
+    "high": 13
+  },
+  "prismaticLens": {
+    "name": "折光棱镜",
+    "theme": "Hallow",
+    "place": "神圣",
+    "frame": "Frames/Hallow.png",
+    "icon": "Icons/prismaticLens.png",
+    "card": "Cards/prismaticLens.png",
+    "star": "Stars/Hallow.png",
+    "high": 23
+  },
+  "glazedFlame": {
+    "name": "琉璃火",
+    "theme": "Hallow",
+    "place": "神圣",
+    "frame": "Frames/Hallow.png",
+    "icon": "Icons/glazedFlame.png",
+    "card": "Cards/glazedFlame.png",
+    "star": "Stars/Hallow.png",
+    "high": 23
+  },
+  "judgmentSpear": {
+    "name": "裁决之矛",
+    "theme": "Hallow",
+    "place": "神圣",
+    "frame": "Frames/Hallow.png",
+    "icon": "Icons/judgmentSpear.png",
+    "card": "Cards/judgmentSpear.png",
+    "star": "Stars/Hallow.png",
+    "high": 23
+  },
+  "bloodChalice": {
+    "name": "鲜血圣杯",
+    "theme": "Crimson",
+    "place": "猩红",
+    "frame": "Frames/Crimson.png",
+    "icon": "Icons/bloodChalice.png",
+    "card": "Cards/bloodChalice.png",
+    "star": "Stars/Crimson.png",
+    "high": 23
+  },
+  "fleshHeart": {
+    "name": "血肉之心",
+    "theme": "Crimson",
+    "place": "猩红",
+    "frame": "Frames/Crimson.png",
+    "icon": "Icons/fleshHeart.png",
+    "card": "Cards/fleshHeart.png",
+    "star": "Stars/Crimson.png",
+    "high": 23
+  },
+  "boilingBlood": {
+    "name": "沸血",
+    "theme": "Crimson",
+    "place": "猩红",
+    "frame": "Frames/Crimson.png",
+    "icon": "Icons/boilingBlood.png",
+    "card": "Cards/boilingBlood.png",
+    "star": "Stars/Crimson.png",
+    "high": 23
+  },
+  "boneCrown": {
+    "name": "骨冠",
+    "theme": "Crimson",
+    "place": "猩红",
+    "frame": "Frames/Crimson.png",
+    "icon": "Icons/boneCrown.png",
+    "card": "Cards/boneCrown.png",
+    "star": "Stars/Crimson.png",
+    "high": 23
+  },
+  "bloodEdge": {
+    "name": "血刃",
+    "theme": "Crimson",
+    "place": "猩红",
+    "frame": "Frames/Crimson.png",
+    "icon": "Icons/bloodEdge.png",
+    "card": "Cards/bloodEdge.png",
+    "star": "Stars/Crimson.png",
+    "high": 23
+  },
+  "beehive": {
+    "name": "蜂巢",
+    "theme": "Jungle",
+    "place": "丛林",
+    "frame": "Frames/Jungle.png",
+    "icon": "Icons/beehive.png",
+    "card": "Cards/beehive.png",
+    "star": "Stars/Jungle.png",
+    "high": 23
+  },
+  "wildInstinct": {
+    "name": "野性本能",
+    "theme": "Jungle",
+    "place": "丛林",
+    "frame": "Frames/Jungle.png",
+    "icon": "Icons/wildInstinct.png",
+    "card": "Cards/wildInstinct.png",
+    "star": "Stars/Jungle.png",
+    "high": 23
+  },
+  "honeyBrew": {
+    "name": "蜜酿",
+    "theme": "Jungle",
+    "place": "丛林",
+    "frame": "Frames/Jungle.png",
+    "icon": "Icons/honeyBrew.png",
+    "card": "Cards/honeyBrew.png",
+    "star": "Stars/Jungle.png",
+    "high": 23
+  },
+  "springAwakening": {
+    "name": "惊蛰",
+    "theme": "Jungle",
+    "place": "丛林",
+    "frame": "Frames/Jungle.png",
+    "icon": "Icons/springAwakening.png",
+    "card": "Cards/springAwakening.png",
+    "star": "Stars/Jungle.png",
+    "high": 23
+  },
+  "poisonwood": {
+    "name": "箭毒木",
+    "theme": "Jungle",
+    "place": "丛林",
+    "frame": "Frames/Jungle.png",
+    "icon": "Icons/poisonwood.png",
+    "card": "Cards/poisonwood.png",
+    "star": "Stars/Jungle.png",
+    "high": 23
+  },
+  "iceTrail": {
+    "name": "冰带",
+    "theme": "Blizzard",
+    "place": "暴风雪",
+    "frame": "Frames/Blizzard.png",
+    "icon": "Icons/iceTrail.png",
+    "card": "Cards/iceTrail.png",
+    "star": "Stars/Blizzard.png",
+    "high": 23
+  },
+  "frostbite": {
+    "name": "冻伤",
+    "theme": "Blizzard",
+    "place": "暴风雪",
+    "frame": "Frames/Blizzard.png",
+    "icon": "Icons/frostbite.png",
+    "card": "Cards/frostbite.png",
+    "star": "Stars/Blizzard.png",
+    "high": 23
+  },
+  "bitterCold": {
+    "name": "寒冷刺骨",
+    "theme": "Blizzard",
+    "place": "暴风雪",
+    "frame": "Frames/Blizzard.png",
+    "icon": "Icons/bitterCold.png",
+    "card": "Cards/bitterCold.png",
+    "star": "Stars/Blizzard.png",
+    "high": 23
+  },
+  "avalanche": {
+    "name": "雪崩",
+    "theme": "Blizzard",
+    "place": "暴风雪",
+    "frame": "Frames/Blizzard.png",
+    "icon": "Icons/avalanche.png",
+    "card": "Cards/avalanche.png",
+    "star": "Stars/Blizzard.png",
+    "high": 23
+  },
+  "frostErosion": {
+    "name": "霜蚀",
+    "theme": "Blizzard",
+    "place": "暴风雪",
+    "frame": "Frames/Blizzard.png",
+    "icon": "Icons/frostErosion.png",
+    "card": "Cards/frostErosion.png",
+    "star": "Stars/Blizzard.png",
+    "high": 23
+  },
+  "stormEye": {
+    "name": "风眼",
+    "theme": "Sandstorm",
+    "place": "沙尘暴",
+    "frame": "Frames/Sandstorm.png",
+    "icon": "Icons/stormEye.png",
+    "card": "Cards/stormEye.png",
+    "star": "Stars/Sandstorm.png",
+    "high": 23
+  },
+  "windScour": {
+    "name": "风蚀",
+    "theme": "Sandstorm",
+    "place": "沙尘暴",
+    "frame": "Frames/Sandstorm.png",
+    "icon": "Icons/windScour.png",
+    "card": "Cards/windScour.png",
+    "star": "Stars/Sandstorm.png",
+    "high": 23
+  },
+  "closeQuarters": {
+    "name": "缠斗",
+    "theme": "Sandstorm",
+    "place": "沙尘暴",
+    "frame": "Frames/Sandstorm.png",
+    "icon": "Icons/closeQuarters.png",
+    "card": "Cards/closeQuarters.png",
+    "star": "Stars/Sandstorm.png",
+    "high": 23
+  },
+  "moltenCore": {
+    "name": "熔核",
+    "theme": "Underworld",
+    "place": "地狱",
+    "frame": "Frames/Underworld.png",
+    "icon": "Icons/moltenCore.png",
+    "card": "Cards/moltenCore.png",
+    "star": "Stars/Underworld.png",
+    "high": 23
+  },
+  "embers": {
+    "name": "余火",
+    "theme": "Underworld",
+    "place": "地狱",
+    "frame": "Frames/Underworld.png",
+    "icon": "Icons/embers.png",
+    "card": "Cards/embers.png",
+    "star": "Stars/Underworld.png",
+    "high": 23
+  },
+  "soulburnPact": {
+    "name": "焚魂契约",
+    "theme": "Underworld",
+    "place": "地狱",
+    "frame": "Frames/Underworld.png",
+    "icon": "Icons/soulburnPact.png",
+    "card": "Cards/soulburnPact.png",
+    "star": "Stars/Underworld.png",
+    "high": 23
+  },
+  "searingBrand": {
+    "name": "烙印",
+    "theme": "Underworld",
+    "place": "地狱",
+    "frame": "Frames/Underworld.png",
+    "icon": "Icons/searingBrand.png",
+    "card": "Cards/searingBrand.png",
+    "star": "Stars/Underworld.png",
+    "high": 23
+  },
+  "smeltArmor": {
+    "name": "熔甲",
+    "theme": "Underworld",
+    "place": "地狱",
+    "frame": "Frames/Underworld.png",
+    "icon": "Icons/smeltArmor.png",
+    "card": "Cards/smeltArmor.png",
+    "star": "Stars/Underworld.png",
+    "high": 23
+  },
+  "longTide": {
+    "name": "长潮",
+    "theme": "Ocean",
+    "place": "海洋",
+    "frame": "Frames/Ocean.png",
+    "icon": "Icons/longTide.png",
+    "card": "Cards/longTide.png",
+    "star": "Stars/Ocean.png",
+    "high": 23
+  },
+  "returningTide": {
+    "name": "回澜",
+    "theme": "Ocean",
+    "place": "海洋",
+    "frame": "Frames/Ocean.png",
+    "icon": "Icons/returningTide.png",
+    "card": "Cards/returningTide.png",
+    "star": "Stars/Ocean.png",
+    "high": 23
+  },
+  "sharkAmbush": {
+    "name": "鲨鱼伏击",
+    "theme": "Ocean",
+    "place": "海洋",
+    "frame": "Frames/Ocean.png",
+    "icon": "Icons/sharkAmbush.png",
+    "card": "Cards/sharkAmbush.png",
+    "star": "Stars/Ocean.png",
+    "high": 23
+  },
+  "sirenSong": {
+    "name": "海妖之歌",
+    "theme": "Ocean",
+    "place": "海洋",
+    "frame": "Frames/Ocean.png",
+    "icon": "Icons/sirenSong.png",
+    "card": "Cards/sirenSong.png",
+    "star": "Stars/Ocean.png",
+    "high": 23
+  },
+  "tideTorpedo": {
+    "name": "潮雷",
+    "theme": "Ocean",
+    "place": "海洋",
+    "frame": "Frames/Ocean.png",
+    "icon": "Icons/tideTorpedo.png",
+    "card": "Cards/tideTorpedo.png",
+    "star": "Stars/Ocean.png",
+    "high": 23
+  },
+  "forbiddenPages": {
+    "name": "禁书残页",
+    "theme": "Dungeon",
+    "place": "地牢",
+    "frame": "Frames/Dungeon.png",
+    "icon": "Icons/forbiddenPages.png",
+    "card": "Cards/forbiddenPages.png",
+    "star": "Stars/Dungeon.png",
+    "high": 23
+  },
+  "forbiddenGrimoire": {
+    "name": "禁术抄本",
+    "theme": "Dungeon",
+    "place": "地牢",
+    "frame": "Frames/Dungeon.png",
+    "icon": "Icons/forbiddenGrimoire.png",
+    "card": "Cards/forbiddenGrimoire.png",
+    "star": "Stars/Dungeon.png",
+    "high": 23
+  },
+  "nightsEdge": {
+    "name": "永夜之刃",
+    "theme": "Dungeon",
+    "place": "地牢",
+    "frame": "Frames/Dungeon.png",
+    "icon": "Icons/nightsEdge.png",
+    "card": "Cards/nightsEdge.png",
+    "star": "Stars/Dungeon.png",
+    "high": 23
+  },
+  "returningGeese": {
+    "name": "归雁",
+    "theme": "Sky",
+    "place": "高空",
+    "frame": "Frames/Sky.png",
+    "icon": "Icons/returningGeese.png",
+    "card": "Cards/returningGeese.png",
+    "star": "Stars/Sky.png",
+    "high": 23
+  },
+  "tailwind": {
+    "name": "顺风",
+    "theme": "Sky",
+    "place": "高空",
+    "frame": "Frames/Sky.png",
+    "icon": "Icons/tailwind.png",
+    "card": "Cards/tailwind.png",
+    "star": "Stars/Sky.png",
+    "high": 23
+  },
+  "starRain": {
+    "name": "星之雨",
+    "theme": "Sky",
+    "place": "高空",
+    "frame": "Frames/Sky.png",
+    "icon": "Icons/starRain.png",
+    "card": "Cards/starRain.png",
+    "star": "Stars/Sky.png",
+    "high": 23
+  },
+  "eagleEye": {
+    "name": "鹰眼",
+    "theme": "Sky",
+    "place": "高空",
+    "frame": "Frames/Sky.png",
+    "icon": "Icons/eagleEye.png",
+    "card": "Cards/eagleEye.png",
+    "star": "Stars/Sky.png",
+    "high": 23
+  }
+}

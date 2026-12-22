@@ -11,13 +11,17 @@ export function mechanicGroups(data) {
   return {...data.pools, Prismatic:Object.hasOwn(data,'prismatic') ? data.prismatic : []};
 }
 
-// 已切换到只乘品质的环境属性。试算和生成说明共用，其他属性暂留旧曲线作对照。
+// 环境牌和棱彩只有自带的三类基础伤害吃共鸣。新增属性默认不放大。
+export const damageStats = new Set(['strike','summon','dot']);
 export const qualityOnlyStats = {
   heal: '直接治疗量',
   afflictionSpeed: '异常结算速度加成', broodBonus: '临时召唤数量加成',
   hybridDamage: '复合增伤', distanceDamage: '距离增伤', dotPulseRatio: '额外结算的单跳比例',
   brandRatio: '烙印每秒伤害占比', meleePerDefense: '每点防御换取的近战增伤',
   crit: '暴击率加成',
+  dotConversion:'直伤转化比例', dotPerKind:'持续伤害增幅', critRoll:'暴击追加倍率',
+  bloodStorage:'储血比例', maxAttackSpeed:'攻速上限加成', penetration:'护甲穿透',
+  maxVulnerability:'易伤上限', potionHealing:'药水治疗加成', magicSummonDamage:'魔法与召唤增伤', movement:'移速加成',
 };
 
 // 编辑器与策划案生成器共用。数值均以面板单位录入，例如 5% 填 5。
@@ -181,7 +185,7 @@ export function value(data, effect, level, quality, stacks = effect.trigger.stac
     return chargedAttackBonus(data,effect,quality,effect.trigger.seconds);
   if (isFixedMechanic(effect))
     return scaledValue(data,effect,100,100,1,1);
-  if (effect.trigger.kind === 'mechanic' && Object.hasOwn(qualityOnlyStats,effect.stat))
+  if (effect.trigger.kind === 'mechanic' && !damageStats.has(effect.stat))
     return scaledValue(data,effect,100,quality,1,1);
   return scaledValue(data,effect,strength(data,level),quality,stacks,effect.trigger.stacks ?? 1);
 }

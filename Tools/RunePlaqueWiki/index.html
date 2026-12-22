@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>铭牌图鉴 · Rune Codex</title>
+  <link rel="icon" href="art/book.png">
+  <link rel="stylesheet" href="wiki.css">
+  <link rel="stylesheet" href="art/emblems.css">
+  <script defer src="catalog.generated.js"></script>
+  <script defer src="entries.js"></script>
+  <script defer src="wiki.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="symbols">
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M12 6C9 3 5 3 2 4v15c3-1 7-1 10 2 3-3 7-3 10-2V4c-3-1-7-1-10 2Zm0 0v15"/></symbol>
+    <symbol id="gem" viewBox="0 0 24 24"><path d="m2 9 5-6h10l5 6-10 12Zm0 0h20M7 3l5 18 5-18"/></symbol>
+    <symbol id="mountain" viewBox="0 0 24 24"><path d="m1 19 9-15 9 15H1Zm14-7 3-4 5 11h-4M6 11l3 1 2-2 3 1"/></symbol>
+    <symbol id="cards" viewBox="0 0 24 24"><path d="m3 5 11-3 1 3M4 9l2 11 2-.5"/><rect x="9" y="6.5" width="12" height="15" rx="1.7"/><path d="m15 11 2 3-2 3-2-3Z"/></symbol>
+    <symbol id="bookmark" viewBox="0 0 24 24"><path d="M5 4.5C5 3 6 2.5 7 2.5h10c1 0 2 .5 2 2v17L12 17l-7 4.5Z"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="7" r="2.25"/><circle cx="15" cy="17" r="2.25"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="list" viewBox="0 0 24 24"><path d="M4 5h1m4 0h12M4 12h1m4 0h12M4 19h1m4 0h12" stroke-width="2"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+    <symbol id="filter" viewBox="0 0 24 24"><path d="M2 5h20M5 12h14M9 19h6"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/></symbol>
+  </svg>
+  <header class="sky">
+    <div class="wrap masthead">
+      <a href="#all" class="identity" aria-label="铭牌图鉴首页">
+        <img src="art/book.png" alt="" width="80" height="74">
+        <div><h1>铭牌图鉴</h1><div class="english" lang="en">RUNE CODEX</div></div>
+      </a>
+      <search>
+        <svg class="icon"><use href="#search"/></svg>
+        <input id="query" type="search" placeholder="搜索铭牌、效果或环境" aria-label="搜索铭牌、效果或环境" autocomplete="off" maxlength="100">
+        <kbd>/</kbd>
+        <button id="clear" aria-label="清空搜索" hidden><svg class="icon"><use href="#close"/></svg></button>
+      </search>
+    </div>
+  </header>
+  <div class="rail">
+    <div class="wrap toolbar">
+      <nav aria-label="铭牌分类">
+        <a href="#all"><svg class="icon"><use href="#book"/></svg>全部铭牌 <span></span></a>
+        <a href="#prismatic"><svg class="icon"><use href="#gem"/></svg>棱彩 <span></span></a>
+        <a href="#environment"><svg class="icon"><use href="#mountain"/></svg>环境 <span></span></a>
+        <a href="#ordinary"><svg class="icon"><use href="#cards"/></svg>普通 <span></span></a>
+        <a href="#saved"><svg class="icon"><use href="#bookmark"/></svg>收藏 <span></span></a>
+      </nav>
+      <div class="options">
+        <label class="pick"><svg class="icon"><use href="#filter"/></svg><select id="theme" aria-label="效果类型"><option value="">全部类型</option></select><svg class="icon caret"><use href="#chevron"/></svg></label>
+        <details id="stats">
+          <summary><svg class="icon"><use href="#sliders"/></svg><span id="setting"></span><svg class="icon caret"><use href="#chevron"/></svg></summary>
+          <div class="popover">
+            <div class="pop-title">铭牌数值 <button id="reset">重置</button></div>
+            <fieldset><legend>共鸣等级</legend><div id="levels"></div></fieldset>
+            <fieldset><legend>铭牌品质</legend><div id="quality"></div></fieldset>
+            <p>装备基质后，铭牌才会生效。共鸣等级取决于你获得过的最高等级基质。</p>
+          </div>
+        </details>
+        <div class="views" role="group" aria-label="浏览方式">
+          <button id="gridView" aria-label="卡片视图" aria-pressed="true"><svg class="icon"><use href="#grid"/></svg></button>
+          <button id="listView" aria-label="完整效果列表" title="完整效果列表" aria-pressed="false"><svg class="icon"><use href="#list"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="wrap">
+    <div class="result" hidden><div id="status" role="status"></div><button id="resetSearch">清除筛选</button></div>
+    <div id="content"></div>
+    <div id="empty" hidden>
+      <img src="art/book.png" width="72" height="66" alt="">
+      <h2></h2><p></p><button id="showAll">查看全部铭牌</button>
+    </div>
+  </main>
+  <button id="backTop" aria-label="回到顶部" hidden><svg class="icon"><use href="#arrow"/></svg></button>
+  <dialog id="detail" aria-labelledby="cardTitle">
+    <div class="dialog-scroll">
+      <div id="banner"></div>
+      <div class="dialog-body">
+        <div class="meta"></div>
+        <div class="title-row"><h2 id="cardTitle"></h2><button class="mark" aria-label="收藏"><svg class="icon"><use href="#bookmark"/></svg></button></div>
+        <div class="effect"></div>
+        <details class="glossary"><summary>哪些攻击算作武器攻击？</summary><p>武器、角色攻击技能和普通仆从的攻击都算。铭牌自身发动的攻击不算。</p></details>
+        <label id="witchOption" hidden><input type="checkbox" id="witch">灰之魔女</label>
+        <div class="source"><h3><svg class="icon"><use href="#pin"/></svg>获取方式</h3><p></p></div>
+        <div class="related"><h3>关联铭牌</h3><div></div></div>
+      </div>
+    </div>
+    <button class="close" aria-label="关闭详情" autofocus><svg class="icon"><use href="#close"/></svg></button>
+  </dialog>
+</body>
+</html>

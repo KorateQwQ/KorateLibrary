@@ -10,7 +10,23 @@ const assets = new Map([
   ['/editor.css', ['editor.css', 'text/css']],
   ['/editor.mjs', ['editor.mjs', 'text/javascript']],
   ['/model.mjs', ['model.mjs', 'text/javascript']],
+  ['/compare', ['compare.html', 'text/html']],
+  ['/compare.css', ['compare.css', 'text/css']],
+  ['/compare.mjs', ['compare.mjs', 'text/javascript']],
+  ['/estimate.mjs', ['estimate.mjs', 'text/javascript']],
 ]);
+// 与 MageBalance 使用同一组裸装节点。拒绝表达式和错位的数组，不能悄悄换用缓存数字。
+export function stageDps(source) {
+  const text = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g,'');
+  const array = /\bfloat\s*\[\s*\]\s+stateDps\s*=\s*\[([^\]]*)\]\s*;/.exec(text);
+  if (!array) throw new Error('KLDpsHelper.cs 中没有找到 stateDps 数组');
+  const nodes = array[1].trim().replace(/,$/,'').split(',').map(s=>s.trim());
+  if (nodes.length !== 19 || nodes.some(s=>!/^\d+(?:\.\d+)?f?$/i.test(s)))
+    throw new Error('KL 裸装曲线需要 19 个数值节点，请检查阶段映射');
+  const values = nodes.map(parseFloat);
+  if (values.some(v=>!Number.isFinite(v) || v<=0)) throw new Error('KL 裸装节点必须是正数');
+  return values;
+}
 const icons = new Map([['/plaque.png','无相'], ...Object.entries(mechanicNames).map(([key,name])=>[`/${key}.png`,name])]);
 
 // 网页直接读取磁盘脚本，后台也要跟随规则更新。内容不变时复用同一个模块实例。
@@ -22,7 +38,7 @@ function loadRules() {
 
 function state(dir,rules) {
   const project = rules.readProject(dir);
-  return {data:project.data, environments:project.environments, revision:project.revision, needsSync:rules.changes(project).length > 0};
+  return {data:project.data, environments:project.environments, revision:project.revision, needsSync:rules.changes(project).length > 0, comparePath:'/compare'};
 }
 
 export function editorServer(dir = root) {
@@ -39,6 +55,7 @@ export function editorServer(dir = root) {
       if (req.headers.host !== host) return reply(403,{error:'请用本机地址访问。'});
       if (req.method === 'GET') {
         if (req.url === '/api/config') return reply(200,state(dir,await loadRules()));
+        if (req.url === '/api/stages') return reply(200,stageDps(readFileSync(join(dir,'Utils/KLDpsHelper.cs'),'utf8')));
         if (req.url === '/api/info') return reply(200,{tool:'kl-rune-plaque-balance',root:dir});
         if (icons.has(req.url)) return reply(200,readFileSync(join(dir,`RoguelikeSystem/RunePlaques/Assets/${icons.get(req.url)}铭牌.png`)),'image/png');
         if (assets.has(req.url)) {

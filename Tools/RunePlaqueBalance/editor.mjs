@@ -54,6 +54,12 @@ async function transfer(save) {
     return;
   }
   disk = result;
+  // 常驻的旧服务会读取新版页面，但没有新增路由；让独立入口接手，不中断正在编辑的会话。
+  const compareLink = document.querySelector('.compare-link');
+  if (!disk.comparePath) {
+    compareLink.href = 'http://127.0.0.1:8786/compare';
+    compareLink.title = '旧版服务请先双击“打开强度试算.cmd”启动独立入口';
+  } else compareLink.href = disk.comparePath;
   draft = structuredClone({data:disk.data,environments:disk.environments});
   selected = Math.max(0, effects().findIndex(e=>e.id === id));
   $('workspace').hidden = false;

@@ -1,0 +1,491 @@
+using ReLogic.Graphics;
+using KL.RoguelikeSystem.RunePlaques;
+using static Layout;
+using static Sequence;
+
+sealed class Renderer : IDisposable
+{
+    static Color Ivory => new(255,248,227);
+    static Color Gold => new(255,222,158);
+    static Color Body => new(222,229,247);
+    static Color Night => new(4,7,24);
+    static RunePlaqueStyle ItemStyle(Plaque p) => p.Palette switch {
+        "Corruption"=>RunePlaqueStyle.Corruption, "Hallow"=>RunePlaqueStyle.Hallow,
+        "Crimson"=>RunePlaqueStyle.Crimson, "Jungle"=>RunePlaqueStyle.Jungle,
+        "Blizzard"=>RunePlaqueStyle.Blizzard, "Sandstorm"=>RunePlaqueStyle.Sandstorm,
+        "Underworld"=>RunePlaqueStyle.Underworld, "Ocean"=>RunePlaqueStyle.Ocean,
+        "Dungeon"=>RunePlaqueStyle.Dungeon, "Sky"=>RunePlaqueStyle.Sky,
+        _=>throw new InvalidDataException(p.Palette)
+    };
+    static Color Tone(Plaque p) => p.Palette switch {
+        "violet"=>new(214,177,255), "amber"=>new(255,198,126), "azure"=>new(142,230,255),
+        "Hallow"=>ItemStyle(p).Aura, "Dungeon"=>new(127,255,214),
+        _=>ItemStyle(p).Bright
+    };
+    static float TextSize => 18.5f;
+    static float Leading => 31;
+    static float HeadingSize => 46;
+    static float NameSize => 34;
+    static float EmblemSize => 108;
+    static float ReadingZoom => 1.085f;
+    static float PaperCell => 4;
+    static float PaperIconY => -37;
+    static float PaperStarSpeed => 2.4f;
+    static float PaperStarAlpha(float t) => .74f+.26f*Sin(t*PaperStarSpeed);
+    static float PaperStarHighY => -53;
+    static Vector2 PaperStarLow => new(26,-31);
+    static float ComparisonX => 320;
+    static float ComparisonLabelY => 326;
+    static float ComparisonItemScale => 5;
+    static float Turn => .43f;
+    static float MeteorTime => 1.25f;
+    static float MeteorInterval => 4.1f;
+    static int MeteorTail => 28;
+    static float MeteorLength => 170;
+    static float SampleLimit => 1.4f;
+    static float Drift => 14;
+    static float OrbitSpeed => .09f;
+    static float DissolveTravel => 145;
+    static int AmbientCount => 98;
+    static int DebrisCount => 92;
+    static int FlareCount => 52;
+    static float HeaderY => -371;
+    static float HintY => ActionY+59;
+    static float MetaSize => 17;
+    static float EmblemY => 119;
+    static float NameY => 226;
+    static float TagY => 271;
+    static float CopyY => 362;
+    static float FooterY => 470;
+    static float PaperFooterY => FooterY-6;
+    static float OrbitDiameter => 179;
+    static float SatelliteRadius => OrbitDiameter*.42f;
+    static float Veil => .27f;
+    static float SheetVeil => .52f;
+    static float Dimming => .58f;
+    static float EntryHeight => 200;
+    static float Bounce => 78;
+    static float DealZoom => .23f;
+    static float Overshoot => .04f;
+    static float CloseFold => .56f;
+    static float CloseFlight => .39f;
+    static float PickupCrossfade => .22f;
+    static float ImpactLead => .16f;
+    static float ImpactFade => .06f;
+    static float TitleFade => .34f;
+    static float VeilFade => .28f;
+    static float HeaderRise => 15;
+    static float KickerDistance => 48;
+    static float KickerSize => 18;
+    static float RuleDistance => 46;
+    static Vector2 RuleSize => new(615,38);
+    static float ButtonRise => 9;
+    static float ActionSize => 22;
+    static Vector2 ButtonAura => new(410,110);
+    static float PromptSize => 15;
+    static float ItemArc => 75;
+    static float ItemRise => 85;
+    static float ItemPeak => 3;
+    static float ItemTilt => .5f;
+    static float ItemWarmup => .5f;
+    static float ItemDeparture => .4f;
+    static float GlowScale => 3;
+    static float AmbientSway => 10;
+    static float MeteorTravel => 530;
+    static Vector2 TailSize => new(33,6);
+    static Vector2 BurstSize => new(760,520);
+    static Vector2 StreakSize => new(1050,30);
+    static Vector2 FlashSize => new(72,600);
+    static float DebrisDrift => 70;
+    static float FadeRise => 55;
+    static float ClaimPull => .055f;
+    static float ClaimBounce => .03f;
+    static float Aura => 240;
+    static float PulseRate => 3;
+    static float FocusGlint => 42;
+    static float FooterGlint => 24;
+    static float MaxCopyWidth => CardWidth-52;
+    static float ItemOpacity(bool closing,float t) => closing
+        ? Ramp(t,.16f,.48f)*(1-Ramp(t,.76f,1)) : Ramp(t,0,.2f)*(1-Ramp(t,.54f,.88f));
+    static float CardOpacity(float t,float fade) => Ramp(t,0,.22f)*(1-Ramp(fade,.04f,.87f));
+    static float RevealInk(float face) => Ramp(face,.08f,.78f);
+    static float RevealLabels(float face,float vanish) => Ramp(face,.56f,1)*(1-Ramp(vanish,0,.14f));
+    static float TurnFlare(float t) => Sin(PI*Map(t,Turn-.10f,Turn+.15f));
+    static float TurnBurst(float t) => .66f*Map(t,Turn,Turn+.045f);
+    static float ArrivalTitle(float age) => Ramp(age,Arrival-.18f,Arrival+.13f);
+    static float Map(float value,float from,float to) => Math.Clamp((value-from)/(to-from),0,1);
+    static float Ease(float x) => x*x*(3-2*x);
+    static float Ramp(float value,float a,float b) => Ease(Map(value,a,b));
+    static float Out(float p) => 1-Pow(1-p,3);
+    static float Noise(int i) { uint h=(uint)i*2654435761u;h=(h^(h>>16))*2246822519u;return (h&65535)/65535f; }
+    static Vector2 Dir(float angle) => new(Cos(angle),Sin(angle));
+    static Color Light(Color color,float amount) { color.A=0;return color*amount; }
+
+    readonly SpriteBatch batch;
+    readonly Dictionary<string,Texture2D> tex=[];
+    readonly DynamicSpriteFont sans,serif;
+    readonly bool serifNames;
+    readonly Dictionary<string,string[]> runs=[];
+    RenderTarget2D supersampled;
+    Layout view;
+
+    public Renderer(Game game,string root,string output,Samples samples)
+    {
+        batch=new SpriteBatch(game.GraphicsDevice);
+        game.Content.RootDirectory=Path.Combine(root,"Fonts");
+        sans=game.Content.Load<DynamicSpriteFont>("HarmonyOS_Sans_SC");
+        serif=game.Content.Load<DynamicSpriteFont>("NotoSerifSC");
+        serifNames=samples.Prism.Concat(samples.Environment).All(c=>serif.AreCharactersSupported(c.Name));
+        foreach(string id in new[]{"sky","amber","violet","azure","back","crown","eclipse","twins","wingedSword","flame","lens","rule","button","star","glow","orbit"})
+            Load(id,Path.Combine(output,id+".png"));
+        foreach(var paper in samples.Papers) Load(paper.Icon,Path.Combine(output,"Icons",paper.Icon+".png"));
+        foreach(var paper in samples.Papers.DistinctBy(p=>p.Palette)) {
+            Load(paper.Palette,Path.Combine(output,"Frames",paper.Palette+".png"));
+            Load(paper.Palette+"Star",Path.Combine(output,"Stars",paper.Palette+".png"));
+            Load(paper.Place+"铭牌",Path.Combine(root,RunePlaqueVisual.AssetDirectory,paper.Place+"铭牌.png"));
+        }
+        foreach(string id in new[]{"棱彩铭牌","RunePlaqueParticles"})
+            Load(id,Path.Combine(root,RunePlaqueVisual.AssetDirectory,id+".png"));
+    }
+
+    void Load(string id,string path)
+    {
+        using var input=File.OpenRead(path);
+        var texture=Texture2D.FromStream(batch.GraphicsDevice,input);
+        // The preview's SVG rasterizer writes straight RGBA. AlphaBlend needs premultiplied edges.
+        var pixels=new Color[texture.Width*texture.Height];
+        texture.GetData(pixels);
+        if(pixels.Any(c=>c.R>c.A || c.G>c.A || c.B>c.A)) {
+            for(int i=0;i<pixels.Length;i++) {
+                var c=pixels[i]; pixels[i]=Color.FromNonPremultiplied(c.R,c.G,c.B,c.A);
+            }
+            texture.SetData(pixels);
+        }
+        tex.Add(id,texture);
+    }
+
+    public void Dispose()
+    {
+        foreach(var texture in tex.Values) texture.Dispose();
+        supersampled?.Dispose();
+        batch.Dispose();
+    }
+
+    Vector2 At(Vector2 p) => view.Center+p*view.Scale;
+    void Image(string id,Vector2 p,float w,float h,Color color,float angle=0)
+    {
+        if(w<=0 || h<=0) return;
+        var t=tex[id];
+        batch.Draw(t,At(p),null,color,angle,new(t.Width*.5f,t.Height*.5f),
+            new Vector2(w/t.Width,h/t.Height)*view.Scale,SpriteEffects.None,0);
+    }
+    void Glow(Vector2 p,float w,float h,Color tint,float alpha) => Image("glow",p,w,h,Light(tint,alpha));
+    void Spark(Vector2 p,float size,Color tint,float alpha,float rotation=0)
+    {
+        if(alpha<=0 || size<=0) return;
+        Glow(p,size*GlowScale,size*GlowScale,tint,alpha*.35f);
+        Image("star",p,size,size,Light(tint,alpha),rotation);
+    }
+
+    // Measure and place the same runs, including the numeric accents. The KL serif
+    // is a subset; choose one face for the complete line before taking metrics.
+    void Text(string text,Vector2 p,float size,Color color,float alpha,bool title=false,bool rich=false,float maxWidth=float.MaxValue)
+    {
+        if(alpha<=0 || text.Length==0) return;
+        var font=title && serif.AreCharactersSupported(text) ? serif : sans;
+        if(!runs.TryGetValue(text,out var words)) {
+            if(!font.AreCharactersSupported(text)) throw new InvalidDataException($"字体缺字：{text}");
+            words=System.Text.RegularExpressions.Regex.Split(text,@"(\d+(?:\.\d+)?%?)").Where(t=>t.Length>0).ToArray();
+            runs.Add(text,words);
+        }
+        float scale=size/48*view.Scale;
+        float width=0;
+        foreach(string w in words) width+=font.MeasureString(w).X*scale;
+        if(width>maxWidth*view.Scale+.1f) throw new InvalidDataException($"卡面越界：{text} ({width/view.Scale:0.0}/{maxWidth:0})");
+        var pos=At(p);pos.X=Round(pos.X-width/2);pos.Y=Round(pos.Y-font.LineSpacing*scale/2);
+        foreach(string w in words) {
+            var ink=rich && char.IsDigit(w[0]) ? Gold : color;
+            batch.DrawString(font,w,pos,ink*alpha,0,Vector2.Zero,scale,SpriteEffects.None,0);
+            pos.X+=font.MeasureString(w).X*scale;
+        }
+    }
+
+    void Begin(SamplerState sampler) => batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,sampler,DepthStencilState.None,RasterizerState.CullNone);
+    void Background(float time,float shown,bool proof)
+    {
+        var sky=tex["sky"];
+        float scale=Max((float)view.Width/sky.Width,(float)view.Height/sky.Height);
+        Begin(SamplerState.PointClamp);
+        batch.Draw(sky,view.Center,null,Color.White,0,new Vector2(sky.Width,sky.Height)*.5f,scale,SpriteEffects.None,0);
+        var glow=tex["glow"];
+        batch.Draw(glow,new Rectangle(0,0,view.Width,view.Height),new Rectangle(glow.Width/2,glow.Height/2,1,1),Night*(proof?SheetVeil:shown*Veil));
+        batch.End();
+        Begin(SamplerState.LinearClamp);
+        if(proof) return; // Keep passing glints out of the environment labels.
+        float w=view.Width/view.Scale,h=view.Height/view.Scale;
+        for(int i=1;i<=AmbientCount;i++) {
+            float k=Noise(i),u=(Noise(i+130)+time*Drift*(.4f+k)/h)%1;
+            var p=new Vector2((Noise(i+250)-.5f)*w+Sin(i+time)*AmbientSway,(.5f-u)*h);
+            Spark(p,4+k*k*12,i%3==0?Gold:Body,(.4f+.28f*Sin(i+time*1.9f))*Sin(u*PI));
+        }
+        float phase=time%MeteorInterval;
+        for(int i=0;i<3;i++) {
+            float t=Map(phase,i*Stagger,i*Stagger+MeteorTime);
+            if(t<=0 || t>=1) continue;
+            var direction=new Vector2(-.91f,.414f);
+            var p=new Vector2(w*(.23f+.13f*i),h*(-.48f+.054f*i))+direction*(t*MeteorTravel);
+            float strength=Sin(t*PI)*(.72f-.17f*i);
+            for(int k=0;k<MeteorTail;k++) {
+                float u=k/(float)MeteorTail;
+                Image("glow",p-direction*(u*MeteorLength),TailSize.X,TailSize.Y,Light(Body,strength*(1-u)*(1-u)),Atan2(direction.Y,direction.X));
+            }
+            Spark(p,21,Body,strength);
+        }
+    }
+
+    void Paper(Plaque card,Vector2 p,float z,float width,float opacity,float ink,float time)
+    {
+        // Keep the stamp and all ornament positions on the plate's grid, even mid-turn.
+        float cell=PaperCell*z/ReadingZoom;
+        void Stamp(string id,Vector2 offset,float alpha) => Image(id,p+new Vector2(offset.X*width,offset.Y)*cell,
+            tex[id].Width*cell*width,tex[id].Height*cell,Color.White*alpha);
+        batch.End();Begin(SamplerState.PointClamp);
+        Stamp(card.Palette,Vector2.Zero,opacity);
+        Stamp(card.Icon,new(0,PaperIconY),ink);
+        string star=card.Palette+"Star";
+        for(int side=-1;side<=1;side+=2) {
+            Stamp(star,new(side*card.StarOffset,PaperStarHighY),ink*PaperStarAlpha(time+side));
+            Stamp(star,new(side*PaperStarLow.X,PaperStarLow.Y),ink*PaperStarAlpha(time-side));
+        }
+        batch.End();Begin(SamplerState.LinearClamp);
+    }
+
+    void OrbitIcon(Plaque card,Vector2 icon,float z,float focus,float ink,float reveal,float t,Color tint)
+    {
+        float diameter=OrbitDiameter*z;
+        Image("orbit",icon,diameter,diameter,tint*(ink*(.25f+.5f*focus)),t*OrbitSpeed);
+        Glow(icon,Aura*z,Aura*z,tint,ink*(.16f+.13f*focus));
+        float iconSize=EmblemSize*z*(1+.15f*(1-reveal));
+        Image(card.Icon,icon,iconSize,iconSize,Color.White*ink);
+        for(int j=0;j<4;j++) {
+            float a=j*PI*.5f+t*OrbitSpeed;
+            Spark(icon+Dir(a)*(SatelliteRadius*z),z*(12+4*Sin(t*2+j)),tint,ink*(.45f+.55f*focus));
+        }
+    }
+
+    void Face(Sequence s,Plaque card,Vector2 p,float z,float width,float opacity,float face,float focus,float read,float vanish,bool paper)
+    {
+        Vector2 Pt(float y) => p+new Vector2(0,(y-CardHeight/2)*z);
+        Color tint=Tone(card);
+        Glow(p,CardWidth*z*width*2,CardHeight*z*1.8f,tint,opacity*(.13f+.32f*focus));
+        if(face<0) {
+            Image("back",p,CardWidth*z*width,CardHeight*z,Color.White*opacity);
+            return;
+        }
+        float t=s.Time;
+        float reveal=RevealInk(face),ink=opacity*reveal*(1-Ramp(vanish,0,.45f));
+        if(paper) Paper(card,p,z,width,opacity,ink,t);
+        else {
+            Image(card.Palette,p,CardWidth*z*width,CardHeight*z,Color.White*opacity);
+            OrbitIcon(card,Pt(EmblemY),z,focus,ink,reveal,t,tint);
+        }
+        float label=opacity*RevealLabels(face,vanish);
+        Text(card.Name,Pt(NameY),NameSize*z,Ivory,label,serifNames);
+        Text(card.Kind,Pt(TagY),MetaSize*z,tint,label);
+        for(int j=0;j<card.Lines.Length;j++) {
+            float y=CopyY+(j-(card.Lines.Length-1)*.5f)*Leading;
+            Text(card.Lines[j],Pt(y),TextSize*z,Body,label,rich:true,maxWidth:MaxCopyWidth*z);
+        }
+        if(s.Mode==Scenario.Starfall && read<.5f)
+            Text($"倒影所在  ·  {card.Place}",Pt(FooterY),MetaSize*z,tint,label*(1-Ramp(read,0,.38f)));
+        else Text(s.Meta,Pt(paper?PaperFooterY:FooterY),MetaSize*z,tint,label*(s.Mode==Scenario.Starfall?Ramp(read,.56f,1):1));
+        if(focus>0 && !paper) {
+            float wave=.8f+.2f*Sin(t*PulseRate);
+            Glow(Pt(4),CardWidth*z,52*z,tint,focus*ink*wave);
+            Spark(Pt(10),FocusGlint*z,Gold,focus*ink*wave);
+            Spark(Pt(CardHeight-10),FooterGlint*z,tint,focus*ink);
+        }
+    }
+
+    void Burst(Vector2 origin,Color tint,float age,float strength)
+    {
+        if(age is <0 or >=1) return;
+        float u=Out(age),light=(1-age)*(1-age)*strength;
+        Glow(origin,BurstSize.X,BurstSize.Y,tint,light*.78f);
+        Glow(origin,StreakSize.X,StreakSize.Y,tint,light);
+        for(int i=1;i<=FlareCount;i++) {
+            var p=origin+Dir(i*2.4f)*(u*(130+Noise(i)*370));
+            Spark(p,(10+Noise(i+50)*31)*(1-age),i%3==0?Ivory:tint,light,i+age*3);
+        }
+    }
+
+    void Scatter(int index,Color tint,float u)
+    {
+        if(u is <=0 or >=1) return;
+        for(int i=1;i<=DebrisCount;i++) {
+            var start=new Vector2(X(index)+(Noise(i)-.5f)*CardWidth,(Noise(i+90)-.5f)*CardHeight);
+            float v=Map(u,Noise(i+200)*.25f,1);
+            var p=start+new Vector2(Sin(i)*v*DebrisDrift,-DissolveTravel*v*(.4f+Noise(i+20)));
+            Spark(p,5+Noise(i+10)*19,tint,Sin(PI*v)*(1-v),PI*v);
+        }
+    }
+
+    void Cards(Sequence s,float disappear)
+    {
+        bool opening=s.Phase==Step.Opening,claim=s.Phase==Step.Claiming;
+        float motion=claim ? s.Age : 0;
+        float arrive=Ramp(motion,Charge,Arrival);
+        float lift=Ease(s.Dim);
+        for(int order=0;order<3;order++) {
+            int i=(s.Index+order+1)%3;
+            bool picked=i==s.Index;
+            if(!picked && s.Single) continue;
+            var card=picked?s.Pick:s.Cards[i];
+            float delay=s.IsPickup ? PickupLead : i*Stagger;
+            float t=opening ? Map(s.Age,delay,delay+Flip) : 1;
+            if(t<=0) continue;
+            float right=Map(t,Turn,1),flip=t<Turn?Map(t,0,Turn):right;
+            float w=t<Turn?1-Ease(flip):Out(flip);
+            float focus=s.Single?1:s.Focus(i);
+            float read=s.Single?1:picked?arrive:0;
+            float fade=!picked ? Map(motion,0,Dissolve) : 0;
+            float opacity=CardOpacity(t,fade)*(1-disappear);
+            float rise=Sin(PI*t)*(1-t);
+            float x=X(i)*(1-read)*Out(t);
+            float y=(s.Single?0:(1-t)*(1-t)*EntryHeight-rise*Bounce)-Lift*focus*(1-read);
+            float z=(DealZoom+(1-DealZoom)*Out(t)+Overshoot*Sin(PI*right))*(1+read*(ReadingZoom-1));
+            if(!picked) {
+                opacity*=1-lift*Dimming;
+                y-=fade*FadeRise;
+                Scatter(i,Tone(card),Map(motion,0,Arrival+Settle));
+            } else if(claim) {
+                z+=ClaimBounce*Sin(PI*arrive)-ClaimPull*Sin(PI*Map(motion,0,Charge));
+            }
+            if(opacity<=0) continue;
+            var pos=new Vector2(x,y);
+            Face(s,card,pos,z*(1-disappear*.5f),w*(1-disappear),opacity,t<Turn?-1:right,focus,read,disappear,s.Mode==Scenario.ItemPickup);
+            if(opening) {
+                Glow(pos,FlashSize.X,FlashSize.Y*z,Tone(card),TurnFlare(t)*opacity);
+                Burst(pos,Tone(card),Map(t,Turn,1),TurnBurst(t));
+            }
+        }
+        if(claim) Burst(new Vector2(0,(EmblemY-CardHeight/2)*ReadingZoom),Tone(s.Pick),
+            Map(motion,Arrival-ImpactLead,Arrival+Settle),Map(motion,Arrival-ImpactLead,Arrival-ImpactLead+ImpactFade));
+    }
+
+    void Caption(Sequence s,float alpha)
+    {
+        bool at=s.Phase==Step.AtSite;
+        bool taken=s.Single || s.Phase==Step.Claiming;
+        bool prism=s.Mode==Scenario.Starfall;
+        string title=taken?"获得铭牌":at?(prism?"星辰倒影":"选定铭牌"):prism?"星陨之选":"神圣之选";
+        string note=taken?(prism?"棱彩铭牌":s.Pick.Place+"铭牌"):at?(prism?s.Pick.Place:"神圣铭牌"):prism?"棱彩铭牌":"环境铭牌";
+        float fade=s.Phase==Step.Claiming?ArrivalTitle(s.Age):Ramp(s.Time,0,TitleFade);
+        float y=HeaderY-(1-fade)*HeaderRise;
+        Text(note,new(0,y-KickerDistance),KickerSize,Gold,alpha*fade);
+        Text(title,new(0,y),HeadingSize,Ivory,alpha*fade,true);
+        Image("rule",new(0,y+RuleDistance),RuleSize.X,RuleSize.Y,Gold*(alpha*fade));
+        if(!s.ShowsButton) return;
+        float visible=alpha*Ramp(s.Age,0,PromptTime);
+        Vector2 b=new(0,ActionY+(1-visible)*ButtonRise);
+        Glow(b,ButtonAura.X,ButtonAura.Y,Gold,visible*(s.ButtonHot?.52f:.25f));
+        Image("button",b,Button.X,Button.Y,(s.ButtonHot?Ivory:Gold)*visible);
+        Text(s.Action,b,ActionSize,Night,visible);
+        string hint=s.Phase switch {
+            Step.AtSite=>"Esc  返回选择",
+            Step.Browse when prism=>"领取一道倒影后，另外两道将消散。",
+            _=>""
+        };
+        Text(hint,new(0,HintY),MetaSize,Body,visible);
+    }
+
+    void Item(Sequence s)
+    {
+        bool closing=s.Phase==Step.Closing;
+        if(!(closing&&s.Single) && !(s.IsPickup && s.Phase==Step.Opening)) return;
+        float t=closing?Map(s.Age,0,CloseTime):Map(s.Age,0,PickupLead+PickupCrossfade);
+        float a=ItemOpacity(closing,t);
+        if(a<=0) return;
+        float flight=Ramp(t,ItemDeparture,1);
+        var p=closing?new Vector2(-view.Width*CloseFlight*flight,-view.Height*CloseFlight*flight-Sin(PI*flight)*ItemArc*view.Scale):
+            new Vector2(0,view.Scale*ItemRise*(1-Out(t)));
+        bool prism=s.Mode==Scenario.Starfall;
+        batch.End();
+        Begin(SamplerState.PointClamp);
+        var style=prism?RunePlaqueStyle.Prismatic:s.Mode==Scenario.ItemPickup?ItemStyle(s.Pick):RunePlaqueStyle.Hallow;
+        RunePlaqueVisual.Draw(batch,tex[prism?"棱彩铭牌":s.Pick.Place+"铭牌"],tex["RunePlaqueParticles"],
+            style,view.Center+p,s.Time+ItemWarmup,closing?-flight*ItemTilt:0,
+            view.Scale*(1+(ItemPeak-1)*(closing?1-flight:t)),Color.White*a,view.Width,view.Height);
+        batch.End();Begin(SamplerState.LinearClamp);
+    }
+
+    void Comparison(Sequence s)
+    {
+        Face(s,s.Cards[s.Index],new(-ComparisonX,0),ReadingZoom,1,1,1,1,1,0,false);
+        Face(s,s.Pick,new( ComparisonX,0),ReadingZoom,1,1,1,1,1,0,true);
+        Text("F2   星轨版",new(-ComparisonX,ComparisonLabelY),ActionSize,Ivory,1);
+        Text("F4   物品版",new( ComparisonX,ComparisonLabelY),ActionSize,Ivory,1);
+        batch.End();Begin(SamplerState.PointClamp);
+        // Show the inventory stamp without the drop's wide orbit crossing the cards.
+        var item=tex["神圣铭牌"];
+        Image("神圣铭牌",Vector2.Zero,item.Width*ComparisonItemScale,item.Height*ComparisonItemScale,Color.White);
+    }
+
+    public static int Columns => 5;
+    public static int Rows => 2;
+    static int PitchX => 448;
+    static int PitchY => 648;
+    static int Margin => 32;
+    static float SheetOffset => 30;
+    static float LabelOffset => 314;
+    static float MiniScale => 1.5f;
+    public static Layout SheetSize => new(Columns*PitchX+2*Margin,Rows*PitchY+2*Margin,1);
+
+    void Sheet(Sequence s,Plaque[][] rows)
+    {
+        for(int row=0;row<rows.Length;row++)
+        for(int i=0;i<rows[row].Length;i++) {
+            var card=rows[row][i];
+            var p=new Vector2((i+.5f-rows[row].Length*.5f)*PitchX,(row+.5f-rows.Length*.5f)*PitchY+SheetOffset);
+            Face(s,card,p,ReadingZoom,1,1,1,1,1,0,true);
+            var label=p-new Vector2(0,LabelOffset);
+            var item=tex[card.Place+"铭牌"];
+            batch.End();Begin(SamplerState.PointClamp);
+            Image(card.Place+"铭牌",label-new Vector2(ActionSize*card.Place.Length*.5f+MetaSize,0),
+                item.Width*MiniScale,item.Height*MiniScale,Color.White);
+            batch.End();Begin(SamplerState.LinearClamp);
+            Text(card.Place,label+new Vector2(ActionSize,0),ActionSize,Ivory,1);
+        }
+    }
+
+    public void Draw(Sequence s,Layout layout,bool controls,RenderTarget2D output=null,bool compare=false,Plaque[][] sheet=null)
+    {
+        // Resolve a 2× UI pass when the 48 px typeface would otherwise lose strokes.
+        // Hit testing stays in the original viewport; this is not a second UI scale.
+        bool resolve=layout.Scale<SampleLimit && (sheet!=null || layout.Width<=2048 && layout.Height<=1440);
+        view=resolve?new Layout(layout.Width*2,layout.Height*2,layout.UiScale*2):layout;
+        if(resolve && (supersampled==null || supersampled.Width!=view.Width || supersampled.Height!=view.Height)) {
+            supersampled?.Dispose();
+            supersampled=new RenderTarget2D(batch.GraphicsDevice,view.Width,view.Height);
+        }
+        batch.GraphicsDevice.SetRenderTarget(resolve?supersampled:output);
+        float exit=s.Phase==Step.Closing?Ramp(s.Age,0,CloseTime*CloseFold):s.Phase==Step.Closed?1:0;
+        float shown=Ramp(s.Time,0,VeilFade)*(1-exit);
+        Background(s.SkyTime,shown,sheet!=null);
+        if(sheet!=null) Sheet(s,sheet);
+        else if(compare) Comparison(s);
+        else {
+            if(exit<1) { Cards(s,exit);Caption(s,shown); }
+            Item(s);
+            if(controls) Text("F1  星陨     F2  拾取     F3  环境试选     F4  物品版     左右键  切换     R  重播     Esc  返回",new(0,view.Height/view.Scale*.5f-PromptSize-4),PromptSize,Body,.83f);
+        }
+        batch.End();
+        if(resolve) {
+            batch.GraphicsDevice.SetRenderTarget(output);
+            Begin(SamplerState.LinearClamp);
+            batch.Draw(supersampled,new Rectangle(0,0,layout.Width,layout.Height),Color.White);
+            batch.End();
+        }
+        if(output!=null) batch.GraphicsDevice.SetRenderTarget(null);
+    }
+}

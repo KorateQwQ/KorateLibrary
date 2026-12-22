@@ -28,6 +28,8 @@ header { min-height: 92px; flex-wrap: wrap; padding-block: 15px }
 .brand img { image-rendering: pixelated; width: 64px; height: 64px }
 .brand span, .eyebrow { font-size: 12px; letter-spacing: .09em }
 .actions { flex-wrap: wrap }
+.compare-link { color: var(--accent); padding: 6px; text-decoration: none; font-size: 14px }
+.compare-link:hover { text-decoration: underline }
 #status { margin-right: 6px }
 #status[data-dirty="true"] { color: var(--gold) }
 button, input, select, textarea { font: inherit; font-size: 14px; border: 1px solid #3d485b; border-radius: 7px; background: #121823; color: inherit; min-height: 37px; padding: 7px 10px }

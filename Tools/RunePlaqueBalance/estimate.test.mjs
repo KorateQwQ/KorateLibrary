@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { editorServer,stageDps } from './server.mjs';
+import { damageStats, isFixedMechanic, strength, value } from './model.mjs';
+import { builds,catalog,compare,jobs,sample,scenario,sets,stages } from './estimate.mjs';
+
+const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
+const nodes=stageDps(read('../../Utils/KLDpsHelper.cs'));
+const book=catalog({data:JSON.parse(read('formless.json')),environments:JSON.parse(read('environments.json'))});
+const settings={stage:2,job:'ranged',weapon:100,quality:100,curve:'editor',minions:1,extraSlots:0,matrix:0,
+  seconds:60,drain:0,mana:200,rounds:4,king:1,heal:0,overflow:0,generic:0,kill:0,distance:300,classBonus:0,
+  armor:0,defense:0,speed:0,life:100,speedUse:0,hits:3,shots:3,crit:0,weaponCrit:0,slow:0,travel:8,
+  arrows:4,slashes:.5,ice:.5,flight:0,feather:50};
+const at=overrides=>scenario(book,nodes,{...settings,...overrides});
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} ≠ ${b}`);
+
+test('原版各阶段的独立伤害按 KL 相对肉墙取整，月后不外推；加成、转化与固定效果不膨胀',()=>{
+  for(let level=1;level<=17;level++) {
+    const expected=Math.round(100*nodes[level+1]/nodes[8]);
+    near(strength(book.environments,level),expected);
+    near(at({stage:level+1}).growth,expected/100);
+  }
+  near(strength(book.environments,16.5),757);
+  near(strength(book.environments,27),1000);
+  for (const e of book.cards.values()) {
+    const pool=e.pool==='Formless'?book.data:book.environments;
+    for(const q of [80,100,120]) {
+      const ref=value(pool,e,7,q);
+      if (isFixedMechanic(e)) near(ref,e.base);
+      if (damageStats.has(e.stat)) near(value(pool,e,17,100),10*e.base);
+      else for (const level of [1,8.5,17,27]) near(value(pool,e,level,q),ref);
+    }
+  }
+});
+
+test('读取 KL 19 项，不把首领前当成 1 级；拒绝损坏、表达式或错位数组',()=>{
+  const source=`float[] stateDps = [${nodes.map(n=>n+'f, // 注释 42\n').join('')}];`;
+  assert.deepEqual(stageDps(source),nodes);
+  for(const bad of ['',source.replace('[',''),source.replace('f,','f+20f,'),source.replace('];','1f];')])
+    assert.throws(()=>stageDps(bad));
+  for(const [stage,baseline] of nodes.entries()) {
+    const m=at({stage}); near(m.compute([]).total,baseline);
+    assert.equal(m.active,stage>=2);
+    if (stage<2) near(m.compute(['power','manaSwarm'],true).total,baseline);
+  }
+});
+test('加算强化不重复乘共鸣；独立伤害仅按所选一条曲线成长',()=>{
+  for(const stage of [2,8,18]) {
+    const m=at({stage,quality:110,curve:'kl'});
+    near(m.compute(['power'],true).total,nodes[stage]*(1+book.cards.get('power').base*.011));
+    near(m.compute(['frostbite'],true).dot,book.cards.get('frostbite').base*1.1*nodes[stage]/nodes[8]);
+  }
+  const month=at({stage:18});
+  near(month.compute(['frostbite'],true).dot,book.cards.get('frostbite').base*month.growth);
+});
+test('原版混搭、白板占位、逐格收益与相同输入归一',()=>{
+  const m=at({generic:50});
+  const r=compare(m,['ranger','necro'],['ranger']);
+  near(r.common.total,nodes[2]*1.5); near(r.vanilla.total,nodes[2]*1.77);
+  near(r.without[0],nodes[2]*.15);near(r.interaction,0);
+  near(compare(m,['sniper'],['sniper']).ratio,1);
+  const mix=compare(m,[],['precision','divineSword']);
+  assert.ok(mix.interaction>0);near(mix.without[1],mix.interaction);
+});
+test('召唤栏只影响普通仆从，不重复放大临时召唤；空蓝和孤王献祭',()=>{
+  const p={job:'summon',minions:8,stage:18,generic:28,classBonus:66};
+  const m=at(p), plus=at({...p,extraSlots:1});
+  assert.equal(m.compute(sets.summon.slice(0,5)).slots,11);
+  const a=m.compute(['manaSwarm'],true), b=plus.compute(['manaSwarm'],true);
+  near(b.weapon/a.weapon,9/8);near(a.extra,b.extra);assert.ok(a.extra>0);
+  near(at({...p,mana:0}).compute(['manaSwarm'],true).extra,0);
+  near(at({...p,seconds:6}).compute(['manaSwarm','loneKing'],true).extra,0);
+});
+test('四职业、所有模板、全部已建模效果在各阶段的拆分一致',()=>{
+  for(const job of Object.keys(jobs)) for(const stage of stages.keys()) {
+    const m=at({stage,job});
+    for (const cards of [...Object.values(builds),...[...book.cards.values()].filter(e=>e.supported).map(e=>[e.id])]) {
+      const r=m.compute(cards,true);
+      near(r.total,r.weapon+r.dot+r.extra);assert.ok(r.total>0);
+    }
+  }
+});
+test('散搭种子可重复，保留右侧饰品；不加入棱彩和未启用候选',()=>{
+  const run=()=>sample(at(),book,['ranger','','power'],5,17,true,10);
+  const rows=run();assert.deepEqual(rows,run());
+  for(const {pick} of rows) {
+    assert.equal(pick[0],'ranger');assert.equal(new Set(pick).size,3);
+    assert.ok(pick.slice(1).every(id=>book.cards.get(id).enabled && book.cards.get(id).pool!=='Prismatic'));
+  }
+});
+test('同一编辑器提供只读阶段数据及工具页面',async t=>{
+  const server=editorServer(); t.after(()=>server.close());
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const url=`http://127.0.0.1:${server.address().port}`;
+  assert.deepEqual(await (await fetch(url+'/api/stages')).json(),nodes);
+  for(const path of ['/compare','/compare.css','/compare.mjs','/estimate.mjs']) assert.equal((await fetch(url+path)).status,200);
+  assert.equal((await fetch(url+'/api/stages',{method:'PUT'})).status,404);
+});

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>强度试算 · 符文铭牌</title>
+  <link rel="icon" href="/plaque.png">
+  <link rel="stylesheet" href="/editor.css">
+  <link rel="stylesheet" href="/compare.css">
+  <script type="module" src="/compare.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img width="56" height="56" src="/plaque.png" alt=""><div><h1>强度试算</h1><span>KL　/　符文铭牌</span></div></div>
+    <div class="actions"><a href="/" class="compare-link">效果编辑器</a><button id="reload">重读已保存数据</button><button id="reset">重置试算</button></div>
+  </header>
+  <main>
+    <p id="notice" role="alert">读取 KL 裸装曲线与铭牌配置…</p>
+    <div id="lab" hidden>
+      <section class="panel scenario">
+        <div class="section-head"><div class="actions" id="modes"><button id="quick">阶段基准</button><button id="late">月后饰品对照</button></div><p id="hint"></p></div>
+        <div class="fields" id="core"></div>
+        <details id="advanced"><summary>调整武器、职业属性和战斗条件</summary><div id="params"></div></details>
+      </section>
+      <div class="layout">
+        <section class="panel">
+          <div class="section-head"><h2>配装对照</h2><button id="clear">清空两侧</button></div>
+          <div class="pair options"><label>左侧饰品<select id="reference"><option value="empty">不带输出饰品</option><option value="late">本职业毕业饰品</option><option value="custom" disabled>手动选择</option></select></label><label>右侧流派<select id="build"><option value="custom">自选搭配</option></select></label></div>
+          <div class="pair heading"><b>原版</b><b>基质与铭牌</b></div>
+          <div id="slots"></div>
+          <p id="foot"></p>
+          <details><summary>基质特性与召唤参数</summary><div class="fields" id="matrixFields"></div></details>
+        </section>
+        <section class="panel" id="results" aria-live="polite">
+          <div class="section-head"><h2>单体输出</h2><span>期望 DPS · 非实测</span></div>
+          <div id="summary"></div>
+          <div id="bars"></div>
+          <div id="details"></div>
+          <div id="target" class="fields"></div><p id="verdict"></p>
+          <details><summary>逐格收益与搭配增益</summary><div id="contrib"></div></details>
+        </section>
+      </div>
+      <section class="panel">
+        <div class="section-head"><h2>同一套牌，跨阶段对比</h2><span>只改变 KL 裸装值和共鸣等级，不模拟获取先后</span></div>
+        <div id="trend"></div>
+        <p>选择节点可切换阶段。横线为左侧的 100%，青色在目标内，金色偏低，粉色偏高。前两个阶段尚无基质。</p>
+      </section>
+      <section class="panel">
+        <div class="section-head"><div><h2>随机散搭</h2><p>每手不重复抽取，从中选出单体输出最高的组合。固定右侧原版饰品，其他空位也会填上铭牌。</p></div><button class="primary" id="roll">试算 100 手</button></div>
+        <div class="fields" id="sampling"></div><div id="distribution" role="status"></div>
+        <p>无相与环境牌按词条等概率取样，包含功能牌、不含棱彩。仅测试散搭，不代表游戏掉落概率。</p>
+      </section>
+      <details class="panel"><summary>试算范围与公式</summary>
+        <p>阶段基准默认把左侧留空，武器取 KL 裸装值。职业、通用增伤、暴击、攻速、目标防御都由两边共用。月后对照载入一套示例属性，不代表某把武器的实测。切换模式会重置参数和配装。月后切换职业会载入对应武器系数与攻击参数。</p>
+        <p>武器单击 = 裸装 DPS × 武器系数 ÷ 基础命中频率。先应用增伤和蓄势，再减剩余防御的一半，至少 1 点；暴击、实际命中频率和易伤另计。召唤按整组基础输出、仆从数线性变化，不模拟星尘龙、鞭标或哨兵。</p>
+        <p>铭牌读取已保存的基准值。只有自带基础伤害随共鸣，固定加成只乘品质；恒星保底不乘品质。额外攻击不递归发动；DOT 按独立跳伤估计，不重复扣防。烙印和余火允许禁术抄本暴击。</p>
+        <p>持续贴住单一目标，假设状态能续上、资源能补足。潮雷按九成命中，裁决之矛按八成五；熔核、雪崩、归雁暂取远程，风眼取魔法。吞噬、黑日充能、叠层与冷却按平均覆盖估计。治疗、减速、走位由输入决定，不从装备自动推导。功能牌、献血和减疗代价不折成等价伤害。</p>
+      </details>
+      <footer>只读试算 · 不修改 KL 曲线、抽取池或游戏装备</footer>
+    </div>
+  </main>
+</body>
+</html>

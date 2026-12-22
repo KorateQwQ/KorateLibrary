@@ -22,7 +22,7 @@ function examples(data, active) {
   const good = Math.round((q + data.quality.max) / 2);
   if (power) {
     const steps = [2, 7, 12, 17].map(l => `${stages.get(l)}阶段 ${value(data, power, l, good)}%`);
-    lines.push(`- **同一张牌能用多久？** 品质 ${good}% 的「${md(power.name)}」随共鸣等级提高获得全伤害加成，${steps.join('，')}。`);
+    lines.push(`- **同一张牌能用多久？** 品质 ${good}% 的「${md(power.name)}」提供的全伤害加成：${steps.join('，')}。`);
   }
   if (power && kill) {
     const a = value(data, power, 7, q), b = value(data, kill, 7, q);
@@ -75,7 +75,10 @@ export function environmentSection(data) {
   const {min,max} = data.quality;
   const lines = [
     `每个环境最多有 **${environmentLimit} 条**候选。每张牌只从本环境等概率抽取 **1 条**，再独立抽取品质（${min}%～${max}% 的整数等概率）。`, '',
-    `试算时将**表中粗体基准值**乘以品质。${Object.values(qualityOnlyStats).join('、')}不乘共鸣，其他数值暂按旧公式再乘共鸣强度。触发门槛、次数、范围、冷却和诅咒代价不变。环境牌试算曲线：${data.growth.map(p=>`${p.level} 级 ${p.percent}%`).join('，')}。节点间线性插值，超出范围时取最近的端点值。`,
+    `将**表中粗体基准值**乘以品质，只有自带的追加伤害、召唤基础伤害和持续伤害再乘共鸣。${Object.values(qualityOnlyStats).join('、')}不乘共鸣。触发门槛、次数、范围、冷却和诅咒代价不变。`, '',
+    '环境牌共鸣曲线按相邻节点线性插值，超出范围取最近的端点值。', '',
+    row(['共鸣等级',...data.growth.map(p=>p.level)]),row(['---',...data.growth.map(()=>'---:')]),
+    row(['基础伤害倍率',...data.growth.map(p=>`${p.percent}%`)]),
   ];
   for (const [key, name] of Object.entries(environmentNames)) {
     const active = data.pools[key].filter(e=>e.enabled);
@@ -126,6 +129,7 @@ export function readProject(dir = root) {
   const plan = join(dir,'肉鸽系统策划案.md');
   const preview = join(dir,'Tools/RunePlaquePixel/formless.generated.js');
   const envPreview = join(dir,'Tools/RunePlaquePixel/environments.generated.js');
+  const catalog = join(dir,'Tools/RunePlaqueWiki/catalog.generated.js');
   const source = readFileSync(config,'utf8');
   const envSource = readFileSync(envConfig,'utf8');
   const data = JSON.parse(source.replace(/^\uFEFF/,''));
@@ -137,9 +141,38 @@ export function readProject(dir = root) {
   if (regions[1].last >= regions[0].first) throw new Error('策划案的效果池标记不能相互嵌套或交叉。');
   const snapshot = existsSync(preview) ? readFileSync(preview,'utf8') : '';
   const envSnapshot = existsSync(envPreview) ? readFileSync(envPreview,'utf8') : '';
+  const catalogSnapshot = existsSync(catalog) ? readFileSync(catalog,'utf8') : '';
   const blocks = regions.map(r=>document.slice(r.first,r.last));
-  const revision = createHash('sha256').update(JSON.stringify([source,envSource,blocks,snapshot,envSnapshot])).digest('hex');
-  return { config, envConfig, plan, preview, envPreview, data, environments, document, regions, snapshot, envSnapshot, revision };
+  const revision = createHash('sha256').update(JSON.stringify([source,envSource,blocks,snapshot,envSnapshot,catalogSnapshot])).digest('hex');
+  return { config, envConfig, plan, preview, envPreview, catalog, data, environments, document, regions, snapshot, envSnapshot, revision };
+}
+
+// 离线图鉴不从 file: 请求 JSON，也不另外实现成长、取整和魔力规则。未参加试抽的牌同样收录。
+export function wikiCatalog(data, environments) {
+  const levels = [...new Set([...sampleLevels(data), ...sampleLevels(environments), 7])].sort((a,b)=>a-b);
+  const cards = [];
+  const qualities = ({quality:{min,max}}) => [min, Math.min(max, Math.max(min, 100)), max];
+  const special = qualities(environments), ordinary = qualities(data);
+  function add(pool, group, effects) {
+    const quality = pool === data ? ordinary : special;
+    for (const e of effects) {
+      const {id,name,trigger,stat} = e;
+      const values = levels.map(level=>quality.map(q=>format(pool,e,value(pool,e,level,q))));
+      const entry = {id,name,group,values,when:condition(e)};
+      if (trigger.kind === 'mechanic') {
+        entry.text = mechanicDescription(e);
+        if (id === 'manaSwarm') entry.witch = mechanicDescription(e,true);
+      } else {
+        entry.trigger = trigger;
+        entry.stat = pool.stats[stat];
+      }
+      cards.push(entry);
+    }
+  }
+  add(environments,'Prismatic',environments.prismatic ?? []);
+  for (const key of Object.keys(environmentNames)) add(environments,key,environments.pools[key]);
+  add(data,'Formless',data.effects);
+  return {levels,special,ordinary,regions:environmentNames,cards};
 }
 
 export function outputs(project, data, environments = project.environments) {
@@ -156,10 +189,13 @@ export function outputs(project, data, environments = project.environments) {
   const names = effects => effects.filter(e=>e.enabled).map(e=>e.name);
   const pool = {names:names(data.effects), quality:data.quality};
   const pools = Object.fromEntries(Object.entries(environmentNames).map(([key,name])=>[name,names(environments.pools[key])]));
+  const {cards,...meta} = wikiCatalog(data,environments);
+  const rows = cards.map(card=>'  '+JSON.stringify(card)).join(',\n');
   return [
     [project.plan, document],
     [project.preview, `// 由 RunePlaqueBalance/formless.json 生成。请通过编辑器或 sync.mjs 更新。\nconst formlessPool = ${JSON.stringify(pool)};\n`],
     [project.envPreview, `// 由 RunePlaqueBalance/environments.json 生成。请通过编辑器或 sync.mjs 更新。\nconst environmentPools = ${JSON.stringify({names:pools,quality:environments.quality})};\n`],
+    [project.catalog, `// 由 RunePlaqueBalance/sync.mjs 生成。请通过编辑器或 sync.mjs 更新。\nconst catalog = {...${JSON.stringify(meta)}, cards:[\n${rows}\n]};\n`],
   ];
 }
 
@@ -188,5 +224,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   writeChanges(files);
   for (const [path] of files) console.log(`已更新 ${path}`);
   const counts = Object.values(p.environments.pools).map(pool=>pool.filter(e=>e.enabled).length);
-  console.log(`已核对 ${p.data.effects.filter(e=>e.enabled).length} 条无相效果、${counts.length} 个环境池共 ${counts.reduce((a,b)=>a+b)} 条候选，策划案与网页试抽一致。`);
+  console.log(`已核对 ${p.data.effects.filter(e=>e.enabled).length} 条无相效果、${counts.length} 个环境池共 ${counts.reduce((a,b)=>a+b)} 条候选，策划案、网页试抽与图鉴一致。`);
 }

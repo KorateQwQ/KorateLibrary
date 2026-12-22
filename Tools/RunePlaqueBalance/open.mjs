@@ -8,7 +8,7 @@ import { root } from './sync.mjs';
 
 const { values } = parseArgs({
   args: process.argv.slice(2).map(arg => arg.replace(/^-Port$/i, '--port').replace(/^-NoBrowser$/i, '--no-browser')),
-  options: { port: { type: 'string', default: '8776' }, 'no-browser': { type: 'boolean' } },
+  options: { port: { type: 'string', default: '8776' }, 'no-browser': { type: 'boolean' }, compare: { type: 'boolean' } },
 });
 const port = Number(values.port);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('端口必须是 1～65535 的整数。');
@@ -40,6 +40,9 @@ if (process.send) {
   const info = response.ok && response.headers.get('content-type')?.startsWith('application/json') && await response.json();
   if (info.tool !== 'kl-rune-plaque-balance' || resolve(info.root) !== resolve(root))
     throw new Error('端口 ' + port + ' 已被其他程序占用，请用 -Port 指定其他端口。');
-  console.log(url);
-  if (!values['no-browser']) execFileSync('rundll32.exe', ['url.dll,FileProtocolHandler', url], { windowsHide: true });
+  const page = values.compare ? url+'compare' : url;
+  if (values.compare && !(await fetch(page,{redirect:'error',signal:AbortSignal.timeout(3000)})).ok)
+    throw new Error('当前端口仍在运行旧版编辑器，请重启服务或用 -Port 指定其他端口。');
+  console.log(page);
+  if (!values['no-browser']) execFileSync('rundll32.exe', ['url.dll,FileProtocolHandler', page], { windowsHide: true });
 }

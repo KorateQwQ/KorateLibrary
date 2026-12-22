@@ -7,7 +7,7 @@ internal sealed class WindDiffusionPulse
     private readonly ElementBuildupBatch receivers = new();
     internal uint LastHitTick;
 
-    internal void Spread(FireBurnHit source, Vector2 impact, Player caster, float points)
+    internal void Spread(FireBurnHit source, Vector2 impact, Player caster, float points, ulong conversionGroup = 0)
     {
         var element = source.ActiveElement();
         if (!sources.TryClaim(source, element)) return;
@@ -32,6 +32,7 @@ internal sealed class WindDiffusionPulse
                     anchor.netUpdate |= ElementBuildupBuffRegistry.TryApply(new(anchor, element, default, caster.whoAmI, points, hit, diffusion: true));
                     break;
             }
+            ElementStrikeSystem.CheckConversion(hit, anchor, caster.whoAmI, conversionGroup, element);
             // 本脉冲刚扩散出的状态不能在后续直接命中时再成为扩散源。
             if (element != hit.ActiveElement() && FireBurnNPC.CaptureHit(part)?.ActiveElement() == element)
                 sources.TryClaim(hit, element);

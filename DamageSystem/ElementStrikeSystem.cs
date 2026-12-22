@@ -8,9 +8,20 @@ namespace KL.DamageSystem;
 /// <summary>弹幕和近战命中各有一个局部变量，同时供本地 Strike 与该次同步使用。嵌套命中拥有独立栈帧。</summary>
 public sealed class ElementStrikeSystem : ModSystem
 {
-    internal readonly record struct Payload(ElementInfusion Infusion, int Player, int Generation, int ProjectileType = 0, int ProjectileIdentity = -1, ulong WindPulse = 0);
+    internal readonly record struct Payload(ElementInfusion Infusion, int Player, int Generation, int ProjectileType = 0, int ProjectileIdentity = -1, ulong WindPulse = 0, ulong ConversionGroup = 0);
     private static ulong nextWireStrike;
     public static event Action<FireBurnHit, int, int, int> WindProjectileHit;
+    /// <summary>仅权威端：带转换组的攻击实际替换了同一主体的异常。消费方决定是否按组去重。</summary>
+    public static event Action<int, ulong, ElementType, ElementType> AfflictionConverted;
+
+    internal static void CheckConversion(FireBurnHit before, NPC target, int owner, ulong group, ElementType incoming)
+    {
+        var previous = before.ActiveElement();
+        if (group == 0 || previous == ElementType.None || previous == incoming || AfflictionConverted == null) return;
+        if (FireBurnNPC.CaptureHit(target) is { } after && after.AnchorIndex == before.AnchorIndex
+            && after.AnchorGeneration == before.AnchorGeneration && after.ActiveElement() == incoming)
+            AfflictionConverted(owner, group, previous, incoming);
+    }
     public override void Load()
     {
         IL_Projectile.Damage += PatchProjectile;
@@ -19,6 +30,7 @@ public sealed class ElementStrikeSystem : ModSystem
     public override void Unload()
     {
         WindProjectileHit = null;
+        AfflictionConverted = null;
         IL_Projectile.Damage -= PatchProjectile;
         IL_Player.ProcessHitAgainstNPC -= PatchItem;
     }
@@ -53,6 +65,7 @@ public sealed class ElementStrikeSystem : ModSystem
         var state = projectile.GetGlobalProjectile<ElementalGlobalProjectile>();
         var infusion = ElementalGlobalProjectile.Resolve(state.InfusionElement, projectile.owner);
         payload = Create(target, infusion, noPlayer ? -1 : projectile.owner);
+        if (infusion.Buildup > 0) payload = payload with { ConversionGroup = state.ConversionGroup };
         if (infusion.Element == ElementType.Wind) payload = payload with { ProjectileType = projectile.type, ProjectileIdentity = projectile.identity,
             WindPulse = state.BuildupBatch.WindId(!(projectile.usesLocalNPCImmunity && projectile.localNPCHitCooldown == -1)) };
         return StrikeAttack(target, hit, fromNet, noPlayer, ref payload, infusion.Buildup > 0 ? state.BuildupBatch : null);
@@ -103,7 +116,7 @@ public sealed class ElementStrikeSystem : ModSystem
         if (wind) {
             var caster = Main.player[data.Player];
             if (caster.active && !caster.dead && infusion.Buildup > 0 && atHit.ActiveElement() != ElementType.None)
-                caster.GetModPlayer<ElementalInfusionPlayer>().GetWindPulse(data.WindPulse).Spread(atHit, impact, caster, infusion.Buildup);
+                caster.GetModPlayer<ElementalInfusionPlayer>().GetWindPulse(data.WindPulse).Spread(atHit, impact, caster, infusion.Buildup, data.ConversionGroup);
             if (data.ProjectileType > 0) WindProjectileHit?.Invoke(atHit, data.Player, data.ProjectileType, data.ProjectileIdentity);
             return damage;
         }
@@ -115,6 +128,7 @@ public sealed class ElementStrikeSystem : ModSystem
             WaterExposureNPC.ApplyPoints(atHit, data.Player, infusion.Buildup, damage);
         else if (anchor is { active: true, life: > 0 } && anchor.GetGlobalNPC<FireBurnNPC>().InstanceId == atHit.AnchorGeneration)
             anchor.netUpdate |= ElementBuildupBuffRegistry.TryApply(new(anchor, infusion.Element, hit, data.Player, infusion.Buildup, atHit));
+        CheckConversion(atHit, anchor, data.Player, data.ConversionGroup, infusion.Element);
         return damage;
     }
 
@@ -143,6 +157,7 @@ public sealed class ElementStrikeSystem : ModSystem
         packet.Write((short)payload.Player);
         packet.Write((byte)payload.Infusion.Element);
         packet.Write(payload.Infusion.Buildup);
+        if (payload.Infusion.Buildup > 0) packet.Write7BitEncodedInt64((long)payload.ConversionGroup);
         if (payload.Infusion.Element == ElementType.Wind) { packet.Write(payload.ProjectileType); packet.Write(payload.ProjectileIdentity); packet.Write(payload.WindPulse); }
         packet.Write7BitEncodedInt(hit.Damage);
         packet.Write7BitEncodedInt(hit.SourceDamage);
@@ -159,6 +174,7 @@ public sealed class ElementStrikeSystem : ModSystem
         int generation = reader.ReadInt32(), owner = reader.ReadInt16();
         var element = (ElementType)reader.ReadByte();
         float points = reader.ReadSingle();
+        ulong group = points > 0 ? (ulong)reader.Read7BitEncodedInt64() : 0;
         int projectileType = element == ElementType.Wind ? reader.ReadInt32() : 0;
         int identity = element == ElementType.Wind ? reader.ReadInt32() : -1;
         ulong pulse = element == ElementType.Wind ? reader.ReadUInt64() : 0;
@@ -182,7 +198,7 @@ public sealed class ElementStrikeSystem : ModSystem
         }
         var hit = new NPC.HitInfo { Damage = amount, SourceDamage = source, DamageType = DamageClassLoader.GetDamageClass(type),
             HitDirection = direction, Knockback = knockback, Crit = (flags & 1) != 0, InstantKill = (flags & 2) != 0, HideCombatText = (flags & 4) != 0 };
-        var data = new Payload(new(element, points), owner, generation, projectileType, identity, pulse);
+        var data = new Payload(new(element, points), owner, generation, projectileType, identity, pulse, group);
         Strike(target, hit, true, owner < 0, data);
         if (!server) return;
         Send(target, hit, sender, data);
