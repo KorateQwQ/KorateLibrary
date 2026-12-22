@@ -1,4 +1,4 @@
-import { attribute, chargedAttackBonus, condition, conditionalFloor, environmentLimit, format, mechanicGroups, mechanicNames, mechanicText, problem, projectProblem, range, sampleLevels, stages, strength, triggers, units, value } from './model.mjs';
+import { attribute, chargedAttackBonus, condition, conditionalFloor, environmentLimit, format, isFixedMechanic, manaSwarm, mechanicDescription, mechanicGroups, mechanicNames, mechanicText, problem, projectProblem, range, sampleLevels, stages, strength, triggers, units, value } from './model.mjs';
 
 const $ = id => document.getElementById(id);
 const pool = $('pool').tBodies[0];
@@ -96,7 +96,7 @@ function matching(e) {
   const query = $('search').value.toLowerCase().trim();
   const kind = e.trigger.kind;
   return (group === 'all' || (group === 'off' ? !e.enabled : e.enabled && (group === 'always') === (kind === 'always')))
-    && [e.name,e.id,settings().stats[e.stat].label,triggers[kind].label,condition(e),e.trigger.description ?? ''].some(s=>s.toLowerCase().includes(query));
+    && [e.name,e.id,settings().stats[e.stat].label,triggers[kind].label,condition(e),mechanicDescription(e,$('witch').checked) ?? ''].some(s=>s.toLowerCase().includes(query));
 }
 
 function addCells(row,...texts) {
@@ -174,16 +174,29 @@ function render() {
   }
   const bonus = ready ? value(data,effect,level,q) : null;
   $('bonus').textContent = ready ? display(effect,bonus) : '—';
-  $('description').textContent = env ? (ready ? `${condition(effect)}：${mechanicText(data,effect,bonus)}` : '—')
+  $('description').textContent = env ? (ready ? `${condition(effect)}：${mechanicText(data,effect,bonus,$('witch').checked)}` : '—')
     : `${attribute(data,effect)} · ${condition(effect)}`;
-  $('phaseQuality').textContent = ready ? `按品质 ${q}% 试算` : '';
+  $('phaseQuality').textContent = !ready ? '' : isFixedMechanic(effect) ? '不随共鸣和品质变化' : `按品质 ${q}% 试算`;
   growth.replaceChildren();
   const stacks = effect.trigger.stacks;
   const charging = effect.trigger.kind === 'chargedAttack';
   const floor = env && effect.stat === 'conditionalFloor';
-  $('layers').hidden = !ready || !(stacks || charging || floor);
+  const swarm = env && effect.id === 'manaSwarm';
+  $('swarm').hidden = !swarm;
+  $('layers').hidden = !ready || !(stacks || charging || floor || swarm);
   if (!ready) return;
-  if (floor) {
+  if (swarm) {
+    const witch = $('witch').checked, mana = number($('mana')), max = number($('maxMana'));
+    $('bonus').textContent = '每轮上限 ' + bonus;
+    $('manaLimit').hidden = !witch;
+    $('mana').step = witch ? 'any' : '1';
+    if (mana === null || !$('mana').validity.valid || (witch && (max === null || mana > max))) {
+      $('layers').textContent = witch ? '请填写有效的魔力值，当前魔力不能超过上限。' : '请填写非负整数。';
+    } else {
+      const {paid,count,damage} = manaSwarm(bonus,mana,witch ? max : null);
+      $('layers').textContent = count ? `吞噬 ${paid} 点 · 孵出 ${count} 只 · 每轮共 ${+damage.toFixed(2)} 点` : '魔力不足，无法孵化。';
+    }
+  } else if (floor) {
     const kinds = new Set(draft.data.effects.filter(e=>e.enabled && e.trigger.kind!=='always').map(e=>e.id));
     const gains = [];
     for (let i=1;i<=kinds.size;i++) {
@@ -208,7 +221,7 @@ function render() {
 }
 
 function clearFilters() { $('filter').value='all'; $('search').value=''; }
-for (const id of ['level','quality','search','filter']) $(id).oninput = render;
+for (const id of ['level','quality','search','filter','witch','mana','maxMana']) $(id).oninput = render;
 pool.addEventListener('click',event=>{
   const row = event.target.closest('tr');
   if (!row) return;
@@ -221,7 +234,7 @@ pool.addEventListener('click',event=>{
 
 const fieldLabels = {seconds:'持续时间（秒）', threshold:'生命低于（%）', stacks:'最大层数', description:'自定义触发条件'};
 function fieldLabel(kind,field) {
-  if (kind === 'mechanic') return field === 'when' ? '触发条件' : '效果说明（用 {值} 表示成长数值）';
+  if (kind === 'mechanic') return field === 'when' ? '触发条件' : '效果说明（用 {值} 表示试算数值）';
   if (field === 'seconds' && kind === 'repeatHit') return '断连清空（秒）';
   if (field === 'seconds' && kind === 'chargedAttack') return '蓄满时间（秒）';
   if (field === 'seconds' && ['outOfCombat','nextHit'].includes(kind)) return '等待时间（秒）';
@@ -275,7 +288,8 @@ function loadFields() {
   loadParams();
 }
 for (const [id,t] of Object.entries(triggers)) if (id !== 'mechanic') $('kind').add(new Option(t.label,id));
-for (const [id,u] of Object.entries(units)) $('statUnit').add(new Option(`${u.label} · ${u.scale===1 ? '整数' : '一位小数'}`,id));
+const precision = {1:'整数',10:'一位小数',100:'两位小数'};
+for (const [id,u] of Object.entries(units)) $('statUnit').add(new Option(`${u.label} · ${precision[u.scale]}`,id));
 for (const key of ['id','name','base','enabled']) $(key).oninput = event=>{
   const field = event.target;
   current()[key] = key === 'base' ? number(field) : key === 'enabled' ? field.checked : field.value;
@@ -316,6 +330,7 @@ function addEffect(copy) {
   const entries = effects();
   const trigger = chooser.value ? {kind:'mechanic',when:'命中敌人',description:'额外造成 {值} 点伤害。'} : {kind:'always'};
   const effect = copy ? structuredClone(current()) : {stat:Object.keys(settings().stats)[0],base:1,trigger};
+  if (copy && effect.id === 'manaSwarm') effect.trigger.description = mechanicDescription(effect,$('witch').checked);
   const prefix = copy ? effect.id.slice(0,54)+'_' : 'effect';
   const label = copy ? effect.name.slice(0,23)+' 副本' : '新效果';
   let i=1;

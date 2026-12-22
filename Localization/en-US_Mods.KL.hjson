@@ -1,3 +1,5 @@
+ManaSwarmCost: Consumes {0}% of your current mana, up to {1} mana.
+
 Projectiles: {
 	DrawTestProj.DisplayName: Draw Test Proj
 	WindCircle.DisplayName: Wind Circle

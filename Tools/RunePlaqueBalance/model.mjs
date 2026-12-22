@@ -26,6 +26,7 @@ export const units = {
   chance: { label: '百分点', suffix: '', scale: 1 },
   points: { label: '点', suffix: '', scale: 1 },
   rate: { label: '点 / 秒', suffix: '', scale: 10 },
+  seconds: { label: '秒', suffix: ' 秒', scale: 100 },
 };
 
 export const triggers = {
@@ -169,11 +170,16 @@ export function chargedAttackBonus(data, effect, quality, elapsedSeconds) {
   return scaledValue(data,effect,100,quality,Math.min(seconds,Math.max(0,elapsedSeconds)),seconds);
 }
 
+// 恒星的保底比例和双子星的单次时长只读编辑器基准值。
+export function isFixedMechanic(effect) {
+  return effect.trigger.kind === 'mechanic' &&
+    (effect.stat === 'conditionalFloor' || effect.stat === 'starlightDuration');
+}
+
 export function value(data, effect, level, quality, stacks = effect.trigger.stacks ?? 1) {
   if (effect.trigger.kind === 'chargedAttack')
     return chargedAttackBonus(data,effect,quality,effect.trigger.seconds);
-  // 恒星只改变触发条件的最低收益，品质和共鸣已由各张无相牌计算。
-  if (effect.trigger.kind === 'mechanic' && effect.stat === 'conditionalFloor')
+  if (isFixedMechanic(effect))
     return scaledValue(data,effect,100,100,1,1);
   if (effect.trigger.kind === 'mechanic' && Object.hasOwn(qualityOnlyStats,effect.stat))
     return scaledValue(data,effect,100,quality,1,1);
@@ -186,6 +192,19 @@ export function format(data, effect, n) {
 
 export function conditionalFloor(percentPerKind, count) {
   return Math.min(100,Math.round(percentPerKind*10)*count/10);
+}
+
+// 与 ManaSwarmRules 对照。额外传入最大魔力时模拟灰之魔女，基质只影响整轮上限。
+const swarmCap = 400, swarmHalfRate = 200, swarmStep = 5;
+const vanillaPercent = 20, witchPercent = 10;
+export function manaSwarm(roundCap, current, specialMax = null) {
+  const available = Math.min(current,swarmCap);
+  const cost = specialMax === null ? (current > 0 ? Math.max(1,Math.floor(available*vanillaPercent/100)) : 0)
+    : Math.min(specialMax,swarmCap)*witchPercent/100;
+  if (cost <= 0 || current < cost) return { paid:0, count:0, damage:0 };
+  const mana = Math.max(swarmStep,Math.floor(available/swarmStep)*swarmStep);
+  return { paid:cost, count:current < 150 ? 2 : current < 200 ? 3 : 4,
+    damage:roundCap*(mana+Math.min(mana,swarmHalfRate))/(swarmCap+swarmHalfRate) };
 }
 
 export function range(data, effect, level) {
@@ -204,8 +223,15 @@ export function condition(effect) {
   return triggers[effect.trigger.kind].describe(effect.trigger);
 }
 
-export function mechanicText(data, effect, n) {
-  return effect.trigger.description.replace('{值}', format(data, effect, n));
+export function mechanicDescription(effect, witch = false) {
+  const description = effect.trigger.description;
+  if (effect.id !== 'manaSwarm') return description;
+  const percent = witch ? witchPercent : vanillaPercent;
+  return `吞噬${witch ? '最大' : '当前'}魔力的 ${percent}%（最多 ${swarmCap*percent/100} 点）。` + description;
+}
+
+export function mechanicText(data, effect, n, witch = false) {
+  return mechanicDescription(effect,witch).replace('{值}', format(data, effect, n));
 }
 
 export function sampleLevels(data) {

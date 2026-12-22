@@ -1,4 +1,4 @@
-namespace KL.Items.刻印牌;
+namespace KL.RoguelikeSystem.RunePlaques;
 
 // 对应 RunePlaqueParticles.png 从左到右的方格。
 internal enum RuneParticle { Shard, Star, Ember, Glow, Dot, Leaf, Snowflake, Bubble, Feather }
@@ -35,6 +35,9 @@ internal readonly record struct RunePlaqueStyle(RuneParticle Shape, Color Aura, 
 
 internal static class RunePlaqueVisual
 {
+    internal static string AssetDirectory => "RoguelikeSystem/RunePlaques/Assets";
+    internal static string ParticleAtlas => $"{AssetDirectory}/RunePlaqueParticles";
+
     private readonly record struct Orbit(float RadiusX, float RadiusY, float Rotation, float Tilt,
         int Count, float Speed, float Phase, int Specks);
 

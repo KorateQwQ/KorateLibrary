@@ -1,17 +1,18 @@
-namespace KL.Items.刻印牌;
+namespace KL.RoguelikeSystem.RunePlaques;
 
 public abstract class RunePlaque : ModItem
 {
     private static Asset<Texture2D> particles;
     private static float LightStrength => 0.32f;
     internal abstract RunePlaqueStyle Style { get; }
+    public override string Texture => $"{Mod.Name}/{RunePlaqueVisual.AssetDirectory}/{Name}";
     public virtual RuneEnvironment? Environment => null;
 
     public override void SetStaticDefaults()
     {
         ItemID.Sets.ItemNoGravity[Type] = true;
         if (Main.dedServ) return;
-        particles ??= Mod.Assets.Request<Texture2D>("Effects/Tex/RunePlaqueParticles", AssetRequestMode.ImmediateLoad);
+        particles ??= Mod.Assets.Request<Texture2D>(RunePlaqueVisual.ParticleAtlas, AssetRequestMode.ImmediateLoad);
     }
 
     public override void Unload() => particles = null;

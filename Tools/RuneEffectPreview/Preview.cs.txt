@@ -1,8 +1,11 @@
 using System.Text.Json;
-using KL.Items.刻印牌;
+using KL.RoguelikeSystem.RunePlaques;
 using SDL2;
 
-using var preview = new Preview(args[0], args[1], args[2], args[3] == "probe", args.ElementAtOrDefault(4));
+Console.OutputEncoding = System.Text.Encoding.UTF8;
+var realtime = args[3] == "live";
+using var preview = new Preview(args[0], args[1], args[2], args[3] == "probe",
+    realtime ? null : args.ElementAtOrDefault(4), realtime ? args[4] : null);
 preview.RunOneFrame();
 if (!preview.Exported) throw new InvalidOperationException("FNA 未完成导出。");
 
@@ -11,6 +14,7 @@ sealed class Preview : Game
     readonly string root, output;
     readonly GraphicsDeviceManager graphics;
     readonly bool probe;
+    readonly string? liveUrl;
     readonly string? maskSource;
     static int[] Presets => [100, 150, 200];
     static int PlaqueWidth => 320;
@@ -29,11 +33,12 @@ sealed class Preview : Game
     public bool Exported { get; private set; }
     int hiddenChecks;
 
-    public Preview(string root, string content, string output, bool probe, string? maskSource)
+    public Preview(string root, string content, string output, bool probe, string? maskSource, string? liveUrl)
     {
         this.root = root;
         this.output = output;
         this.probe = probe;
+        this.liveUrl = liveUrl;
         this.maskSource = maskSource;
         Content.RootDirectory = content;
         graphics = new GraphicsDeviceManager(this) { PreferredBackBufferWidth = Stage.Width, PreferredBackBufferHeight = Stage.Height,
@@ -77,8 +82,8 @@ sealed class Preview : Game
         }
         using var sheet = Load(mask);
         var wave = new BiteWave(batch, sheet, waveEffect);
-        using var atlas = Load("Effects/Tex/RunePlaqueParticles.png");
-        using var plaque = Load("Items/刻印牌/腐化铭牌.png");
+        using var atlas = Load(RunePlaqueVisual.ParticleAtlas + ".png");
+        using var plaque = Load(RunePlaqueVisual.AssetDirectory + "/腐化铭牌.png");
         var stage = new Stage(Content, batch);
         var writer = new Frames(GraphicsDevice, batch, output, CheckHidden, probe);
         using var noise = Load("Effects/Tex/PerlinX.png");
@@ -95,6 +100,27 @@ sealed class Preview : Game
             using var png = File.Create(Path.Combine(output, target.Id + ".png"));
             portrait.SaveAsPng(png, portrait.Width, portrait.Height);
         }
+        void Resize(int width)
+        {
+            if (graphics.PreferredBackBufferWidth == width) return;
+            // KL 按后缓冲尺寸分配 Bloom；先解绑引用，再释放和切换。
+            GraphicsDevice.Textures[0] = GraphicsDevice.Textures[1] = null;
+            KL.Drawing.RenderHelper.Release();
+            graphics.PreferredBackBufferWidth = width;
+            graphics.ApplyChanges();
+            CheckHidden();
+        }
+        var live = liveUrl == null ? null : new Live(GraphicsDevice, batch, Resize, CheckHidden);
+        void Register(string key, int width, int height, int frames, Action<int> draw, int[] probes,
+            bool additive, int? pageColumns = null, Rectangle? crop = null)
+        {
+            if (live != null) live.Add(key, width, height, frames, draw, crop);
+            else
+            {
+                Resize(Math.Max(Stage.Width, width));
+                writer.Export(key, width, height, frames, draw, probes, additive, pageColumns, crop);
+            }
+        }
         var presets = Presets;
         int[] limits = [0, 1, 149, 150, 199, 200, 400, 999];
         if (!limits.Select(ManaSwarm.Population).SequenceEqual(new[] { 0, 2, 2, 3, 3, 4, 4, 4 }) || ManaSwarm.Cost(999) != 80)
@@ -108,20 +134,13 @@ sealed class Preview : Game
         foreach (int mana in presets)
         {
             var swarm = new ManaSwarm(Content, batch, stage, atlas, wave, bloom, target.Id, ManaSwarm.Population(mana));
-            writer.Export($"manaSwarm/{target.Id}-{mana}", Stage.Width, Stage.Height, ManaSwarm.End, swarm.Draw, samples, additive: true);
+            Register($"manaSwarm/{target.Id}-{mana}", Stage.Width, Stage.Height, ManaSwarm.End, swarm.Draw, samples, additive: true);
         }
         // 现成的不依赖敌人的演出也走同一个播放器。保留图集零 Alpha 的叠色。
         int w = PlaqueWidth, h = PlaqueHeight, length = PlaqueLength;
-        writer.Export("plaque/idle", w, h, length, t => RunePlaqueVisual.Draw(batch, plaque, atlas, RunePlaqueStyle.Corruption,
+        Register("plaque/idle", w, h, length, t => RunePlaqueVisual.Draw(batch, plaque, atlas, RunePlaqueStyle.Corruption,
             new Vector2(w, h) / 2, (float)t / Stage.Fps, 0, PlaqueScale, Color.White, w, h), [1, 80, 150], additive: true);
-        // KL 的下采样分辨率取自后缓冲。扩大活动区时同步调整，保持每级的采样步长。
-        // 解绑上一次合成的 RT，再释放旧尺寸。否则绘制恢复 s1 时可能指向已释放的纹理。
-        GraphicsDevice.Textures[0] = GraphicsDevice.Textures[1] = null;
-        KL.Drawing.RenderHelper.Release();
-        graphics.PreferredBackBufferWidth = BlackSun.Width;
-        graphics.ApplyChanges();
-        CheckHidden();
-        writer.Export("blackSun/idle", BlackSun.Width, Stage.Height, BlackSun.Length, sun.Draw, BlackSun.Samples,
+        Register("blackSun/idle", BlackSun.Width, Stage.Height, BlackSun.Length, sun.Draw, BlackSun.Samples,
             additive: true, pageColumns: BlackSun.Columns, crop: BlackSun.Crop);
         writer.Complete();
         CheckHidden();
@@ -151,6 +170,7 @@ sealed class Preview : Game
             };
             File.WriteAllText(Path.Combine(output, "catalog.js"), "window.previewCatalog = " + JsonSerializer.Serialize(catalog) + ";\n");
         }
+        if (live != null) live.Run(liveUrl!, assets, output);
         Console.WriteLine($"完成。隐藏窗口检查 {hiddenChecks} 次。");
         Exported = true;
         Exit();

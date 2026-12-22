@@ -3,7 +3,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 // 常驻服务给同步器和校验规则传同一版本，避免只刷新上层模块，CLI 仍使用原路径。
-const { attribute, condition, environmentLimit, environmentNames, format, mechanicGroups, mechanicNames, projectProblem, qualityOnlyStats, range, sampleLevels, stages, strength, value } =
+const { attribute, condition, environmentLimit, environmentNames, format, mechanicDescription, mechanicGroups, mechanicNames, projectProblem, qualityOnlyStats, range, sampleLevels, stages, strength, value } =
   await import('./model.mjs' + new URL(import.meta.url).search);
 export { environmentNames, mechanicGroups, mechanicNames, projectProblem };
 
@@ -85,7 +85,7 @@ export function environmentSection(data) {
     }
     lines.push('', `#### ${name}（${active.length} 选 1）`, '', '| 词条 | 触发条件 | 基准效果 |', '| --- | --- | --- |');
     for (const e of active) {
-      const text = md(e.trigger.description).replace('{值}', `**${format(data,e,e.base)}**`);
+      const text = md(mechanicDescription(e)).replace('{值}', `**${format(data,e,e.base)}**`);
       lines.push(row([md(e.name),md(condition(e)),text]));
     }
   }

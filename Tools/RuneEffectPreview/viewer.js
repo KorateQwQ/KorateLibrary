@@ -2,7 +2,8 @@
 
 const $ = id => document.getElementById(id);
 const catalog = window.previewCatalog;
-const root = '../../.vissandbox/rune-effect-preview/frames/';
+const live = window.previewLive;
+const root = live ? '/' : '../../.vissandbox/rune-effect-preview/frames/';
 const media = path => window.previewFiles ? window.previewFiles[path] : path;
 const canvas = $('scene');
 const ctx = canvas.getContext('2d', {alpha:false});
@@ -102,7 +103,7 @@ function selectEffect(index) {
   $('effect').selectedIndex = index;
   $('title').textContent = effect.title;
   $('group').textContent = effect.group;
-  $('icon').src = media('../../Items/刻印牌/'+effect.icon+'.png');
+  $('icon').src = media('../../RoguelikeSystem/RunePlaques/Assets/'+effect.icon+'.png');
   $('enemies').hidden = !effect.targets;
   $('options').hidden = !effect.variants;
   $('cuts').hidden = !effect.shots;
@@ -152,6 +153,7 @@ function jump(direction) {
   seek(ticks.find(t => (t - Math.floor(position))*direction > 0) ?? ticks[0]);
 }
 function toggle() {
+  if (live && playing && previousFrame) position = Number($('time').value);
   if (!playing && position >= end()-1) position = start();
   setPlaying(!playing);
 }
@@ -239,8 +241,18 @@ function prepare(folder, columns, dx, dy, first) {
     });
   });
 }
+function updateTime(tick) {
+  $('time').value = tick;
+  $('time').setAttribute('aria-valuetext', '第 '+tick+' 帧');
+  $('progress').style.width = ((tick-start()) / (end()-start()-1) * 100)+'%';
+  $('clock').textContent = ((tick-start())/catalog.fps).toFixed(2)+' / '+((end()-start())/catalog.fps).toFixed(2)+' s';
+  $('frame').textContent = tick+' 帧';
+}
+function sceneKey() {
+  return effect.id + '/' + (effect.targets ? enemy.id : 'idle') + (variant ? '-'+variant.id : '') + '/';
+}
 function draw(tick) {
-  const folder = effect.id + '/' + (effect.targets ? enemy.id : 'idle') + (variant ? '-'+variant.id : '') + '/';
+  const folder = sceneKey();
   const frame = folder + tick;
   if (frame === previousFrame) return !effect.preload || buffered.ready;
   const columns = effect.columns ?? catalog.columns;
@@ -277,11 +289,7 @@ function draw(tick) {
     ctx.drawImage(page.image,sx+sw,sy,sw,sh,dx,dy,sw,sh);
   }
   ctx.restore();
-  $('time').value = tick;
-  $('time').setAttribute('aria-valuetext', '第 '+tick+' 帧');
-  $('progress').style.width = ((tick-start()) / (end()-start()-1) * 100)+'%';
-  $('clock').textContent = ((tick-start())/catalog.fps).toFixed(2)+' / '+((end()-start())/catalog.fps).toFixed(2)+' s';
-  $('frame').textContent = tick+' 帧';
+  updateTime(tick);
   if (playing && !effect.preload) {
     const next = (index+1)*capacity;
     if (next < end()) loadPage(folder+(index+1));
@@ -289,6 +297,8 @@ function draw(tick) {
   }
   return page.ready;
 }
+// rAF 时间戳可能在整数帧边界前后轻微抖动，避免连续重复上一帧再跳过下一帧。
+function liveTick() { return Math.min(end()-1, Math.floor(position+.01)); }
 function animate(now) {
   if (playing && last != null && !document.hidden) {
     position += (now-last)*Number($('speed').value)*catalog.fps/1000;
@@ -297,7 +307,8 @@ function animate(now) {
       else { position = end()-1; setPlaying(false); }
     }
   }
-  last = draw(Math.floor(position)) && !document.hidden ? now : null;
+  if (document.hidden) last = null;
+  else last = (live ? live.draw(liveTick()) : draw(Math.floor(position))) ? now : null;
   requestAnimationFrame(animate);
 }
 function fullscreen() {
@@ -354,6 +365,7 @@ function configure() {
   canvas.onpointercancel = () => { drag = null; };
   const selected = catalog.effects.findIndex(item => item.id === location.hash.slice(1));
   reset(Math.max(0,selected));
+  if (live) live.connect();
   requestAnimationFrame(animate);
 }
 configure();

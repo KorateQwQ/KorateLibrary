@@ -1,10 +1,10 @@
 # KL 符文铭牌
 
-`Items/刻印牌/RunePlaque.cs` 注册十种环境铭牌、`KL/无相铭牌` 和 `KL/棱彩铭牌`。旧的无相物品 ID 仍是无相；原五色菱印和七彩星轨改由棱彩使用。
+`RoguelikeSystem/RunePlaques/RunePlaque.cs` 注册十种环境铭牌、`KL/无相铭牌` 和 `KL/棱彩铭牌`。旧的无相物品 ID 仍是无相；原五色菱印和七彩星轨改由棱彩使用。
 
 ## 无相铭牌的宝箱来源
 
-`Items/刻印牌/RunePlaqueChestLoot.cs` 在 `PostWorldGen` 只登记有战利品的天然箱，按原版箱型和首件战利品识别来源。开箱时才以 `Main.rand` 判定，命中放入首个空位。每箱全世界一次，满箱保留机会，旧世界没有登记不补发。`FormlessChancePercent` 每行对应一种来源，改右侧档位即可。存档只保存来源编号，不能重排或复用编号。分配草案见[策划案](../../肉鸽系统策划案.md)。
+`RoguelikeSystem/RunePlaques/RunePlaqueChestLoot.cs` 在 `PostWorldGen` 只登记有战利品的天然箱，按原版箱型和首件战利品识别来源。开箱时才以 `Main.rand` 判定，命中放入首个空位。每箱全世界一次，满箱保留机会，旧世界没有登记不补发。`FormlessChancePercent` 每行对应一种来源，改右侧档位即可。存档只保存来源编号，不能重排或复用编号。分配草案见[策划案](../../肉鸽系统策划案.md)。
 
 `-LogicOnly` 遍历两组原版箱型，通过 `Player.OpenChest` 验证各档概率边界、金字塔三种主奖励、满箱、换人、读档和原地换箱。改分档时同步核对 `CheckChestLoot` 的预期。
 
@@ -20,7 +20,7 @@
 
 **棱彩仍是旧原型。** 网页和游戏旧接口都先指定环境再试抽普通环境牌，尚未接入[星陨与棱彩奇遇](../../肉鸽系统策划案.md#星陨与棱彩奇遇)。正式方案中，倒影所在的环境只决定探索地点，候选来自独立的棱彩池。
 
-`Items/刻印牌/RunePlaqueDraw.cs` 中的 `RewardType(environment)` 返回对应环境的普通奖励物品类型，缺少归属时传 `null` 得到无相。棱彩需要作为独立奖励发放，不是无归属的默认结果。
+`RoguelikeSystem/RunePlaques/RunePlaqueDraw.cs` 中的 `RewardType(environment)` 返回对应环境的普通奖励物品类型，缺少归属时传 `null` 得到无相。棱彩需要作为独立奖励发放，不是无归属的默认结果。
 
 游戏侧的旧接口 `plaque.Roll(pools, unlocked, random, choice)` 仍共用环境效果库，返回环境和效果。环境牌只抽自身环境。无相先等概率选择已解锁且非空的环境，再在池内等概率抽取，后续需改为独立初级池。棱彩指定任意有可用效果的环境后在池内随机抽取，不能指定具体效果。未选环境、无可用候选或目标池为空时返回 `null`，不应消耗铭牌。
 
@@ -34,9 +34,9 @@
 python -X utf8 Tools/RunePlaquePixel/draw_rune_plaques.py
 ```
 
-从 KL 根目录运行，依赖 Pillow。生成器输出 `Items/刻印牌/{腐化,神圣,猩红,丛林,暴风雪,沙尘暴,地狱,海洋,地牢,高空,无相,棱彩}铭牌.png`（各 32×32），深浅底色、原尺寸与翻转对照在 `.vissandbox/rune-plaque-pixel/铭牌预览.png`。
+从 KL 根目录运行，依赖 Pillow。生成器输出 `RoguelikeSystem/RunePlaques/Assets/{腐化,神圣,猩红,丛林,暴风雪,沙尘暴,地狱,海洋,地牢,高空,无相,棱彩}铭牌.png`（各 32×32），深浅底色、原尺寸与翻转对照在 `.vissandbox/rune-plaque-pixel/铭牌预览.png`。
 
-`Effects/Tex/RunePlaqueParticles.png` 为 144×16 预乘白色遮罩，RGBA8 占 9 KiB。每格 16×16，依次为碎晶、四芒星、余烬、柔光、实心点、叶片、雪花、气泡和飞羽，与 `RuneParticle` 顺序一致。叶片和飞羽沿轨道切线轻摆，气泡保留空心。世界绘制沿用原版 AlphaBlend 和采样器，同一图集分在牌面绘制前后提交，不切换 SpriteBatch。打包时 `rawimg` 应保留源 PNG 的 RGBA，不可再做一次预乘。
+`RoguelikeSystem/RunePlaques/Assets/RunePlaqueParticles.png` 为 144×16 预乘白色遮罩，RGBA8 占 9 KiB。每格 16×16，依次为碎晶、四芒星、余烬、柔光、实心点、叶片、雪花、气泡和飞羽，与 `RuneParticle` 顺序一致。叶片和飞羽沿轨道切线轻摆，气泡保留空心。世界绘制沿用原版 AlphaBlend 和采样器，同一图集分在牌面绘制前后提交，不切换 SpriteBatch。打包时 `rawimg` 应保留源 PNG 的 RGBA，不可再做一次预乘。
 
 无相和棱彩均复用图集中的四芒星和柔光。无相仅有五颗小银星，使用 `SilverOrbit`。棱彩的七颗星沿单圈轨道移动，颜色随星固定；每颗星的同色拖尾沿走过的弧线逐渐收细、淡出。`Stars` 控制轨道，`StarColor` 控制配色，`StarTailArc` 控制拖尾长度。
 

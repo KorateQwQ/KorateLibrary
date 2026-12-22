@@ -1,6 +1,6 @@
 using Terraria.Utilities;
 
-namespace KL.Items.刻印牌;
+namespace KL.RoguelikeSystem.RunePlaques;
 
 public enum RuneEnvironment
 {

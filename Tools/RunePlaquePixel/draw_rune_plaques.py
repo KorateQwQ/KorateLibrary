@@ -17,8 +17,8 @@ from PIL import Image, ImageColor, ImageDraw
 
 
 ROOT = Path(__file__).resolve().parents[2]
-OUTPUT = ROOT / 'Items' / '刻印牌'
-PARTICLES = ROOT / 'Effects' / 'Tex' / 'RunePlaqueParticles.png'
+OUTPUT = ROOT / 'RoguelikeSystem' / 'RunePlaques' / 'Assets'
+PARTICLES = OUTPUT / 'RunePlaqueParticles.png'
 REVIEW = ROOT / '.vissandbox' / 'rune-plaque-pixel'
 
 # o 墨线，dfm 底色与暗纹，gh 印边，abc 主纹，xy 辅色，w 星光。

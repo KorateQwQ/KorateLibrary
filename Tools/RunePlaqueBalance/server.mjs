@@ -40,7 +40,7 @@ export function editorServer(dir = root) {
       if (req.method === 'GET') {
         if (req.url === '/api/config') return reply(200,state(dir,await loadRules()));
         if (req.url === '/api/info') return reply(200,{tool:'kl-rune-plaque-balance',root:dir});
-        if (icons.has(req.url)) return reply(200,readFileSync(join(dir,`Items/刻印牌/${icons.get(req.url)}铭牌.png`)),'image/png');
+        if (icons.has(req.url)) return reply(200,readFileSync(join(dir,`RoguelikeSystem/RunePlaques/Assets/${icons.get(req.url)}铭牌.png`)),'image/png');
         if (assets.has(req.url)) {
           const [file, mime] = assets.get(req.url);
           return reply(200, readFileSync(new URL(file,import.meta.url)), mime);

@@ -1,0 +1,169 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.WebSockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using KL.RoguelikeSystem.RunePlaques;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using SDL2;
+
+// 只有 FNA 主线程接触图形设备。每个连接按请求顺序逐个绘制，复用发送缓冲。
+sealed class Live(GraphicsDevice device, SpriteBatch batch, Action<int> resize, Action checkHidden)
+{
+    sealed record Clip(int Width, int Height, int Length, Rectangle Crop, Action<int> Draw);
+    sealed record Request(Clip Clip, int Tick, byte[] Packet, TaskCompletionSource<int> Done);
+    readonly Dictionary<string, Clip> clips = new();
+    readonly BlockingCollection<Request> requests = new();
+    int connections;
+    static TimeSpan IdleLimit => TimeSpan.FromMinutes(30);
+    int Capacity => clips.Values.Max(c => c.Crop.Width * c.Crop.Height);
+
+    public void Add(string key, int w, int h, int length, Action<int> draw, Rectangle? crop) =>
+        clips.Add(key, new(w, h, length, crop ?? new Rectangle(0, 0, w, h), draw));
+
+    WebApplication Server(string url, string assets, string output)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.SetMinimumLevel(LogLevel.Warning);
+        var origin = new Uri(url);
+        if (origin.Host != "127.0.0.1" || origin.Scheme != "http") throw new ArgumentException(url);
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, origin.Port));
+        var app = builder.Build();
+        app.Use(async (context, next) => {
+            if (context.Request.Host.Value != origin.Authority) { context.Response.StatusCode = 403; return; }
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["X-Frame-Options"] = "DENY";
+            await next(context);
+        });
+        app.UseWebSockets();
+        void Route(string path, string file, string mime) => app.MapGet(path, () => Results.File(file, mime));
+        Route("/", Path.Combine(assets, "index.html"), "text/html; charset=utf-8");
+        Route("/index.html", Path.Combine(assets, "index.html"), "text/html; charset=utf-8");
+        Route("/viewer.css", Path.Combine(assets, "viewer.css"), "text/css");
+        foreach (string file in new[] { "viewer.js", "landscape.js", "live.js" })
+            Route("/" + file, Path.Combine(assets, file), "text/javascript");
+        Route("/catalog.js", Path.Combine(output, "catalog.js"), "text/javascript");
+        foreach (var target in Stage.Targets)
+            Route("/" + target.Id + ".png", Path.Combine(output, target.Id + ".png"), "image/png");
+        foreach (string icon in new[] { "腐化铭牌.png", "棱彩铭牌.png" })
+            Route($"/{RunePlaqueVisual.AssetDirectory}/{icon}",
+                Path.GetFullPath(Path.Combine(assets, "../..", RunePlaqueVisual.AssetDirectory, icon)), "image/png");
+        app.MapGet("/render", async (HttpContext context) => {
+            if (!context.WebSockets.IsWebSocketRequest || context.Request.Headers.Origin != url) {
+                context.Response.StatusCode = 403;
+                return;
+            }
+            using var socket = await context.WebSockets.AcceptWebSocketAsync();
+            Interlocked.Increment(ref connections);
+            context.Response.OnCompleted(() => { Interlocked.Decrement(ref connections); return Task.CompletedTask; });
+            await Serve(socket);
+        });
+        return app;
+    }
+
+    public void Run(string url, string assets, string output)
+    {
+        var surfaces = clips.Values.Select(c => (c.Width, c.Height)).Distinct().ToDictionary(size => size,
+            size => new RenderTarget2D(device, size.Width, size.Height));
+        var pixels = new uint[Capacity];
+        void Paint(Clip clip, int tick)
+        {
+            checkHidden();
+            resize(Math.Max(Stage.Width, clip.Width));
+            var scene = surfaces[(clip.Width, clip.Height)];
+            device.SetRenderTarget(scene);
+            device.Clear(Color.Transparent);
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone);
+            clip.Draw(tick);
+            batch.End();
+            device.SetRenderTarget(null);
+            scene.GetData(0, clip.Crop, pixels, 0, clip.Crop.Width * clip.Crop.Height);
+        }
+        // 预热近弧、悬浮和撕咬，不缓存画面。
+        Paint(clips["blackSun/idle"], 10);
+        Paint(clips["plaque/idle"], 0);
+        Paint(clips.First(pair => pair.Key.StartsWith("manaSwarm/")).Value, ManaSwarm.FirstBite);
+        string stop = Path.Combine(output, "stop");
+        if (File.Exists(stop)) File.Delete(stop);
+        var app = Server(url, assets, output);
+        app.StartAsync().GetAwaiter().GetResult();
+        Console.WriteLine($"FNA 实时预览 {url}/");
+        var idle = System.Diagnostics.Stopwatch.StartNew();
+        while (!app.Lifetime.ApplicationStopping.IsCancellationRequested && !File.Exists(stop))
+        {
+            while (SDL.SDL_PollEvent(out _) != 0) { }
+            checkHidden();
+            if (requests.TryTake(out var job, 100))
+            {
+                Paint(job.Clip, job.Tick);
+                job.Done.SetResult(Pack(pixels.AsSpan(0, job.Clip.Crop.Width * job.Clip.Crop.Height), job.Packet));
+            }
+            if (Volatile.Read(ref connections) != 0) idle.Restart();
+            if (idle.Elapsed > IdleLimit) break;
+        }
+        requests.CompleteAdding();
+        while (requests.TryTake(out var waiting)) waiting.Done.SetCanceled();
+        app.StopAsync(TimeSpan.FromSeconds(1)).GetAwaiter().GetResult();
+        app.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        foreach (var surface in surfaces.Values) surface.Dispose();
+    }
+
+    async Task Serve(WebSocket socket)
+    {
+        var key = new byte[128];
+        var packet = new byte[Capacity * 5];
+        while (socket.State == WebSocketState.Open)
+        {
+            int size = 0;
+            ValueWebSocketReceiveResult message;
+            do {
+                message = await socket.ReceiveAsync(key.AsMemory(size), CancellationToken.None);
+                size += message.Count;
+                if (message.MessageType == WebSocketMessageType.Close) {
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+                    return;
+                }
+                if (message.MessageType != WebSocketMessageType.Text || size == key.Length) {
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.InvalidPayloadData, "frame", CancellationToken.None);
+                    return;
+                }
+            } while (!message.EndOfMessage);
+            string frame = Encoding.UTF8.GetString(key, 0, size);
+            int i = frame.LastIndexOf('/');
+            if (i < 0 || !clips.TryGetValue(frame[..i], out var clip) || !int.TryParse(frame.AsSpan(i+1), out int tick) ||
+                tick < 0 || tick >= clip.Length) {
+                await socket.CloseOutputAsync(WebSocketCloseStatus.InvalidPayloadData, "frame", CancellationToken.None);
+                return;
+            }
+            var ready = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            requests.Add(new(clip, tick, packet, ready));
+            int bytes = await ready.Task;
+            await socket.SendAsync(packet.AsMemory(0, bytes), WebSocketMessageType.Binary, true, CancellationToken.None);
+        }
+    }
+
+    // 跳过全零块。不能只看 Alpha，零覆盖率的辉光也有 RGB。每段为起点、长度、原始预乘 RGBA。
+    static int Pack(ReadOnlySpan<uint> pixels, Span<byte> bytes)
+    {
+        var output = MemoryMarshal.Cast<byte, uint>(bytes);
+        int used = 0, index = 0;
+        while (index < pixels.Length)
+        {
+            int skip = pixels[index..].IndexOfAnyExcept(0u);
+            if (skip < 0) break;
+            index += skip;
+            int start = index;
+            do { index += Math.Min(32, pixels.Length - index); }
+            while (index < pixels.Length && pixels.Slice(index, Math.Min(32, pixels.Length - index)).ContainsAnyExcept(0u));
+            output[used++] = (uint)start;
+            output[used++] = (uint)(index - start);
+            pixels[start..index].CopyTo(output[used..]);
+            used += index - start;
+        }
+        return used * sizeof(uint);
+    }
+}

@@ -1,7 +1,7 @@
 using KL.Utils.Chests;
 using Terraria.ModLoader.IO;
 
-namespace KL.Items.刻印牌;
+namespace KL.RoguelikeSystem.RunePlaques;
 
 /// <summary>建图时记录宝箱来源，首次有空位的开箱按来源独立判定无相铭牌。</summary>
 public sealed class RunePlaqueChestLoot : ModSystem

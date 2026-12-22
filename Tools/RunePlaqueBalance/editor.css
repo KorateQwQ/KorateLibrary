@@ -85,6 +85,9 @@ tr:last-child td { border: 0 }
 .check span { margin-left: auto }
 .result { padding: 16px; background: #132c32; border-radius: 10px; border: 1px solid #2d4a50 }
 .result p { color: #c0d8dc; font-size: 14px; margin-top: 5px; overflow-wrap: anywhere }
+#swarm { margin-block: 10px }
+#swarm .pair { margin-top: 6px }
+#swarm:not([hidden]) + #layers { color: var(--accent) }
 #bonus { font-size: 20px; overflow-wrap: anywhere }
 .growth-title { margin: 22px 0 6px }
 #growth :is(td,th) { padding: 8px 4px }

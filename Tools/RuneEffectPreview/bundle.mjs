@@ -17,7 +17,7 @@ const source = read(root+'catalog.js').trim();
 const catalog = JSON.parse(source.slice(source.indexOf('=')+1,-1));
 for (const target of catalog.targets) include(root+target.id+'.png');
 for (const effect of catalog.effects) {
-  include('../../Items/刻印牌/'+effect.icon+'.png');
+  include('../../RoguelikeSystem/RunePlaques/Assets/'+effect.icon+'.png');
   const targets = effect.targets ? catalog.targets.map(t => t.id) : ['idle'];
   for (const target of targets) for (const variant of effect.variants ?? [null]) {
     const base = root+effect.id+'/'+target+(variant ? '-'+variant.id : '')+'/';
@@ -27,6 +27,7 @@ for (const effect of catalog.effects) {
 }
 const scripts = [source,'window.previewFiles = '+JSON.stringify(urls)+';',read('landscape.js'),read('viewer.js')];
 const html = read('index.html')
+  .replace(/<a id="mode".*?<\/a>/,'FNA 离线预览')
   .replace(/<link rel="icon" href="([^"]+)">/, (_,path) => '<link rel="icon" href="'+urls[path]+'">')
   .replace('<link rel="stylesheet" href="viewer.css">', () => '<style>'+read('viewer.css')+'</style>')
   .replace(/ *<script [^>]*src="[^"]+"><\/script>/g,'')

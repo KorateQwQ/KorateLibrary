@@ -45,7 +45,18 @@
           <div id="params" class="pair"></div>
           <label class="check"><input type="checkbox" id="enabled">加入抽取池 <span id="probability"></span></label>
         </div>
-        <section class="result" id="result"><div class="section-head"><h3>单张效果</h3><strong id="bonus"></strong></div><p id="description"></p><p id="layers" hidden></p></section>
+        <section class="result" id="result">
+          <div class="section-head"><h3>单张效果</h3><strong id="bonus"></strong></div>
+          <p id="description"></p>
+          <div id="swarm" hidden>
+            <label class="check"><input type="checkbox" id="witch">灰之魔女</label>
+            <div class="pair">
+              <label>吞噬前魔力<input type="number" id="mana" min="0" value="400"></label>
+              <label id="manaLimit" hidden>最大魔力<input type="number" id="maxMana" min="0" step="any" value="400"></label>
+            </div>
+          </div>
+          <p id="layers" hidden></p>
+        </section>
         <div class="growth-title" id="growthTitle"><h3>阶段对照</h3><span id="phaseQuality"></span></div>
         <table id="growth"><thead><tr><th>等级</th><th>参考阶段</th><th>试算值</th><th>品质范围</th></tr></thead><tbody></tbody></table>
       </aside>

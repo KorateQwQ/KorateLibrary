@@ -12,18 +12,18 @@ const W = canvas.width;
 const H = canvas.height;
 const FLOOR = 485;
 const themes = {
-  '腐化': { file:'../../Items/刻印牌/腐化铭牌.png', aura:'#d89bff', bright:'#f1caff', mid:'#ad70e2', dark:'#7443a8', particle:'shard' },
-  '神圣': { file:'../../Items/刻印牌/神圣铭牌.png', aura:'#91e7f1', bright:'#fff4b9', mid:'#e5c875', dark:'#9a83d1', particle:'star' },
-  '猩红': { file:'../../Items/刻印牌/猩红铭牌.png', aura:'#ff7374', bright:'#ffd3a5', mid:'#ec6169', dark:'#9a334d', particle:'ember' },
-  '丛林': { file:'../../Items/刻印牌/丛林铭牌.png', aura:'#87ff76', bright:'#ffabbf', mid:'#ffd574', dark:'#35b06c', particle:'leaf' },
-  '暴风雪': { file:'../../Items/刻印牌/暴风雪铭牌.png', aura:'#8eb5ff', bright:'#e0fbff', mid:'#82e3ff', dark:'#657bca', particle:'snowflake' },
-  '沙尘暴': { file:'../../Items/刻印牌/沙尘暴铭牌.png', aura:'#ffb644', bright:'#ffeb93', mid:'#eca851', dark:'#d07433', particle:'shard' },
-  '地狱': { file:'../../Items/刻印牌/地狱铭牌.png', aura:'#ff541b', bright:'#fff083', mid:'#ff9c1d', dark:'#c92829', particle:'ember' },
-  '海洋': { file:'../../Items/刻印牌/海洋铭牌.png', aura:'#44d5ce', bright:'#c8fff7', mid:'#17c9d5', dark:'#137abb', particle:'bubble' },
-  '地牢': { file:'../../Items/刻印牌/地牢铭牌.png', aura:'#24c99f', bright:'#fff0d3', mid:'#9a93af', dark:'#466770', particle:'star' },
-  '高空': { file:'../../Items/刻印牌/高空铭牌.png', aura:'#59beff', bright:'#efffff', mid:'#90f5ff', dark:'#237bb5', particle:'feather' },
-  '无相': { file:'../../Items/刻印牌/无相铭牌.png', aura:'#8597a9', bright:'#cddbe6', mid:'#a2b7cb', dark:'#697d92', particle:'star', silver:true },
-  '棱彩': { file:'../../Items/刻印牌/棱彩铭牌.png', aura:'#b9b6d6', particle:'star',
+  '腐化': { file:'../../RoguelikeSystem/RunePlaques/Assets/腐化铭牌.png', aura:'#d89bff', bright:'#f1caff', mid:'#ad70e2', dark:'#7443a8', particle:'shard' },
+  '神圣': { file:'../../RoguelikeSystem/RunePlaques/Assets/神圣铭牌.png', aura:'#91e7f1', bright:'#fff4b9', mid:'#e5c875', dark:'#9a83d1', particle:'star' },
+  '猩红': { file:'../../RoguelikeSystem/RunePlaques/Assets/猩红铭牌.png', aura:'#ff7374', bright:'#ffd3a5', mid:'#ec6169', dark:'#9a334d', particle:'ember' },
+  '丛林': { file:'../../RoguelikeSystem/RunePlaques/Assets/丛林铭牌.png', aura:'#87ff76', bright:'#ffabbf', mid:'#ffd574', dark:'#35b06c', particle:'leaf' },
+  '暴风雪': { file:'../../RoguelikeSystem/RunePlaques/Assets/暴风雪铭牌.png', aura:'#8eb5ff', bright:'#e0fbff', mid:'#82e3ff', dark:'#657bca', particle:'snowflake' },
+  '沙尘暴': { file:'../../RoguelikeSystem/RunePlaques/Assets/沙尘暴铭牌.png', aura:'#ffb644', bright:'#ffeb93', mid:'#eca851', dark:'#d07433', particle:'shard' },
+  '地狱': { file:'../../RoguelikeSystem/RunePlaques/Assets/地狱铭牌.png', aura:'#ff541b', bright:'#fff083', mid:'#ff9c1d', dark:'#c92829', particle:'ember' },
+  '海洋': { file:'../../RoguelikeSystem/RunePlaques/Assets/海洋铭牌.png', aura:'#44d5ce', bright:'#c8fff7', mid:'#17c9d5', dark:'#137abb', particle:'bubble' },
+  '地牢': { file:'../../RoguelikeSystem/RunePlaques/Assets/地牢铭牌.png', aura:'#24c99f', bright:'#fff0d3', mid:'#9a93af', dark:'#466770', particle:'star' },
+  '高空': { file:'../../RoguelikeSystem/RunePlaques/Assets/高空铭牌.png', aura:'#59beff', bright:'#efffff', mid:'#90f5ff', dark:'#237bb5', particle:'feather' },
+  '无相': { file:'../../RoguelikeSystem/RunePlaques/Assets/无相铭牌.png', aura:'#8597a9', bright:'#cddbe6', mid:'#a2b7cb', dark:'#697d92', particle:'star', silver:true },
+  '棱彩': { file:'../../RoguelikeSystem/RunePlaques/Assets/棱彩铭牌.png', aura:'#b9b6d6', particle:'star',
     stars:['#ff5d8b','#ff9b45','#ffe361','#5df497','#4be1ff','#6a91ff','#cd77ff'] },
 };
 const starOrbit={rx:1.42,ry:.39,rotation:-.18,tilt:0,speed:1.08,phase:-.35};
@@ -36,7 +36,7 @@ const ringSpecs = [
 ];
 const images = Object.fromEntries(Object.entries(themes).map(([name,theme])=>{
   const image = new Image();
-  image.addEventListener('error',()=>{const error=document.getElementById('assetError');error.hidden=false;error.textContent=`缺少${name}贴图：请确认 Items/刻印牌 下的 PNG 文件存在。`});
+  image.addEventListener('error',()=>{const error=document.getElementById('assetError');error.hidden=false;error.textContent=`缺少${name}贴图：请确认 RoguelikeSystem/RunePlaques/Assets 下的 PNG 文件存在。`});
   image.src=theme.file;
   return [name,image];
 }));

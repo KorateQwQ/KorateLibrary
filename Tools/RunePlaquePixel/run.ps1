@@ -12,7 +12,7 @@ function Add-Entry($kind, $path) {
     return $entry
 }
 $null = Add-Entry 'Compile' "$PSScriptRoot/Preview.cs.txt"
-$null = Add-Entry 'Compile' "$root/Items/刻印牌/*.cs"
+$null = Add-Entry 'Compile' "$root/RoguelikeSystem/RunePlaques/*.cs"
 $null = Add-Entry 'Compile' "$root/Utils/Chests/*.cs"
 $null = Add-Entry 'Reference' "$Tml/tModLoader.dll"
 $refs = Add-Entry 'Reference' "$Tml/Libraries/**/*.dll"

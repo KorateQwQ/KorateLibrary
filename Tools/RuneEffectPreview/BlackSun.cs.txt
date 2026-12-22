@@ -1,12 +1,15 @@
 using KL.Drawing;
-using KL.Items.刻印牌;
+using KL.RoguelikeSystem.RunePlaques;
 using static KL.Drawing.LayerDrawRequestSystem;
 
 // 只重放一次定向照射。每一帧都能由帧号直接重建，抽帧和完整导出共用同一条时间线。
 sealed class BlackSun(SpriteBatch batch, Stage stage, DrawSystem bloom, Effect effect, Texture2D noise,
     Texture2D atlas, Texture2D spectrum, Texture2D silk, Texture2D ribbon, Texture2D halo, Texture2D blast)
 {
-    public static int Length => 2 * Stage.Fps;
+    // 延长的是余烬可见时间，主束、日面和原有飞屑共用原来的时序。
+    static int BeamTicks => 2 * Stage.Fps;
+    public static int Length => Math.Max(BeamTicks,
+        (int)MathF.Ceiling(FractureTick + BreakSpread + BreakDuration + DustLife) + 1);
     static int OpenTicks => 6;
     static int SettleTicks => 12;
     static int FlashPeak => 2;
@@ -15,10 +18,11 @@ sealed class BlackSun(SpriteBatch batch, Stage stage, DrawSystem bloom, Effect e
     static float PulseStep => 137f;
     static float BloomKick => .38f;
     static int TailTicks => 15;
-    static int ThreadTick => Length - TailTicks;
+    static int ThreadTick => BeamTicks - TailTicks;
     static int NarrowTicks => 11;
     static int NarrowStart => ThreadTick - NarrowTicks;
-    static int FractureTick => ThreadTick + 2;
+    static int FractureTick => ThreadTick - 4;
+    static int CollapseStart => ThreadTick + 2;
     static int CollapseTicks => 10;
     public static int[] Samples => [..Enumerable.Range(0, OpenTicks + SettleTicks + 1), 30, 42, 60, 84,
         ..Enumerable.Range(NarrowStart, Length - NarrowStart)];
@@ -86,7 +90,7 @@ sealed class BlackSun(SpriteBatch batch, Stage stage, DrawSystem bloom, Effect e
         float flash = Ease(tick / (float)FlashPeak) * (1 - Ease((tick - FlashPeak) / (float)(FlashEnd - FlashPeak)));
         flash *= flash;
         float shock = Math.Min(1, tick / (float)BlastTicks);
-        float disk = 1 - Ease((tick - FractureTick) / (float)CollapseTicks);
+        float disk = 1 - Ease((tick - CollapseStart) / (float)CollapseTicks);
         stage.DrawPlayer();
         var device = batch.GraphicsDevice;
         for (int i = 0; i < layers.Length; i++)
@@ -201,10 +205,23 @@ sealed class BlackSun(SpriteBatch batch, Stage stage, DrawSystem bloom, Effect e
     static float TailFraction => .71f;
     static float ShardLife => 27;
     static float FragmentWidth => 42;
-    static float BreakSpread => 4;
+    static float BreakSpread => 2;
     static float BreakDuration => 4;
-    static float DustDrift => 3.8f;
-    static float DustLife => 10;
+    static float DustLife => 48;
+    static float DustMinLife => DustLife * .72f;
+    static float DustKick => 4.9f;
+    static float DustDragTicks => 7.5f;
+    static float DustDrift => 1.6f;
+    static float DustMinSpeed => .22f;
+    static float DustCarry => 1.65f;
+    static float DustSwaySpeed => .92f;
+    static float DustPeriod => 34f;
+    static float DustHeadingTicks => 5f;
+    static float DustStretchTicks => 3f;
+    static float DustWidth => 4.8f;
+    static float DustLength => 19f;
+    static float DustGlow => .46f;
+    static float DustFadeStart => .44f;
     static Color Tint(int index) => (index % 6) switch {
         0 => new(255, 119, 172, 0), 1 => new(98, 236, 255, 0), 2 => new(255, 206, 134, 0),
         3 => new(167, 126, 255, 0), 4 => new(129, 165, 255, 0), _ => new(255, 242, 248, 0)
@@ -238,7 +255,7 @@ sealed class BlackSun(SpriteBatch batch, Stage stage, DrawSystem bloom, Effect e
             float offset = LaunchOffset + kick * (1 - drag) + drift * age;
             var p = Sun + Axis * (Radius + distance) + Normal * (side * offset);
             float angle = Angle + side * MathF.Atan2(drift + kick * drag / KickDuration, speed);
-            float life = Math.Min((Reach - Radius) / speed, Length - birth);
+            float life = Math.Min((Reach - Radius) / speed, BeamTicks - birth);
             float k = Ease(age / 3) * Ease((life-age) / ParticleFadeTicks) * (.46f + .54f * Seed(i + 77));
             if (k <= 0) continue;
             if (i % 7 == 0)
@@ -281,12 +298,12 @@ sealed class BlackSun(SpriteBatch batch, Stage stage, DrawSystem bloom, Effect e
         }
     }
 
-    // 收细时先接成连续的亮丝。每段有自己的断裂时刻，两端向内蚀退，
-    // 退到某个位置时才剥落该点的余烬。断开后运动不再依赖线段。
+    // 主束尚未收尽就从亮丝两端开始剥落。每颗余烬沿用自己的出生时刻和种子，
+    // 不随线段透明度变化，跳帧、倒放、暂停都能重建同一条轨迹。
     void Breakup(int tick, float release)
     {
         float intensity = 1 - Ease(release * 4);
-        if (intensity <= 0) return;
+        if (tick < FractureTick && intensity <= 0) return;
         int cell = atlas.Height;
         var pixel = new Rectangle((int)RuneParticle.Dot * cell + cell / 2, cell / 2, 1, 1);
         float start = Radius;
@@ -295,10 +312,10 @@ sealed class BlackSun(SpriteBatch batch, Stage stage, DrawSystem bloom, Effect e
             float span = FragmentWidth * (.35f + 1.3f * Seed(i+313));
             float snap = FractureTick + BreakSpread * (.74f * Seed(i+17) + .26f * start / Reach);
             float age = tick - snap;
-            float duration = BreakDuration * (.64f + .64f * Seed(i+26));
+            float duration = BreakDuration * (.5f + .5f * Seed(i+26));
             float fraction = Math.Clamp(age / duration, 0, 1);
             var center = Sun + Axis * (start + span * .5f);
-            if (fraction < 1)
+            if (fraction < 1 && intensity > 0)
             {
                 float width = span * (1 - fraction);
                 var color = Color.Lerp(Tint(i), new Color(255, 245, 255, 0), .62f);
@@ -312,18 +329,47 @@ sealed class BlackSun(SpriteBatch batch, Stage stage, DrawSystem bloom, Effect e
                 int id = i * 37 + j;
                 float u = (j + Seed(id+10)) / count;
                 float elapsed = age - (1 - Math.Abs(2*u-1)) * duration;
-                if (elapsed < 0 || elapsed >= DustLife) continue;
-                float fade = 1 - Ease(elapsed / Math.Min(DustLife, Length - tick + elapsed));
-                float velocity = DustDrift * (.22f + .78f * Seed(id+36)) * (id % 2 == 0 ? 1 : -1);
-                var p = Sun + Axis * (start + span*u + elapsed * (1 + Seed(id+42)))
-                    + Normal * (velocity * elapsed);
-                float size = (5 + 6*Seed(id+74)) * MathF.Sqrt(fade);
-                Color color = Tint(id) * fade;
-                Particle(RuneParticle.Glow, p, Angle, 2*size, 2*size, color * .61f);
-                Particle(id % 5 == 0 ? RuneParticle.Star : RuneParticle.Shard, p,
-                    Angle + 1.57f + elapsed * (.64f * Seed(id+18) - .32f), size*.7f, size*(1.65f-.07f*elapsed), color);
+                if (elapsed >= 0) Ember(id, start + span*u, elapsed);
             }
             start += span;
         }
+    }
+
+    // 光轴法向始终向外。风只沿光轴来回推，积分后得到侧移，路径不会绕回出生点。
+    static Vector2 EmberOffset(int id, float age)
+    {
+        float side = Seed(id+121) < .5f ? 1 : -1;
+        float dragTicks = DustDragTicks * (.28f + .72f * Seed(id+64));
+        float distance = dragTicks * (1 - MathF.Exp(-age / dragTicks));
+        float push = Seed(id+51);
+        float speed = MathHelper.Lerp(DustMinSpeed, 1, push * push);
+        float kick = DustKick * (.22f + .78f * Seed(id+36)) * (.55f + .65f * speed);
+        float drift = DustDrift * speed;
+        float outward = kick * distance + drift * age;
+        float carry = DustCarry * (.4f + .6f * Seed(id+42)) * (distance + age * .28f);
+        float phase = MathF.Tau * Seed(id+58);
+        float frequency = MathF.Tau / DustPeriod * (.78f + .48f * Seed(id+79));
+        float wind = DustSwaySpeed * (.6f + .4f * Seed(id+87)) * MathF.Sqrt(speed);
+        float sway = wind * (MathF.Cos(phase) - MathF.Cos(phase + frequency * age)) / frequency;
+        return new Vector2(carry + sway, side * outward);
+    }
+
+    void Ember(int id, float origin, float age)
+    {
+        float life = MathHelper.Lerp(DustMinLife, DustLife, Seed(id+93));
+        if (age >= life) return;
+        float fade = 1 - Ease((age / life - DustFadeStart) / (1 - DustFadeStart));
+        Vector2 offset = EmberOffset(id, age);
+        Vector2 travel = offset - EmberOffset(id, Math.Max(0, age - DustHeadingTicks));
+        Vector2 p = Sun + Axis * (origin + offset.X) + Normal * offset.Y;
+        // 用最近一小段实际位移决定火花的长轴。软辉与亮芯共用朝向。
+        float angle = Angle + MathF.Atan2(travel.Y, travel.X) + MathHelper.PiOver2;
+        float scale = (.62f + .38f * Seed(id+74)) * MathF.Sqrt(fade);
+        float width = DustWidth * scale;
+        float length = DustLength * scale * (.78f + .44f * Seed(id+18))
+            * MathHelper.Lerp(.55f, 1, Ease(age / DustStretchTicks));
+        Color light = Tint((int)(Seed(id+109) * 6)) * fade;
+        Particle(RuneParticle.Glow, p, angle, width * 2.4f, length * 1.6f, light * DustGlow);
+        Particle(RuneParticle.Shard, p, angle, width, length, light);
     }
 }

@@ -9,13 +9,15 @@ const { values } = parseArgs({ options: {
   tml: {type:'string', default:'D:/Steam/steamapps/common/tModLoader'},
   content: {type:'string', default:'D:/Steam/steamapps/common/Terraria/Content'},
   mask: {type:'string'},
+  live: {type:'boolean', default:false},
   probe: {type:'boolean', default:false}
 }});
+if (values.live && (values.probe || values.mask)) throw new Error('--live 不能和 --probe 或 --mask 一起使用');
 const dir = dirname(fileURLToPath(import.meta.url));
 const root = resolve(dir,'../..');
-const work = resolve(root,'.vissandbox/rune-effect-preview');
+const work = resolve(root,values.live ? '.vissandbox/rune-effect-live' : '.vissandbox/rune-effect-preview');
 const project = resolve(work,'Preview.csproj');
-const mode = values.probe ? 'probe' : 'frames';
+const mode = values.live ? 'live' : values.probe ? 'probe' : 'frames';
 mkdirSync(work,{recursive:true});
 copyFileSync(resolve(dir,'Preview.csproj.txt'),project);
 linkBloom(root, work);
@@ -24,5 +26,5 @@ function dotnet(...args) {
 }
 dotnet('build',project,'-c','Release','-p:TmlPath='+resolve(values.tml),'--nologo');
 dotnet(resolve(work,'bin/Release/net8.0/Preview.dll'), root, resolve(values.content), resolve(work,mode), mode,
-    ...(values.mask ? [resolve(values.mask)] : []));
-if (!values.probe) await import('./bundle.mjs');
+    ...(values.live ? ['http://127.0.0.1:53174'] : values.mask ? [resolve(values.mask)] : []));
+if (mode === 'frames') await import('./bundle.mjs');

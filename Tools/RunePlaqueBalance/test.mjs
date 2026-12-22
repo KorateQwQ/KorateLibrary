@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { attribute, chargedAttackBonus, condition, conditionalFloor, environmentNames, format, mechanicGroups, mechanicText, problem, projectProblem, range, strength, value } from './model.mjs';
+import { attribute, chargedAttackBonus, condition, conditionalFloor, environmentNames, format, manaSwarm, mechanicGroups, mechanicText, problem, projectProblem, range, strength, value } from './model.mjs';
 import { changes, environmentSection, readProject, root, section, serialize, writeChanges } from './sync.mjs';
 import { editorServer } from './server.mjs';
 
@@ -24,6 +24,25 @@ const envSample = {
       trigger:{kind:'mechanic',when:'命中 | 暴击',description:'3 秒内伤害提高 {值}。'}})),
   ])),
 };
+
+test('噬魔虫群按余量分档，400 封顶，灰之魔女仅切换资源和实付',()=>{
+  for (const [mana,paid,count,damage] of [[0,0,0,0],[1,1,2,3],[149,29,2,87],[150,30,3,90],
+    [199,39,3,117],[200,40,4,120],[300,60,4,150],[399,79,4,178.5],[400,80,4,180],[900,80,4,180]]) {
+    assert.deepEqual(manaSwarm(180,mana),{paid,count,damage});
+    if (mana>=40) assert.deepEqual(manaSwarm(180,mana,900),{paid:40,count,damage});
+  }
+  assert.deepEqual(manaSwarm(180,39.9,600),{paid:0,count:0,damage:0});
+  assert.deepEqual(manaSwarm(180,200,250),{paid:25,count:4,damage:120});
+});
+
+test('虫群的每轮上限随共鸣与品质变化，灰之魔女的预览不改普通卡面',()=>{
+  const effect={...envSample.pools.Corruption[0],id:'manaSwarm',base:180};
+  for (const [level,q,cap] of [[1,100,72],[7,100,180],[17,100,360],[17,120,432]]) {
+    assert.equal(manaSwarm(value(envSample,effect,level,q),800).damage,cap);
+  }
+  assert.match(mechanicText(envSample,effect,180,true),/^吞噬最大魔力的 10%（最多 40 点）/);
+  assert.match(mechanicText(envSample,effect,180),/^吞噬当前魔力的 20%（最多 80 点）/);
+});
 
 test('实际项目可往返保存，文档和试抽已同步',()=>{
   const p=readProject();
@@ -70,8 +89,26 @@ test('恒星的每种保底比例不随品质或共鸣变化，棱彩不进入�
   assert.equal(conditionalFloor(value(data,star,1,130),4),80);
 });
 
+test('双子星按秒编辑单次时长，保留小数且不随共鸣或品质变化',()=>{
+  const data=structuredClone(envSample);
+  data.stats.starlightDuration={label:'星光持续时间',unit:'seconds'};
+  const stars={id:'twinStars',name:'双子星',stat:'starlightDuration',base:0.8,enabled:false,
+    trigger:{kind:'mechanic',when:'按下铭牌技能键时',description:'化作星光自由飞行 {值}。'}};
+  data.prismatic=[stars];
+  assert.equal(problem(data,true),'');
+  for (const level of [1,7,8.5,17,27]) {
+    assert.equal(range(data,stars,level),'0.8 秒');
+    for (const q of [70,100,130])
+      assert.equal(mechanicText(data,stars,value(data,stars,level,q)),'化作星光自由飞行 0.8 秒。');
+  }
+  stars.base=0.85;
+  const saved=JSON.parse(serialize(data));
+  assert.equal(range(saved,saved.prismatic[0],27),'0.85 秒');
+  assert.doesNotMatch(environmentSection(saved),/双子星/);
+});
+
 test('环境池逐一对应游戏的铭牌类型，试抽仅含本池启用词条',()=>{
-  const items=readFileSync(join(root,'Items/刻印牌/RunePlaque.cs'),'utf8');
+  const items=readFileSync(join(root,'RoguelikeSystem/RunePlaques/RunePlaque.cs'),'utf8');
   const registered=Object.fromEntries([...items.matchAll(/class (\S+)铭牌 : RunePlaque\s*\{\s*public override RuneEnvironment\? Environment => RuneEnvironment\.(\w+);/g)]
     .map(([,name,key])=>[key,name]));
   assert.equal(Object.keys(registered).length,10);

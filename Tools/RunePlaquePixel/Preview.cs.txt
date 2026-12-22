@@ -4,10 +4,11 @@ global using ReLogic.Content;
 global using Terraria;
 global using Terraria.GameContent;
 global using Terraria.ID;
+global using Terraria.Localization;
 global using Terraria.ModLoader;
 using System.Reflection;
 using Hjson;
-using KL.Items.刻印牌;
+using KL.RoguelikeSystem.RunePlaques;
 using KL.Utils.Chests;
 using Terraria.ModLoader.IO;
 using SDL2;
@@ -47,7 +48,7 @@ foreach (var plaque in plaques)
     plaque.SetDefaults();
     var item = Main.item[0] = new Item(plaque.Type);
     if (ModContent.Find<ModItem>("KL", plaque.Name) != plaque || ItemLoader.GetItem(item.type) != plaque ||
-        plaque.Texture != $"KL/Items/刻印牌/{plaque.Name}" || !File.Exists(Path.Combine(args[0], plaque.Texture[3..] + ".png")) ||
+        plaque.Texture != $"KL/RoguelikeSystem/RunePlaques/Assets/{plaque.Name}" || !File.Exists(Path.Combine(args[0], plaque.Texture[3..] + ".png")) ||
         !ItemID.Sets.ItemNoGravity[item.type] || item.ModItem?.GetType() != plaque.GetType() ||
         item.useStyle != ItemUseStyleID.None || item.consumable || item.accessory || item.buffType != 0)
         throw new InvalidOperationException(plaque.Name + ": 注册、资源或默认属性异常");
@@ -247,7 +248,7 @@ sealed class Preview : Game
     {
         CheckHidden();
         using var batch = new SpriteBatch(GraphicsDevice);
-        using var atlas = LoadTexture("Effects/Tex/RunePlaqueParticles");
+        using var atlas = LoadTexture(RunePlaqueVisual.ParticleAtlas);
         var icons = plaques.Select(p => LoadTexture(p.Texture[3..])).ToArray();
         if (atlas.Height != 16 || atlas.Width != atlas.Height * Enum.GetValues<RuneParticle>().Length ||
             icons.Any(icon => icon.Width != 32 || icon.Height != 32))

@@ -1,6 +1,6 @@
 using Microsoft.Xna.Framework.Content;
 using KL.Drawing;
-using KL.Items.刻印牌;
+using KL.RoguelikeSystem.RunePlaques;
 using static KL.Drawing.LayerDrawRequestSystem;
 using Terraria.ID;
 

@@ -26,6 +26,7 @@
     "maxAttackSpeed": {"label": "攻击速度加成上限", "unit": "percent"},
     "crit": {"label": "暴击率", "unit": "chance"},
     "conditionalFloor": {"label": "每种无相的保底比例", "unit": "percent"},
+    "starlightDuration": {"label": "星光持续时间", "unit": "seconds"},
     "critRoll": {"label": "随机暴伤上限倍率", "unit": "percent"},
     "bloodStorage": {"label": "损血转储比例", "unit": "percent"},
     "penetration": {"label": "护甲穿透", "unit": "points"},
@@ -43,7 +44,7 @@
   },
   "pools": {
     "Corruption": [
-      {"id": "manaSwarm", "name": "噬魔虫群", "stat": "summon", "base": 30, "trigger": {"kind": "mechanic", "when": "没有噬魂虫且有魔力时，你的武器攻击首次命中，或你指挥仆从进攻", "description": "吞噬当前魔力的 20%（最多 80 点），在你身边孵出 2 只噬魂虫。吞噬量达到 30、40 点时各多孵出 1 只。噬魂虫从不同方向包围敌人，轮流扑咬，持续 6 秒，不占仆从栏。每吞噬 10 点魔力，整群每轮获得 {值} 点基础伤害，零头按比例计算，超过 40 点的部分收益减半。每轮伤害由原本孵出的噬魂虫均分，受召唤伤害加成。"}, "enabled": true},
+      {"id": "manaSwarm", "name": "噬魔虫群", "stat": "summon", "base": 180, "trigger": {"kind": "mechanic", "when": "没有噬魂虫时，你的武器攻击首次命中，或你指挥仆从进攻", "description": "孵出 2 只噬魂虫，轮流扑咬敌人，持续 6 秒，不占仆从栏。吞噬前的魔力达到 150、200 点时各多孵出 1 只。魔力越多，虫群每轮伤害越高，达到 400 点时升至上限，每轮共造成 {值} 点基础召唤伤害。"}, "enabled": true},
       {"id": "hungryFlame", "name": "饥饿之炎", "stat": "dot", "base": 20, "trigger": {"kind": "mechanic", "when": "你的武器攻击命中敌人时", "description": "点燃持续 6 秒的诅咒焰，每秒灼烧一次，每次造成 {值} 点持续伤害。每秒从你施加的其他减益中最多选取 3 种，各吞噬 1 秒，累计吞满 1 秒就额外灼烧一次。可吞噬熔核的倒计时。再次命中只刷新火焰持续时间。"}, "enabled": false},
       {"id": "manyAfflictions", "name": "百病缠身", "stat": "dotPerKind", "base": 10, "trigger": {"kind": "mechanic", "when": "敌人受到你施加的持续伤害时", "description": "目标身上每有一种你施加的持续伤害，你对它造成的所有持续伤害提高 {值}，最多计入 3 种。"}, "enabled": false},
       {"id": "barbedBriars", "name": "倒生荆棘", "stat": "dot", "base": 12, "trigger": {"kind": "mechanic", "when": "你的武器攻击命中敌人时", "description": "腐棘缠绕目标 6 秒，每秒撕裂一次，目标每移动 8 格额外撕裂一次。每次撕裂造成 {值} 点持续伤害。再次命中刷新持续时间。"}, "enabled": false},
@@ -110,6 +111,7 @@
   "prismatic": [
     {"id": "loneKing", "name": "孤王", "stat": "summon", "base": 180, "trigger": {"kind": "mechanic", "when": "你的骸骨君王不在场时", "description": "献祭你新召出的临时召唤物，每只积累 1 层。满 8 层时消耗全部层数，召唤骸骨君王为你作战 15 秒，每次挥剑造成 {值} 点召唤伤害。君王在场时，你的临时召唤物照常出场。"}, "enabled": false},
     {"id": "fixedStar", "name": "恒星", "stat": "conditionalFloor", "base": 25, "trigger": {"kind": "mechanic", "when": "每装备一种有触发条件的无相铭牌", "description": "所有这类铭牌的最低生效比例提高 {值}，最多 100%。正常触发时取较高值。"}, "enabled": false},
-    {"id": "blackSun", "name": "黑日", "stat": "strike", "base": 30, "trigger": {"kind": "mechanic", "when": "同一敌人身上有至少 3 种你施加的持续伤害时", "description": "每次发作为头顶的黑日充能 1 点。充满 12 点后，黑日向目标射出贯穿光束，每 0.25 秒造成 {值} 点伤害，伤害类型与你伤害加成最高的职业一致。照射期间每秒消耗 6 点能量，仍可充能，耗尽时停止照射。"}, "enabled": false}
+    {"id": "blackSun", "name": "黑日", "stat": "strike", "base": 30, "trigger": {"kind": "mechanic", "when": "同一敌人身上有至少 3 种你施加的持续伤害时", "description": "每次发作为头顶的黑日充能 1 点。充满 12 点后，黑日向目标射出贯穿光束，每 0.25 秒造成 {值} 点伤害，伤害类型与你伤害加成最高的职业一致。照射期间每秒消耗 6 点能量，仍可充能，耗尽时停止照射。"}, "enabled": false},
+    {"id": "twinStars", "name": "双子星", "stat": "starlightDuration", "base": 0.8, "trigger": {"kind": "mechanic", "when": "按下铭牌技能键时", "description": "消耗 1 颗伴星，化作星光自由飞行 {值}，可穿过敌人和弹幕并免受其伤害。飞行速度至少为每秒 40 格，可立即转向或悬停。期间可正常攻击，不消耗翅膀飞行时间。每 10 秒恢复 1 颗伴星，最多 2 颗。"}, "enabled": false}
   ]
 }
