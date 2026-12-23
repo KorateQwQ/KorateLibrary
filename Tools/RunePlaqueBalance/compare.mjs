@@ -1,4 +1,4 @@
-import { builds, catalog, compare, equipment, jobs, moonProfile, sample, scenario, sets, stages } from './estimate.mjs';
+import { builds, catalog, compare, equipment, jobs, moonProfile, sample, samplePool, scenario, sets, stages } from './estimate.mjs';
 
 const $=id=>document.getElementById(id);
 const fmt=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:1});
@@ -23,7 +23,7 @@ function field(parent,id,label,initial,min=0,max=1000,step='any') {
   fields.push(input);
 }
 let book,nodes,mode='quick',left=[],right=[];
-const examples={melee:'近战显化',ranged:'远程显化',magic:'魔法转化',summon:'虫群'};
+const examples={melee:'近战显化',ranged:'远程追击',magic:'魔法转化',summon:'虫群'};
 function setup() {
   const core=$('core');
   field(core,'stage','Boss 阶段',stages.map((name,i)=>`${name} · ${nodes[i]}`));
@@ -41,8 +41,9 @@ function setup() {
     '单体战斗 · 频率按增益前填写':[
       ['seconds','战斗秒数',60,1,600,1],['defense','目标防御',0],['shots','出手 / 秒',3,.01],['hits','有效命中 / 秒',3,.01],
       ['distance','距离（像素）',300],['travel','敌人移动 格/秒',8],['flight','飞行 格/秒',0],['kill','击杀增益覆盖 %',0,0,100],
-      ['slow','减速覆盖 %',0,0,100],['heal','总治疗 / 秒',0],['overflow','治疗溢出 %',0,0,100],
-      ['arrows','星矢命中 / 轮',4,0,6],['slashes','永夜命中 / 秒',.5],['ice','冰带命中 / 秒',.5],['feather','风羽命中率 %',50,0,100]],
+      ['slow','减速覆盖 %',0,0,100],['heal','治疗 / 秒（含溢出）',0],
+      ['pulses','激光命中 / 轮',6,0,6],['pellets','金沙弹命中 / 轮',5,0,7],
+      ['slashes','永夜命中 / 秒',.5],['ice','冰带命中 / 秒',.5],['feather','风羽命中率 %',50,0,100]],
   };
   for (const [title,entries] of Object.entries(sections)) {
     const group=element('div',undefined,'fields'); $('params').append(element('h3',title),group);
@@ -75,7 +76,7 @@ function preset(key) {
   set({stage:late?18:2,job:'ranged',budget:late?5:3,reference:late?'late':'empty',build:late?examples.ranged:'custom'});
   if (late) set({generic:28,defense:50});
   left=[];selectProfile();
-  right=late?builds[examples.ranged].slice():['frostbite'];
+  right=late?builds[examples.ranged].slice():['power'];
   resize();
 }
 const label=id=>equipment[id]?.[0]??book.cards.get(id)?.name??'空位';
@@ -151,7 +152,7 @@ function render() {
   document.querySelector('.base').textContent=!model.active?'未获得基质':`基质 · ${p.matrix||p.extraSlots?`+${p.matrix}% 职业 / +${p.extraSlots} 栏`:'只占一格'}`;
   const warnings=[];
   if(!model.active) warnings.push('首领前没有基质，全部铭牌停用。');
-  if(p.stage<8 && right.some(id=>book.cards.get(id)?.pool==='Prismatic')) warnings.push('肉前使用棱彩仅作假设。');
+  if(!model.hardmode && right.some(id=>book.cards.has(id) && book.cards.get(id).pool!=='Formless')) warnings.push('肉前的环境牌与棱彩牌仅作假设试算。');
   if (p.job!=='summon' && p.extraSlots===0 && right.includes('wildInstinct')) warnings.push('野性本能只强化仆从和临时召唤物，不提高武器暴击。');
   if(p.stage<18 && $('reference').value==='late') warnings.push('仍在使用毕业饰品，未按阶段自动更换。');
   const utility=right.filter(id=>book.cards.get(id)?.utility);
@@ -194,7 +195,7 @@ function roll() {
   const p=inputs(),model=scenario(book,nodes,p),ref=model.compute(left).total;
   const out=$('distribution');out.replaceChildren();
   const take=right.filter(id=>!equipment[id]).length;
-  const size=[...book.cards.values()].filter(e=>e.supported && e.pool!=='Prismatic' && (p.pool==='all'||e.enabled)).length;
+  const size=samplePool(model,book,p.pool==='enabled').length;
   if (!take || p.hand<take || p.hand>size) {
     out.textContent=take?`每手候选数需要在 ${take}～${Math.min(12,size)} 之间。`:'请留出至少一个铭牌位。';return;
   }

@@ -159,6 +159,7 @@ export function wikiCatalog(data, environments) {
       const {id,name,trigger,stat} = e;
       const values = levels.map(level=>quality.map(q=>format(pool,e,value(pool,e,level,q))));
       const entry = {id,name,group,values,when:condition(e)};
+      if (e.effectOnly) entry.effectOnly = true;
       if (trigger.kind === 'mechanic') {
         if (e.minionSlots) entry.passive = slotBonus(e);
         entry.text = mechanicDescription(e);

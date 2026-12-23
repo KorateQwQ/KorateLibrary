@@ -113,6 +113,10 @@ function poolProblem(effects, stats, environmental, ids, names) {
   for (const [i, effect] of effects.entries()) {
     const at = `第 ${i + 1} 条`;
     const fields = ['id','name','stat','base','trigger','enabled'];
+    if (environmental && record(effect) && Object.hasOwn(effect,'effectOnly')) {
+      fields.push('effectOnly');
+      if (effect.effectOnly !== true) return `${at}仅录入效果时标记 effectOnly: true，完成图稿后移除该字段。`;
+    }
     if (environmental && record(effect) && Object.hasOwn(effect,'minionSlots')) {
       fields.push('minionSlots');
       if (!Number.isSafeInteger(effect.minionSlots) || effect.minionSlots < 0)

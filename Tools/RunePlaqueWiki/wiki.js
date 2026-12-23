@@ -37,6 +37,7 @@ function image(src, className) {
 }
 
 function glyph(card) {
+  if (card.effectOnly) return document.createDocumentFragment();
   return image(`../../RoguelikeSystem/RunePlaques/Assets/Icons/${card.id}.png`, 'glyph');
 }
 
@@ -48,9 +49,12 @@ function settingsFor(card) {
 // 无字牌上已合成主图、角花和闪星。所有文字保留为可检索的独立图层。
 function face(card,{summary,lines,short}) {
   const paper = el('div','face');
-  const plate = image(`../RunePlaqueReveal/Textures/Cards/${card.id}.png`,'plate');
-  plate.width = 105;
-  plate.height = 139;
+  if (!card.effectOnly) {
+    const plate = image(`../RunePlaqueReveal/Textures/Cards/${card.id}.png`,'plate');
+    plate.width = 105;
+    plate.height = 139;
+    paper.append(plate);
+  }
   const caption = el('div','caption');
   function copy(rows,style) {
     const text = el('p',style);
@@ -70,7 +74,7 @@ function face(card,{summary,lines,short}) {
     caption.append(copy(short,'short'));
     caption.append(el('span','place',card.trigger ? '无相 · '+card.subtitle : card.subtitle));
   }
-  paper.append(plate,caption);
+  paper.append(caption);
   return paper;
 }
 

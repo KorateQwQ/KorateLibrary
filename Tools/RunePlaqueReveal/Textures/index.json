@@ -399,6 +399,16 @@
     "star": "Stars/Dungeon.png",
     "high": 23
   },
+  "powerPact": {
+    "name": "力量契约",
+    "theme": "Dungeon",
+    "place": "地牢",
+    "frame": "Frames/Dungeon.png",
+    "icon": "Icons/powerPact.png",
+    "card": "Cards/powerPact.png",
+    "star": "Stars/Dungeon.png",
+    "high": 23
+  },
   "returningGeese": {
     "name": "归雁",
     "theme": "Sky",

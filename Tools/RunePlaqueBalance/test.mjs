@@ -62,6 +62,7 @@ test('图鉴按棱彩、十个环境、普通收录全部铭牌，各档数值�
     const pool=data.effects.includes(e) ? data : environments;
     const qualities=pool===data ? ordinary : special;
     assert.equal(cards[i].when,condition(e));
+    assert.equal(cards[i].effectOnly,e.effectOnly);
     for (const [j,level] of levels.entries()) for (const [k,q] of qualities.entries()) {
       const v=value(pool,e,level,q);
       assert.equal(cards[i].values[j][k],format(pool,e,v));
@@ -254,8 +255,8 @@ test('复合和距离增伤、额外跳伤比例只看品质，独立远程攻�
     Object.assign(pool[i],{stat,base,trigger:{kind:'mechanic',when,description}});
   }
   data.stats.strike={label:'追加伤害',unit:'points'};
-  const arrow=pool[4];
-  Object.assign(arrow,{stat:'strike',base:32,trigger:{kind:'mechanic',when:'远程命中时',description:'射下 3 对星矢，每支造成 {值} 点远程伤害。'}});
+  const pulse=pool[4];
+  Object.assign(pulse,{stat:'strike',base:32,trigger:{kind:'mechanic',when:'远程命中时',description:'射下 6 道脉冲激光，每道造成 {值} 点远程伤害。'}});
   assert.equal(problem(data,true),'');
   const section=environmentSection(data);
   assert.match(section,/复合增伤、距离增伤、额外结算的单跳比例[^。，]*不乘共鸣/);
@@ -266,8 +267,8 @@ test('复合和距离增伤、额外跳伤比例只看品质，独立远程攻�
     }
     assert.ok(section.includes(when+' | '+description.replace('{值}',`**${base}%**`)));
   }
-  assert.deepEqual([1,7,17].map(l=>value(data,arrow,l,100)),[13,32,64]);
-  assert.equal(mechanicText(data,arrow,value(data,arrow,17,100)),'射下 3 对星矢，每支造成 64 点远程伤害。');
+  assert.deepEqual([1,7,17].map(l=>value(data,pulse,l,100)),[13,32,64]);
+  assert.equal(mechanicText(data,pulse,value(data,pulse,17,100)),'射下 6 道脉冲激光，每道造成 64 点远程伤害。');
 });
 
 test('烙印取直伤比例，熔甲按每点防御换近战增伤；独立火伤和光矛才乘共鸣',()=>{

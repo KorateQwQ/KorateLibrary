@@ -17,7 +17,7 @@ const icons = '../../RoguelikeSystem/RunePlaques/Assets/';
 const textures = '../RunePlaqueReveal/Textures/';
 const index = JSON.parse(read(textures+'index.json'));
 const catalog = wikiCatalog(project.data,project.environments);
-const {cards} = catalog;
+const cards = catalog.cards.filter(card=>!card.effectOnly);
 assert.deepEqual(Object.keys(index).sort(),cards.map(c=>c.id).sort(),'图鉴与像素牌不一致，请更新图稿并运行 RunePlaqueReveal/bake-cards.mjs');
 const files = [
   'art/prismatic.png','art/environment.png','art/ordinary.png','art/magic.png',
@@ -35,11 +35,12 @@ const {ordered,overviewLines,describe} = runInNewContext(read('entries.js')+'\n;
 const escape = text=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const level = catalog.levels.indexOf(7);
 const staticCards = ordered.map(card=>{
-  const file = textures+index[card.id].card;
+  const file = card.effectOnly ? null : textures+index[card.id].card;
+  const plate = file ? `<img class="plate" alt="" data-file="${escape(file)}" src="${imageData(file)}">` : '';
   const rows = overviewLines(card,card.values[level][1]);
   const place = card.trigger ? '无相 · '+card.subtitle : card.subtitle;
   return `<details class="card" data-art="${escape(card.id)}" data-region="${escape(card.group)}">
-    <summary class="face"><img class="plate" alt="" data-file="${escape(file)}" src="${imageData(file)}">
+    <summary class="face">${plate}
       <div class="caption"><h3>${escape(card.name)}</h3><span class="tag">${escape(card.theme)}</span>
       <p class="short">${rows.map(line=>'<span class="line">'+escape(line)+'</span>').join('')}</p>
       <span class="place">${escape(place)}</span></div>

@@ -1,6 +1,6 @@
 # 铭牌图鉴
 
-直接用浏览器打开 [index.html](index.html)，无需启动游戏、编辑器或服务器。图鉴收录当前设计中的 **4 张棱彩、44 张环境和 14 张普通（无相）铭牌**，包括尚未启用的效果。收录范围与游戏实装、试抽池分开。
+直接用浏览器打开 [index.html](index.html)，无需启动游戏、编辑器或服务器。图鉴收录当前设计中的 **5 张棱彩、46 张环境和 14 张普通（无相）铭牌**，包括尚未启用的效果。碎金和巡星仅展示效果文字，不请求图片。收录范围与游戏实装、试抽池分开。
 
 - 「全部铭牌」连续排列棱彩、环境和普通铭牌。拖动「卡牌大小」滑杆或点加减按钮，可在 70%～170% 之间每次调整 5%，点击百分比恢复 100%。大小在当前浏览器本地保存，详情和完整列表独立排版。
 - 卡牌上的名称、效果类型、简述、共鸣和品质随数据更新。默认共鸣 7 级、品质 100%，不含装备额外加成。右上角可以切换档位和完整效果列表。
@@ -21,7 +21,7 @@
 
 卡牌使用[无字合成底图](../RunePlaqueReveal/Textures/Cards)，每张 105×139，已含牌框、独立图标和闪星。[网页布局](wiki.css) 在牌面上单独排字。完整列表和关联铭牌直接读[正式图标](../../RoguelikeSystem/RunePlaques/Assets/Icons)。页头与分区沿用 [art.py](art.py) 的像素背景、书与分区图，魔力和冻结保留专用词条图标。旧版共用图集和插画不再随图鉴导出。
 
-新增或重绘时，先读[铭牌图标规范](../../RoguelikeSystem/RunePlaques/ICON_GUIDE.md)，看[「鲨鱼伏击」青色暗面版](../RunePlaqueReveal/Art/Studies/sharkAmbushShade.png)。按[烘焙说明](../RunePlaqueReveal/README.md#贴图与索引)补齐独立像素稿。新增的效果 ID 需要同时出现在[索引](../RunePlaqueReveal/Textures/index.json)、正式图标和无字牌中。缺图或分类不匹配会阻止单文件导出。
+新增或重绘时，先读[铭牌图标规范](../../RoguelikeSystem/RunePlaques/ICON_GUIDE.md)，看[「鲨鱼伏击」青色暗面版](../RunePlaqueReveal/Art/Studies/sharkAmbushShade.png)。按[烘焙说明](../RunePlaqueReveal/README.md#贴图与索引)补齐独立像素稿。只有配置显式标注 `effectOnly: true` 的效果使用纯文字，其他 ID 需要同时出现在[索引](../RunePlaqueReveal/Textures/index.json)、正式图标和无字牌中。缺图或分类不匹配会阻止单文件导出。
 
 ## 重建与分享
 

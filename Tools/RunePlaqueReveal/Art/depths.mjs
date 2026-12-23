@@ -107,3 +107,49 @@ export function nightsEdge(put) {
   shape('w',9,16, 20,20, 25,24, 28,34, 16,27);
   oval('-',18,23,2);
 }
+
+// 力量契约。弯角骷髅盔：额心镂空，颊甲夹住骨齿，两侧獠牙长过门齿。
+export function powerPact(put) {
+  const {pair}=tools(put);
+  pair(0,1,
+    '............ww',
+    '.............www',
+    'w.............wwww',
+    'ww.............wwww',
+    'www............wwww',
+    '.www..........wwwwws',
+    '..wwww.......wwwwwss',
+    '...wwwww....wwwwwsss',
+    '..wwwwwww..wwwwwssss',
+    '.wwwwwwww.wwwwwsssss',
+    'wwwwwwwwwwwwwwsssss',
+    'wwwwwwww...wwsssss',
+    'wwwww......wwssss',
+    'www....ss..wwsss',
+    'ww...sss..wwwss....ss',
+    'ww..sss..wwwss...ssss',
+    'www......wwss..sssss',
+    'www.....wwwss.sssss',
+    'wwww...wwwss.sssss',
+    'wwwwwwwwwss.ssssss',
+    'wwwwwwwwss.wwwwsss',
+    'wwwww..ss.wwwwwsss',
+    'www......wwwwwsss',
+    'wwww......wwwwsss',
+    'wwwwwww...wwwssss');
+  pair(0,26,
+    'ww.ww.ww..wwwsss',
+    'ww.ww.ww..wwwsss',
+    'ww.ww.ww..wwsss',
+    'ss.ss.ww..wwsss',
+    '......ww..wwss',
+    '......ws..wwss',
+    'ss.ss.s...wws',
+    'ss.ss....sws',
+    'ssssssssss',
+    'wwwwwwwss',
+    'wwwwsss',
+    'wwsss',
+    'sss',
+    's');
+}

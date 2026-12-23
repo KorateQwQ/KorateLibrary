@@ -9,7 +9,11 @@ import {sharp} from './art.mjs';
 const here=dirname(fileURLToPath(import.meta.url));
 const assets=resolve(here,'../../RoguelikeSystem/RunePlaques/Assets');
 const dest=resolve(here,'Textures'),review=resolve(here,'../../.vissandbox/rune-reveal');
-const {pools,prismatic=[]}=JSON.parse(readFileSync(resolve(here,'../RunePlaqueBalance/environments.json'),'utf8'));
+const data=JSON.parse(readFileSync(resolve(here,'../RunePlaqueBalance/environments.json'),'utf8'));
+// 仅录入效果的条目没有图稿。其余条目仍须严格通过资源完整性检查。
+const withArt=items=>items.filter(e=>!e.effectOnly);
+const pools=Object.fromEntries(Object.entries(data.pools).map(([key,items])=>[key,withArt(items)]));
+const prismatic=withArt(data.prismatic??[]);
 const {effects}=JSON.parse(readFileSync(resolve(here,'../RunePlaqueBalance/formless.json'),'utf8'));
 assert.deepEqual(papers.map(({theme,id})=>`${theme}:${id}`).sort(),Object.entries(pools).flatMap(([theme,entries])=>
   entries.map(({id})=>`${theme}:${id}`)).sort(),'像素稿与环境池不一致，未启用的效果也要有图标');

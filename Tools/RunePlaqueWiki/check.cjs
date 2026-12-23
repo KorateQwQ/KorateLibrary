@@ -35,7 +35,7 @@ function measureCards() {
     const card = byId.get(id);
     const plate = face.querySelector('.plate');
     const file = '../RunePlaqueReveal/Textures/Cards/'+id+'.png';
-    if (plate.src!==(window.codexImages?.[file] ?? new URL(file,location.href).href) ||
+    if (card.effectOnly ? !!plate : !plate || plate.src!==(window.codexImages?.[file] ?? new URL(file,location.href).href) ||
         getComputedStyle(plate).imageRendering!=='pixelated' || plate.naturalWidth!==105 || plate.naturalHeight!==139)
       issues.push(id+' 缺少对应像素牌');
     const rect = face.getBoundingClientRect();
@@ -149,7 +149,7 @@ async function checkActions(browser,url) {
     await page.click(`nav [href="#${name}"]`);
     await page.waitForSelector(`nav [href="#${name}"][aria-current]`);
   };
-  const cards = await page.evaluate(()=>entries.map(c=>({id:c.id,name:c.name,group:c.group,category:c.category})));
+  const cards = await page.evaluate(()=>entries.map(c=>({id:c.id,name:c.name,group:c.group,category:c.category,effectOnly:c.effectOnly})));
   assert.equal(await count(),cards.length);
   assert.deepEqual(await page.locator('.grid article.card').evaluateAll(nodes=>nodes.map(n=>n.dataset.art)),await page.evaluate(()=>ordered.map(c=>c.id)));
   assert.deepEqual(await page.evaluate(()=>{
@@ -158,7 +158,7 @@ async function checkActions(browser,url) {
     if (ids.length!==new Set(ids).size || ids.length!==catalog.cards.length) issues.push('丢失或重复');
     const internal = /显化|结算顺序|试算|编辑器|策划|占位|\{值\}|undefined|NaN|%%/;
     for (const card of entries) {
-      if (document.querySelectorAll(`article[data-art="${card.id}"] .face .plate`).length!==1) issues.push(card.id);
+      if (document.querySelectorAll(`article[data-art="${card.id}"] .face .plate`).length!==(card.effectOnly?0:1)) issues.push(card.id);
       const literal = brief[card.id]?.match(/\d+(?:\.\d+)?%?/g) ?? [];
       const pool = `${card.when}${card.text}`.match(/\d+(?:\.\d+)?%?/g) ?? [];
       for (const n of literal) if (!pool.includes(n)) issues.push(`${card.name}：卡面 ${n} 与完整机制不符`);
@@ -221,6 +221,7 @@ async function checkActions(browser,url) {
     const icon = n.querySelector('.glyph');
     const file = '../../RoguelikeSystem/RunePlaques/Assets/Icons/'+card.id+'.png';
     const full = describe(card,level,quality,false).full;
+    if (card.effectOnly) return !icon && n.querySelector('p').textContent===full ? [] : [card.id];
     return icon.src===(window.codexImages?.[file] ?? new URL(file,location.href).href) &&
       icon.naturalWidth===43 && icon.naturalHeight===41 && n.querySelector('p').textContent===full ? [] : [card.id];
   })),[]);
@@ -230,13 +231,17 @@ async function checkActions(browser,url) {
   await size(70);
 
   // 逐张通过地址打开，检查详情不是仅有一个空壳的示例页。
-  for (const {id,name} of cards) {
+  for (const {id,name,effectOnly,category} of cards) {
     await page.evaluate(id=>{location.hash='all?card='+id;},id);
     await page.waitForSelector(`dialog[open][data-art="${id}"]`);
     assert.equal(await page.textContent('#cardTitle'),name);
+    const origin=await page.textContent('.source p');
+    if (category==='environment') assert.match(origin,/进入困难模式后，在.+中击败敌怪.*显现.*探索新区域/,name);
+    if (category==='ordinary') assert.doesNotMatch(origin,/困难模式/,name);
     assert.ok(await page.isVisible('#banner .summary'));
     assert.equal(await page.textContent('.effect'),await page.evaluate(id=>describe(byId.get(id),level,quality,false).full,id));
-    assert.equal(await page.locator('#banner .plate').getAttribute('src'),await page.locator(`article[data-art="${id}"] .plate`).getAttribute('src'));
+    if (effectOnly) assert.equal(await page.locator('#banner .plate').count(),0);
+    else assert.equal(await page.locator('#banner .plate').getAttribute('src'),await page.locator(`article[data-art="${id}"] .plate`).getAttribute('src'));
   }
   await page.click('.close');
   await page.keyboard.press('/');
@@ -260,6 +265,12 @@ async function checkActions(browser,url) {
   await page.selectOption('#theme','召唤');
   assert.ok(await count()>1);
   assert.ok((await page.locator('.tag').allTextContents()).every(x=>x==='召唤'));
+  assert.equal(await page.locator('article[data-art=wildInstinct]').count(),1,'野性本能应归入召唤');
+  assert.equal(await page.locator('article[data-art=prismaticLens]').count(),0,'折光棱镜不属于召唤');
+  await page.selectOption('#theme','追加攻击');
+  const lens=page.locator('article[data-art=prismaticLens] .caption');
+  assert.equal(await lens.count(),1,'折光棱镜应归入追加攻击');
+  assert.match(await lens.textContent(),/贯穿虹光.*魔法伤害.*0\.25 秒/s);
   await page.click('#resetSearch');
   await category('prismatic');
   assert.equal(await count(),cards.filter(c=>c.category==='prismatic').length);
@@ -317,13 +328,16 @@ async function main() {
   const browser = await chromium.launch({channel:'chrome',headless:true});
   const {page,errors} = await open(browser,portable,1366,768,1,false);
   const ids = await page.locator('#offlineCards .plate').evaluateAll(nodes=>nodes.map(n=>n.naturalWidth===105 && n.naturalHeight===139 ? n.closest('details').dataset.art : null));
-  assert.equal(ids.length,62);
-  assert.ok(!ids.includes(null) && new Set(ids).size===ids.length);
+  const textures = require('../RunePlaqueReveal/Textures/index.json');
+  assert.deepEqual([...ids].sort(),Object.keys(textures).sort(),'离线图鉴应逐一收录所有铭牌贴图');
+  assert.match(await page.textContent('#offlineCards [data-art=goldenScatter] > p'),/7 枚金沙弹/);
+  assert.match(await page.textContent('#offlineCards [data-art=starPatrol] > p'),/6 枚浮游兵装/);
+  assert.equal(textures.powerPact.theme,'Dungeon');
   await page.click('#offlineCards [data-art=sharkAmbush] summary');
   assert.match(await page.innerText('#offlineCards details[open] > p'),/潜鲨/);
   assert.deepEqual(errors,[]);
   await page.close();
-  console.log('独立目录断网、禁用脚本，62 张静态牌与展开说明通过');
+  console.log(`独立目录断网、禁用脚本，${ids.length} 张静态牌与展开说明通过`);
   await checkActions(browser,source);
   await checkActions(browser,portable);
   for (const [w,h,scale] of [[1920,1080,1],[1366,768,1],[1536,864,1.25],[1920,1080,2],[390,844,1],[320,680,1],[586,800,1],[731,900,1],[768,1024,1],[1121,765,1],[1211,800,1]])
