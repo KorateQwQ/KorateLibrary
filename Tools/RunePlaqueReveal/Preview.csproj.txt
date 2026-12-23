@@ -15,7 +15,9 @@
     <None Include="../../Fonts/HarmonyOS_Sans_SC.xnb;../../Fonts/NotoSerifSC.xnb" Link="Fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../RoguelikeSystem/RunePlaques/Assets/*.png"
           Link="RoguelikeSystem/RunePlaques/Assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../Tools/RunePlaqueReveal/Textures/**/*.png" Exclude="../../Tools/RunePlaqueReveal/Textures/Cards/*.png"
+    <None Include="../../RoguelikeSystem/RunePlaques/Assets/Icons/*.png"
+          Link="Art/Icons/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../Tools/RunePlaqueReveal/Textures/**/*.png" Exclude="../../Tools/RunePlaqueReveal/Textures/Cards/*.png;../../Tools/RunePlaqueReveal/Textures/Icons/*.png"
           Link="Art/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

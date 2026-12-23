@@ -12,10 +12,22 @@ const points={ // a, b, c, x, y, w
   Underworld:[[9,16],[16,9],[15,8],[15,13],[15,15],[15,17]],
   Ocean:[[15,12],[17,10],[12,8],[19,16],[18,15],[15,9]],
   Dungeon:[[20,11],[17,9],[14,8],[13,15],[12,15],null],
-  Sky:[null,[15,9],[8,10],[16,13],[15,10],[15,14]]
+  Sky:[null,[15,9],[8,10],[16,13],[15,10],[15,14]],
+  Prismatic:[[11,9],[10,13],[12,18],[19,9],[20,14],[15,8]],
+  Formless:[[19,10],[16,9],[13,9],null,[15,14],[15,15]]
 };
 
-export function paperArt(item,theme) {
+// The second value is straight alpha. Pick the hue before applying coverage.
+const shades={
+  Corruption:['b',174], Hallow:['y',160], Crimson:['c',183], Jungle:['c',159],
+  Blizzard:['b',166], Sandstorm:['c',173], Underworld:['c',179], Ocean:['c',153],
+  Dungeon:['y',153], Sky:['b',175], Formless:['b',170]
+};
+
+// 棱彩从同一张物品的五色菱印取主色，保留银色印边与四角异色星点。
+const facets={loneKing:'a',fixedStar:'y',blackSun:'x',twinStars:'b'};
+
+export function paperArt(item,theme,id) {
   const sample=(x,y)=>item.subarray((32*y+x)*4,(32*y+x+1)*4);
   const inks={o:sample(7,1),d:sample(23,12),f:sample(10,3),m:sample(10,4),g:sample(7,2),h:sample(15,2)};
   points[theme].forEach((xy,i)=>{if(xy) inks['abcxyw'[i]]=sample(...xy);});
@@ -23,13 +35,29 @@ export function paperArt(item,theme) {
   if(item.length!==32*32*4 || swatches.some(p=>p[3]!==255) || new Set(swatches.map(p=>p.toString('hex'))).size!==swatches.length)
     throw new Error(`${theme} 物品色板或布局变化，请重新核对取色点`);
 
-  function grid(width,height,draw,id=theme) {
+  const prism=theme==='Prismatic';
+  const [source,alpha]=prism?[facets[id],196]:shades[theme];
+  if(prism) {
+    if(!source) throw new Error(id+' 缺少棱彩主色');
+    // 两档硬边纸色。减去共同的灰度分量，保留墨底的明度对比。
+    const accent=inks[source], floor=Math.min(...accent);
+    for(const [key,base,gain] of [['f',48,.54],['d',27,.34],['m',83,.65],['g',157,.64]]) {
+      inks[key]=accent.map((c,i)=>i===3?255:Math.min(255,Math.round(base+(c-floor)*gain)));
+    }
+  }
+  const shade=Buffer.from(inks[source]);
+  shade[3]=alpha;
+  // Several item highlights are gold or pink. Reserve white for the effect.
+  const white=inks.w && Math.min(...inks.w)>=240 ? inks.w : Buffer.from([255,255,255,255]);
+  const iconInks={w:white,s:shade,'-':Buffer.alloc(4)};
+
+  function grid(width,height,draw,id=theme,palette=inks) {
     const data=Buffer.alloc(width*height*4);
     const put=(x,y,key)=>{
       if(key==='.') return;
       if(!Number.isInteger(x) || !Number.isInteger(y) || x<0 || x>=width || y<0 || y>=height) throw new RangeError(`${id}: ${x}, ${y}`);
-      if(!inks[key]) throw new Error(`${id}: 缺少色号 ${key}`);
-      inks[key].copy(data,4*(x+width*y));
+      if(!palette[key]) throw new Error(`${id}: 缺少色号 ${key}`);
+      palette[key].copy(data,4*(x+width*y));
     };
     draw(put);
     return {data,raw:{width,height,channels:4}};
@@ -53,7 +81,8 @@ export function paperArt(item,theme) {
         stamp(8+j,4+j,'m'); stamp(4+j,8+j,'m');
         stamp(16+j,4+j,'m'); stamp(4+j,16+j,'m');
       }
-      stamp(9,9,'mgm');stamp(10,8,'m');stamp(10,10,'m');
+      const point=prism?(sy>0?(sx>0?'a':'b'):(sx>0?'x':'c')):'m';
+      stamp(9,9,point+'g'+point);stamp(10,8,point);stamp(10,10,point);
       stamp(46,1,'gggghhh');stamp(45,2,'ggggghg');stamp(44,3,'g....gh');
       stamp(43,4,'g....g.h');stamp(42,5,'m....g..h');stamp(46,6,'m...g.y');
       stamp(45,7,'m....gh');stamp(51,8,'gh');stamp(52,9,'g');
@@ -69,38 +98,17 @@ export function paperArt(item,theme) {
       }
       for(const [dx,y] of [[31,12],[40,36],[25,51],[37,47],[24,19],[35,31]]) mark(dx,y,'m');
     }
-    put(52,118,'y');
+    put(52,118,prism?source:'y');
   });
 
-  function divineSword(put) {
-    // Distance from the spine, not absolute x. The split feather tips and the
-    // hole in the guard must show the actual paper behind them on either side.
-    function pair(y,x,keys) {
-      [...keys].forEach((c,i)=>{put(21+x+i,y,c);put(21-x-i,y,c);});
-    }
-    const feathers=[
-      [20,'y'],[19,'yy'],[17,'yyyx'],[15,'yyyyyx'],[12,'yyyyyyxx'],
-      [9,'yyyyyyyxxx'],[6,'yyyyyyyyxxx'],[6,'yyyyyxxxx'],[7,'yxxxx'],
-      [14,'yyy'],[9,'yyyyyyx'],[7,'yyyyyyxx'],[6,'yyyyyxx'],[6,'yxxx'],
-      [8,'yy'],[5,'yyyx'],[5,'yxx']
-    ];
-    feathers.forEach(([x,keys],i)=>pair(i+5,x,keys));
-    const guard=['c','cb','whb','cb','cb','cb','cb','cb','wcb','.hcb','..hcb','...hcb',
-      '....hcb','y....wcb','wy....hcb','y....wcb','....hcb','...hcb','..hcb','.hcb','cb'];
-    guard.forEach((row,y)=>pair(y,0,row));
-    const blade=['w.....b','ww...hb',...Array(8).fill('www.hhb'),...Array(6).fill('wwwchhb'),
-      '.wwchb.','.wwcbb.','..wcb..','..wba..','...a...'];
-    blade.forEach((line,y)=>[...line].forEach((key,i)=>put(18+i,20+y,key)));
-  }
-
   function drawIcon(id) {
-    const draw=id==='divineSword'?divineSword:marks[id];
+    const draw=marks[id];
     if(!draw) throw new Error(`${theme}: ${id} 缺少独立像素稿`);
-    return grid(43,41,draw,id);
+    return grid(43,41,draw,id,iconInks);
   }
   const star=grid(3,5,put=>{
     ['.g.','.h.',inks.w?'hwh':'hch','.h.','.g.'].forEach((line,y)=>
       [...line].forEach((key,x)=>put(x,y,key)));
   });
-  return {frame,drawIcon,star};
+  return {frame,drawIcon,star,iconInks};
 }

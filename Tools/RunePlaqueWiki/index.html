@@ -7,7 +7,6 @@
   <title>铭牌图鉴 · Rune Codex</title>
   <link rel="icon" href="art/book.png">
   <link rel="stylesheet" href="wiki.css">
-  <link rel="stylesheet" href="art/emblems.css">
   <script defer src="catalog.generated.js"></script>
   <script defer src="entries.js"></script>
   <script defer src="wiki.js"></script>
@@ -19,7 +18,8 @@
     <symbol id="gem" viewBox="0 0 24 24"><path d="m2 9 5-6h10l5 6-10 12Zm0 0h20M7 3l5 18 5-18"/></symbol>
     <symbol id="mountain" viewBox="0 0 24 24"><path d="m1 19 9-15 9 15H1Zm14-7 3-4 5 11h-4M6 11l3 1 2-2 3 1"/></symbol>
     <symbol id="cards" viewBox="0 0 24 24"><path d="m3 5 11-3 1 3M4 9l2 11 2-.5"/><rect x="9" y="6.5" width="12" height="15" rx="1.7"/><path d="m15 11 2 3-2 3-2-3Z"/></symbol>
-    <symbol id="bookmark" viewBox="0 0 24 24"><path d="M5 4.5C5 3 6 2.5 7 2.5h10c1 0 2 .5 2 2v17L12 17l-7 4.5Z"/></symbol>
+    <symbol id="bookmark" viewBox="0 0 24 24"><path d="M5 3h14v18l-7-5-7 5Z"/></symbol>
+    <symbol id="ribbon" viewBox="0 0 12 16"><path fill="currentColor" d="M0 0h12v16h-2v-1H8v-1H7v-1H5v1H4v1H2v1H0Z"/><path fill="var(--thread)" d="M6 3h1v2h1v1h2v1H8v1H7v2H5V8H4V7H2V6h2V5h1V3Z"/></symbol>
     <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="7" r="2.25"/><circle cx="15" cy="17" r="2.25"/></symbol>
     <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
@@ -63,8 +63,15 @@
             <p>装备基质后，铭牌才会生效。共鸣等级取决于你获得过的最高等级基质。</p>
           </div>
         </details>
+        <div class="sizing" role="group" aria-label="卡牌大小">
+          <label for="cardSize">卡牌大小</label>
+          <button id="smaller" aria-label="缩小卡牌" title="缩小卡牌">−</button>
+          <input type="range" id="cardSize" min="70" max="170" value="100" step="5" aria-controls="content">
+          <button id="larger" aria-label="放大卡牌" title="放大卡牌">+</button>
+          <button id="resetSize" aria-label="恢复默认大小" title="恢复默认大小"></button>
+        </div>
         <div class="views" role="group" aria-label="浏览方式">
-          <button id="gridView" aria-label="卡片视图" aria-pressed="true"><svg class="icon"><use href="#grid"/></svg></button>
+          <button id="gridView" aria-label="像素卡牌" title="像素卡牌" aria-pressed="true"><svg class="icon"><use href="#grid"/></svg></button>
           <button id="listView" aria-label="完整效果列表" title="完整效果列表" aria-pressed="false"><svg class="icon"><use href="#list"/></svg></button>
         </div>
       </div>
@@ -81,10 +88,17 @@
   <button id="backTop" aria-label="回到顶部" hidden><svg class="icon"><use href="#arrow"/></svg></button>
   <dialog id="detail" aria-labelledby="cardTitle">
     <div class="dialog-scroll">
-      <div id="banner"></div>
+      <div class="preview">
+        <div id="banner" aria-hidden="true"></div>
+        <div class="pager">
+          <button id="previous" aria-label="上一张"><svg class="icon"><use href="#chevron"/></svg></button>
+          <span id="position"></span>
+          <button id="next" aria-label="下一张"><svg class="icon"><use href="#chevron"/></svg></button>
+        </div>
+      </div>
       <div class="dialog-body">
-        <div class="meta"></div>
         <div class="title-row"><h2 id="cardTitle"></h2><button class="mark" aria-label="收藏"><svg class="icon"><use href="#bookmark"/></svg></button></div>
+        <div class="meta"></div>
         <div class="effect"></div>
         <details class="glossary"><summary>哪些攻击算作武器攻击？</summary><p>武器、角色攻击技能和普通仆从的攻击都算。铭牌自身发动的攻击不算。</p></details>
         <label id="witchOption" hidden><input type="checkbox" id="witch">灰之魔女</label>

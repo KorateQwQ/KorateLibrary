@@ -4,7 +4,7 @@
 
 - 新建目录、命名空间和代码文件默认使用英文。贴图、音效等素材文件名可以使用中文。调整目录时同步检查跨模组引用、预览工具和资源路径，保持已有物品 ID 稳定。
 - 肉鸽系统的正式代码和素材按功能放在 `RoguelikeSystem/` 下。铭牌代码放在 `RoguelikeSystem/RunePlaques/`，牌面和专用粒子图集放在该目录的 `Assets/` 子目录，编辑器和离线预览保留在 `Tools/`。
-- 新做或修改铭牌效果图标，先读[铭牌图标规范](RoguelikeSystem/RunePlaques/ICON_GUIDE.md)。展示牌以像素物品版为准，同环境共用牌框，每个效果单独画图标，文字和背景分层。
+- 新增或修改铭牌效果图标前，先读[铭牌图标规范](RoguelikeSystem/RunePlaques/ICON_GUIDE.md)并看[「鲨鱼伏击」青色暗面版](Tools/RunePlaqueReveal/Art/Studies/sharkAmbushShade.png)。每个效果单独绘制，用白色主形、环境色暗面和透明镂空表达层次。同环境共用像素牌框，牌框与排版沿用「神圣之剑」物品版，文字单独绘制。
 
 ## 战斗特效（与伊蕾娜共用）
 

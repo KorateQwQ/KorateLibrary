@@ -1,5 +1,6 @@
 // Hand-placed pixel clusters on a 43×41 grid. Dots leave paper (or a lower
-// layer) untouched. Pairs are written from the central column outwards.
+// layer) untouched. '-' cuts through all layers. 'w' is light and 's' is shade.
+// Pairs are written from the central column outwards.
 export function tools(put) {
   function stamp(x,y,...rows) {
     rows.forEach((row,j)=>[...row].forEach((ink,i)=>put(x+i,y+j,ink)));
@@ -33,5 +34,14 @@ export function tools(put) {
     shape(ink,...v);
     shape(ink,...v.map((n,i)=>i%2 ? n : 42-n));
   }
-  return {stamp,pair,line,shape,mirror};
+  function oval(ink,cx,cy,rx,ry=rx) {
+    for(let dy=-ry;dy<=ry;dy++) {
+      const span=Math.floor((rx+.5)*Math.sqrt(1-(dy/(ry+.5))**2));
+      for(let dx=-span;dx<=span;dx++) put(cx+dx,cy+dy,ink);
+    }
+  }
+  function box(ink,x1,y1,x2,y2) {
+    for(let y=y1;y<=y2;y++) for(let x=x1;x<=x2;x++) put(x,y,ink);
+  }
+  return {stamp,pair,line,shape,mirror,oval,box};
 }

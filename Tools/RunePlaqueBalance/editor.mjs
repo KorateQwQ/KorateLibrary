@@ -1,4 +1,4 @@
-import { attribute, chargedAttackBonus, condition, conditionalFloor, environmentLimit, format, isFixedMechanic, manaSwarm, mechanicDescription, mechanicGroups, mechanicNames, mechanicText, problem, projectProblem, range, sampleLevels, stages, strength, triggers, units, value } from './model.mjs';
+import { attribute, chargedAttackBonus, condition, conditionalFloor, environmentLimit, format, isFixedMechanic, manaSwarm, mechanicDescription, mechanicGroups, mechanicNames, mechanicText, problem, projectProblem, range, sampleLevels, slotBonus, stages, strength, triggers, units, value } from './model.mjs';
 
 const $ = id => document.getElementById(id);
 const pool = $('pool').tBodies[0];
@@ -102,7 +102,7 @@ function matching(e) {
   const query = $('search').value.toLowerCase().trim();
   const kind = e.trigger.kind;
   return (group === 'all' || (group === 'off' ? !e.enabled : e.enabled && (group === 'always') === (kind === 'always')))
-    && [e.name,e.id,settings().stats[e.stat].label,triggers[kind].label,condition(e),mechanicDescription(e,$('witch').checked) ?? ''].some(s=>s.toLowerCase().includes(query));
+    && [e.name,e.id,settings().stats[e.stat].label,triggers[kind].label,condition(e),slotBonus(e),mechanicDescription(e,$('witch').checked) ?? ''].some(s=>s.toLowerCase().includes(query));
 }
 
 function addCells(row,...texts) {
@@ -180,7 +180,7 @@ function render() {
   }
   const bonus = ready ? value(data,effect,level,q) : null;
   $('bonus').textContent = ready ? display(effect,bonus) : '—';
-  $('description').textContent = env ? (ready ? `${condition(effect)}：${mechanicText(data,effect,bonus,$('witch').checked)}` : '—')
+  $('description').textContent = env ? (ready ? `${slotBonus(effect)}${condition(effect)}：${mechanicText(data,effect,bonus,$('witch').checked)}` : '—')
     : `${attribute(data,effect)} · ${condition(effect)}`;
   $('phaseQuality').textContent = !ready ? '' : isFixedMechanic(effect) ? '不随共鸣和品质变化' : `按品质 ${q}% 试算`;
   growth.replaceChildren();
@@ -286,6 +286,8 @@ function loadFields() {
   }
   $('stat').replaceChildren(...Object.entries(settings().stats).map(([k,v])=>new Option(v.label,k)),new Option('＋ 新增属性…',''));
   for (const key of ['id','name','stat','base']) $(key).value = e[key] ?? '';
+  $('minionSlots').parentElement.hidden = !Object.hasOwn(e,'minionSlots');
+  $('minionSlots').value = e.minionSlots ?? '';
   $('id').readOnly = !!original();
   $('enabled').checked = e.enabled;
   $('kindLabel').hidden = !!chooser.value;
@@ -296,9 +298,9 @@ function loadFields() {
 for (const [id,t] of Object.entries(triggers)) if (id !== 'mechanic') $('kind').add(new Option(t.label,id));
 const precision = {1:'整数',10:'一位小数',100:'两位小数'};
 for (const [id,u] of Object.entries(units)) $('statUnit').add(new Option(`${u.label} · ${precision[u.scale]}`,id));
-for (const key of ['id','name','base','enabled']) $(key).oninput = event=>{
+for (const key of ['id','name','base','minionSlots','enabled']) $(key).oninput = event=>{
   const field = event.target;
-  current()[key] = key === 'base' ? number(field) : key === 'enabled' ? field.checked : field.value;
+  current()[key] = field.type === 'number' ? number(field) : key === 'enabled' ? field.checked : field.value;
   render();
 };
 $('kind').onchange = ()=>{
@@ -342,7 +344,7 @@ function addEffect(copy) {
   let i=1;
   const all = draft.data.effects.concat(...Object.values(mechanicGroups(draft.environments)));
   while (all.some(e=>e.id===prefix+i || e.name===label+i)) i++;
-  entries.push({id:prefix+i,name:label+i,stat:effect.stat,base:effect.base,trigger:effect.trigger,enabled:!isPrismatic()});
+  entries.push({...effect,id:prefix+i,name:label+i,enabled:!isPrismatic()});
   selected = entries.length - 1;
   clearFilters();
   loadFields();

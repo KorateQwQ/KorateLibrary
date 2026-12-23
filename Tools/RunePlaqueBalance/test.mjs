@@ -290,6 +290,21 @@ test('烙印取直伤比例，熔甲按每点防御换近战增伤；独立火�
   assert.match(environmentSection(data),/烙印每秒伤害占比、每点防御换取的近战增伤[^。，]*不乘共鸣/);
 });
 
+test('铭牌的固定仆从栏单独校验并同步到图鉴',()=>{
+  const env=structuredClone(envSample);
+  const e=env.pools.Jungle[0];
+  for (const n of [-1,1.5,null,'2']) {
+    e.minionSlots=n;
+    assert.match(problem(env,true),/仆从栏/);
+  }
+  for (const n of [0,2,3]) {
+    e.minionSlots=n;
+    assert.equal(problem(env,true),'');
+    const card=wikiCatalog(sample,env).cards.find(c=>c.id===e.id);
+    assert.equal(card.passive,n?'仆从栏上限提高 '+n+'。':undefined);
+  }
+});
+
 test('棱彩与十个环境分开保存，共用成长与 ID 校验，不允许加入试抽',()=>{
   const environments=structuredClone(envSample);
   const entry={...environments.pools.Dungeon[0],id:'king',name:'棱彩样本',enabled:false};
@@ -484,7 +499,7 @@ test('旧配置可单独录入和修改棱彩，不改变试抽，保存时不�
   const put=book=>fetch(api,{method:'PUT',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(book)});
   const before=readProject(dir);
   const draft=await (await fetch(api)).json();
-  const entry={...draft.environments.pools.Jungle[0],id:'king',name:'棱彩样本',enabled:false};
+  const entry={...draft.environments.pools.Jungle[0],id:'king',name:'棱彩样本',minionSlots:2,enabled:false};
   draft.environments.prismatic=[entry];
   const response=await put(draft);
   assert.equal(response.status,200);
@@ -493,9 +508,12 @@ test('旧配置可单独录入和修改棱彩，不改变试抽，保存时不�
   assert.notEqual(saved.revision,draft.revision);
   assert.equal((await put(draft)).status,409);
   saved.environments.prismatic[0].base=180;
+  saved.environments.prismatic[0].minionSlots=3;
   const revised=await (await put(saved)).json();
   const after=readProject(dir);
   assert.equal(after.environments.prismatic[0].base,180);
+  assert.equal(after.environments.prismatic[0].minionSlots,3);
+  assert.match(readFileSync(after.catalog,'utf8'),/仆从栏上限提高 3。/);
   assert.equal(after.envSnapshot,before.envSnapshot);
   assert.match(readFileSync(after.catalog,'utf8'),/棱彩样本/);
   assert.equal(after.document,before.document);

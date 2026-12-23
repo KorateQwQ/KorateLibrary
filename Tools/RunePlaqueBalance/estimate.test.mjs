@@ -73,6 +73,40 @@ test('召唤栏只影响普通仆从，不重复放大临时召唤；空蓝和�
   near(at({...p,mana:0}).compute(['manaSwarm'],true).extra,0);
   near(at({...p,seconds:6}).compute(['manaSwarm','loneKing'],true).extra,0);
 });
+test('孤王激活即加两栏，卸下、未激活和其他召唤牌不加栏',()=>{
+  const p={job:'summon',minions:8,extraSlots:1};
+  for (const stage of [2,8,18]) for (const quality of [80,100,120]) {
+    const m=at({...p,stage,quality});
+    const solo=m.compute(['loneKing'],true);
+    assert.equal(solo.plaqueSlots,2);
+    assert.equal(solo.slots,11);
+    near(solo.extra,0);
+    near(solo.weapon/m.compute([],true).weapon,11/9);
+    assert.equal(m.compute(['loneKing','loneKing','scroll'],true).slots,12);
+    assert.equal(m.compute(['loneKing']).slots,8);
+    for (const name of ['虫群','养蜂']) assert.equal(m.compute(builds[name],true).slots,9);
+  }
+  assert.equal(at({...p,stage:1}).compute(['loneKing'],true).slots,8);
+  const mage=at({job:'magic'});
+  near(mage.compute(['loneKing'],true).weapon,mage.compute([]).weapon);
+});
+test('孤王栏位来自配置，蜂巢按填满的栏位增员，君王伤害不按栏数倍增',()=>{
+  const custom=structuredClone(book);
+  custom.cards.get('loneKing').minionSlots=0;
+  const ids=['loneKing','beehive','manaSwarm'];
+  for (const minions of [1,8]) {
+    const p={...settings,stage:18,job:'summon',minions};
+    const withKing=at(p).compute(ids,true);
+    const noSlots=scenario(custom,nodes,p).compute(ids,true);
+    const viaBase=scenario(custom,nodes,{...p,extraSlots:2}).compute(ids,true);
+    assert.equal(noSlots.slots,minions);
+    assert.equal(withKing.slots,minions+2);
+    near(withKing.total,viaBase.total);
+    assert.ok(withKing.extra>0);
+    if (minions===1) assert.ok(withKing.extra>noSlots.extra);
+    else near(withKing.extra,noSlots.extra);
+  }
+});
 test('四职业、所有模板、全部已建模效果在各阶段的拆分一致',()=>{
   for(const job of Object.keys(jobs)) for(const stage of stages.keys()) {
     const m=at({stage,job});

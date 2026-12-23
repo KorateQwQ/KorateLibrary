@@ -15,58 +15,73 @@
 
 ## 环境铭牌像素稿
 
-覆盖 `environments.json` 的全部环境池，包括尚未启用的牌，不含棱彩和无相。纸面结构跟随物品，文字跟随实际效果，标识以效果 ID 为准。全部采用 43×41 格独立主图，取各自物品的 11～12 种实色，主光来自左上。主体占约 36～41 格，周围留出闪星与标题空间。沿用单格轮廓和整块亮暗面，锋刃和断口靠负空间分开，不给每件物品套粗黑边。先看剪影，再看关键色块和小尺寸下的负空间。
+**新画或重绘中心图标先读[铭牌图标规范](../../RoguelikeSystem/RunePlaques/ICON_GUIDE.md)，参照[「鲨鱼伏击」青色暗面版](Art/Studies/sharkAmbushShade.png)。** 每个效果独立画 43×41 格像素图，白色主形配一档环境色暗面，关键部位透明镂空。牌框和排版继续沿用「神圣之剑」物品版。
+
+### 中心图标样稿
+
+[三版同底对照](Art/Studies/sharkAmbushComparison.png)最右的青色暗面版已用于[正式图标](../../RoguelikeSystem/RunePlaques/Assets/Icons/sharkAmbush.png)、[分层包](Textures/Icons/sharkAmbush.png)和[无字合成牌](Textures/Cards/sharkAmbush.png)。[鲨鱼绘制函数](Art/sharkAmbush.mjs)复用[白色主形](Art/Studies/sharkAmbush.mjs)。[试稿脚本](Art/Studies/sharkAmbushLayers.mjs)也调用这个函数，仅在需要重建对照稿时运行。日常烘焙保留已选的 `sharkAmbushShade.png` 作为独立校验基准。
+
+- [取色](Art/paper.mjs)先验证物品原色，再按环境选择暗面色号与 Alpha。图标保存未预乘 RGBA。用 `w` 画亮部，`s` 画暗面，`-` 擦成透明，`.` 保持底层像素不变。
+- [烘焙](bake-cards.mjs)要求每张图恰有这两种可见颜色和全透明三种像素。所有 Alpha 大于零的格子都计入剪影，鲨鱼另与基准逐像素比较。一次烘焙同步写入 [Assets/Icons](../../RoguelikeSystem/RunePlaques/Assets/Icons) 与 [Textures/Icons](Textures/Icons)。F4 从前者复制资源。
+- [导出](export.py)核对正式、分层包和 F4 三处图标，按 FNA 的预乘、混合和取整方式叠到牌底，再逐像素比较无字合成牌与 4× 截图。镂空一起检查，仅排除独立动画闪星实际覆盖的格子。图标与闪星重叠会报错。
+
+### 现有环境牌的识别点
+
+下表记录 F4 使用的 44 张环境牌，覆盖 `environments.json` 的全部环境池，包括尚未启用的牌。[铭牌图鉴](../RunePlaqueWiki/README.md) 还使用 4 张棱彩和 14 张无相牌。
 
 | 环境 | 效果 | 图案识别点 |
 | --- | --- | --- |
-| 腐化 | 噬魔虫群 | 紫色虫翼、绿瞳、两只幼虫 |
-| 神圣 | 神圣之剑 | 青翼、镂空金菱、向下的剑锋 |
-| 猩红 | 鲜血圣杯 | 悬空血滴、双耳杯、杯中血色 |
-| 丛林 | 蜂巢 | 蜂房、垂蜜、托起蜂巢的叶片和花 |
+| 腐化 | 噬魔虫群 | 双角、独眼、甲翅和两只幼虫 |
+| 神圣 | 神圣之剑 | 外展双翼、镂空星芒和向下的剑锋 |
+| 猩红 | 鲜血圣杯 | 悬空血滴、双耳杯和杯口月牙形留白 |
+| 丛林 | 蜂巢 | 蜂房、垂蜜、托起蜂巢的两片叶子 |
 | 暴风雪 | 雪崩 | 雪峰、顺坡滚下的雪浪 |
 | 沙尘暴 | 风眼 | 旋卷的沙带、风中竖瞳 |
 | 地狱 | 熔核 | 开裂的岩壳、熔亮的核心、上窜火舌 |
-| 海洋 | 海妖之歌 | 珊瑚琴、琴弦、波浪和音符 |
+| 海洋 | 海妖之歌 | 卷角琴、三根琴弦、波浪和音符 |
 | 地牢 | 禁书残页 | 残破书页、骷髅印、青色鬼火 |
-| 高空 | 星之雨 | 星矢同向下落，尾迹平行，主星最低最亮；不要让轨迹交叉成 X |
+| 高空 | 星之雨 | 星矢同向下落，尾迹平行，主星最大、落点最低 |
 
 同一环境内的轮廓区分：
 
 | 环境 | 其余效果的主体和识别点 |
 | --- | --- |
-| 腐化 | 饥饿之炎用张嘴的绿焰，百病缠身用毒雾裹住颅骨，倒生荆棘用倒钩围住一滴毒液，寄生用破壳而出的节虫。 |
-| 神圣 | 折光棱镜有一道入射光和分开的出射光；琉璃火是晶焰包着金色火种；裁决之矛用成排的光矛和细长矛杆。 |
-| 猩红 | 血肉之心的心跳、沸血的气泡和血滴、骨冠的尖骨和红宝石、血刃的弯刀与滴血。 |
+| 腐化 | 饥饿之炎用张嘴的诅咒焰，百病缠身用毒雾裹住颅骨，倒生荆棘用倒钩围住一滴毒液，寄生用破壳而出的节虫。 |
+| 神圣 | 折光棱镜有一道入射光和分开的出射光。琉璃火用晶焰包住菱形火种，裁决之矛用一柄主矛和两柄侧矛。 |
+| 猩红 | 血肉之心的心跳、沸血的气泡和血滴、骨冠的尖骨和菱形宝石、血刃的弯刀与滴血。 |
 | 丛林 | 野性本能的爪印、蜜酿的蜜罐和小蜂、惊蛰的闪电和新芽、箭毒木的叶羽箭和毒液。 |
 | 暴风雪 | 冰带的蜿蜒冰路、冻伤的冰牙、寒冷刺骨的骨头和冰刺、霜蚀的破碎冰晶与法杖。 |
 | 沙尘暴 | 风蚀是被沙流削去一角的盾，缠斗让两把弯刀在近处相撞。 |
-| 地狱 | 余火的焦木和火星、焚魂契约的锁链和亡魂、烙印的灼热烙铁、熔甲的滴熔头盔。 |
+| 地狱 | 余火的烬堆和火苗、焚魂契约的锁链和亡魂、烙印的灼热烙铁、熔甲的滴熔头盔。 |
 | 海洋 | 长潮是海浪药瓶，回澜是回卷的治疗浪，鲨鱼伏击突出尖牙和背鳍，潮雷是带气泡尾流的鱼雷。 |
-| 地牢 | 禁术抄本用阖上的独眼厚书和书签，与单张残页区分；永夜之刃用暗刃劈出的青色月弧。 |
+| 地牢 | 禁术抄本用阖上的独眼厚书和书签，与单张残页区分。永夜之刃的锋刃斜穿青色月弧。 |
 | 高空 | 归雁取飞雁展开的双翼，顺风取带翼短靴，鹰眼突出压低的眉骨和钩喙。 |
 
 ### 贴图与索引
 
 在 [Textures/index.json](Textures/index.json) 按效果 ID 找资源。静态展示直接使用 `card` 指向的 105×139 透明 PNG，按像素绘制，把名称、类别、玩家短文案、共鸣与品质作为单独文字层。不从截图裁字当贴图。动态展示按 `frame`、`icon`、`star` 依次叠放：主图左上为 `(31,12)`，两对闪星左上为 `(51 ± high,14)` 和 `(51 ± 26,36)`。每张牌只有一枚主图，不叠加背包物品图。
 
-新效果在 [Art/cards.mjs](Art/cards.mjs) 添加玩家短文案，在对应模块中以效果 ID 为函数名导出像素稿。用 [pixels.mjs](Art/pixels.mjs) 的整数坐标和字符色号画图。神圣之剑沿用首版原稿，和取色点、牌框、闪星一起存于 [paper.mjs](Art/paper.mjs)。首批其余九张及主图注册表在 [marks.mjs](Art/marks.mjs)。后续按环境分组：
+新增环境效果时，在 [Art/cards.mjs](Art/cards.mjs) 添加 F4 的短文案。各类新牌都在对应模块中以效果 ID 为函数名导出像素稿。用 [pixels.mjs](Art/pixels.mjs) 的整数坐标和字符色号画图。[paper.mjs](Art/paper.mjs) 管理色板、牌框和闪星。[marks.mjs](Art/marks.mjs) 汇总以下模块。
 
 - [腐化、猩红](Art/cursed.mjs) · [神圣、高空](Art/light.mjs) · [丛林、海洋](Art/wild.mjs) · [暴风雪、沙尘暴](Art/storms.mjs) · [地狱、地牢](Art/depths.mjs)
 
-`bake-cards.mjs` 用环境池核对「环境 + 效果 ID」全集，检查取色点、绘制边界、透明度与去色后剪影是否重复。每个环境只烘焙一套牌框和闪星。新增效果不改环境物品，不修改 Wiki，也不切换编辑器中的启用状态。
+- [棱彩](Art/prismatic.mjs) 的孤王、恒星、黑日和双子星分别从棱彩物品菱印取紫、金、红、蓝。新棱彩牌在 [paper.mjs](Art/paper.mjs) 的 `facets` 选取主色，每张单独烘焙牌框和闪星。
+- [无相](Art/formless.mjs) 的常驻和条件效果共用银灰牌框。图鉴从编辑器数据生成无相牌的触发条件和数值。
 
-### 对照基准：神圣之剑
+`bake-cards.mjs` 读取十个环境池、棱彩和无相的效果 ID，检查取色点、绘制边界、透明度、闪星与去色后剪影。每个环境只烘焙一套牌框和闪星。烘焙不改变物品或抽取池。图鉴的分类、简述与关联见 [entries.js](../RunePlaqueWiki/entries.js)。更改图稿后重新[导出图鉴单文件](../RunePlaqueWiki/README.md#重建与分享)。
 
-以 [神圣铭牌](../../RoguelikeSystem/RunePlaques/Assets/神圣铭牌.png) 为参照：32×32 物品图中可见区域为 21×29，重点保留单格墨线、浅金印边与角花、斜分的两块蓝底、青色双翼环抱金色菱印。新稿为 105×139 的卡面，中央 43×41 格重绘一把朝下的翼剑，用剑格的镂空菱形衔接物品和原本的白色技能符号。限用物品的 12 种平涂色，左上入光；不加金属倒角或抗锯齿，不把整张小贴图拉伸成卡面。文字仍用实际字体，不栅格化进像素底图。
+### 神圣之剑的牌框与排版
 
-两版使用同一份玩家文案、同一场景和拾取时间轴。[像素稿](Art/paper.mjs) 从物品原图取色，按整数格绘制底板、翼剑和闪星。用点采样绘制这些图层，画字前切回线性采样。
+以[神圣铭牌](../../RoguelikeSystem/RunePlaques/Assets/神圣铭牌.png)为参照，32×32 物品图中可见区域为 21×29。105×139 的卡面保留单格墨线、浅金印边与角花、斜分的两块蓝底。中央 43×41 格留给独立图标，周围给闪星与标题留白。文字用实际字体单独绘制。其他环境从各自物品取色，不把整张小贴图拉伸成卡面。
+
+两版使用同一份玩家文案、同一场景和拾取时间轴。[像素稿](Art/paper.mjs) 从物品原图取色，按整数格绘制底板和闪星，再叠放[翼剑](Art/light.mjs)。用点采样绘制这些图层，画字前切回线性采样。
 
 ## 重建与导出
 
 在 KL 根目录执行。需要 Windows、Node.js、`sharp`、.NET 8 SDK 和 tModLoader 的 FNA、ReLogic 与原生库。`art.mjs` 可使用本机 Codex 运行时的 `sharp` 或 Node 项目中的同名依赖。默认 tModLoader 路径是 `D:/Steam/steamapps/common/tModLoader`，可用 `--tml` 指定其他安装目录。
 
 ```powershell
-# 改像素稿时先重建 Textures 下的分层 PNG、无字合成牌及索引
+# 重建正式中心图标，同步 Textures 下的分层 PNG、无字合成牌及索引
 node Tools/RunePlaqueReveal/bake-cards.mjs
 # 后台构建、回归和原生尺寸截图，不显示窗口
 node Tools/RunePlaqueReveal/run.mjs
@@ -82,13 +97,14 @@ node Tools/RunePlaqueReveal/run.mjs --video 'C:/Tools/ffmpeg/bin/ffmpeg.exe'
 
 预览输出位于 `KL/.vissandbox/rune-reveal/`：
 
-- `bake-cards.mjs`：`marks.png` 为去字主图特写，`marks-check.png` 用于核对原尺寸、翻转、明暗底和剪影。
+- `bake-cards.mjs` 输出环境特写 `marks.png` 和图鉴全集特写 `marks-all.png`，`marks-check.png` 用于核对全部效果的原尺寸、翻转、明暗底和剪影。
 - `run.mjs`：`Sheets/` 下每页两行，每行同环境最多五张，避免将整套牌一次性绘入超大渲染目标。单张截图以效果 ID、宽度和 UI 倍率命名，例如 `starRain-1920-1.png`。`compare.png` 是神圣之剑两版对照。指定 `--video` 时再生成 `reveal.mp4` 和 `item.mp4`。
-- `export.py`：`gallery.png` 按环境展示图标与牌名，`environments.png` 拼接所有 FNA 整页。`Ready/` 是从 1920×1080 / 100% 截图按原牌 Alpha 裁出的 420×556 带字透明牌，仅供审阅。`environment-cards.zip` 包含这些预览、分层贴图、无字底图与索引。供接入的原始像素稿始终以 `Textures/` 为准。
+- `export.py`：`gallery.png` 按环境展示图标与牌名，`environments.png` 拼接所有 FNA 整页。`Ready/` 是从 1920×1080 / 100% 截图按原牌 Alpha 裁出的 420×556 带字透明牌，仅供审阅。`environment-cards.zip` 包含这些预览、分层贴图、无字底图与索引。正式中心图标以 `RoguelikeSystem/RunePlaques/Assets/Icons/` 为准。
 
 ## 制作与验收
 
-- **图标与背景：** 先读[铭牌图标规范](../../RoguelikeSystem/RunePlaques/ICON_GUIDE.md)。[王冠](Art/crown.svg)、[日蚀](Art/eclipse.svg)、[双星](Art/twins.svg)、[棱镜](Art/lens.svg)和[火焰](Art/flame.svg)是透明白色母版；[神圣之剑](../RunePlaqueWiki/art/wingedSword.svg)只读复用。`art.mjs` 分开烘焙图标、星空、卡框和装饰。像素物品复用 KL 的 `RunePlaqueVisual` 与已有贴图，文字使用 KL 的 HarmonyOS Sans SC 和 Noto Serif SC。接入游戏前须另行打包固定素材。
+- **像素版**按[中心图标样稿](#中心图标样稿)制作。像素物品复用 KL 的 `RunePlaqueVisual` 与已有贴图，文字使用 KL 的 HarmonyOS Sans SC 和 Noto Serif SC。中心图标随 KL 打包，牌框、闪星、合成牌和独立预览仍保留在 `Tools/`。
+- **星轨版**沿用[王冠](Art/crown.svg)、[日蚀](Art/eclipse.svg)、[双星](Art/twins.svg)、[棱镜](Art/lens.svg)和[火焰](Art/flame.svg)的白色 SVG 母版，只读复用[神圣之剑](../RunePlaqueWiki/art/wingedSword.svg)。`art.mjs` 分开烘焙图标、星空、卡框和装饰。
 - **数值与短文案：** `run.mjs` 按共鸣 7 级、品质 100% 从 `RunePlaqueBalance/environments.json` 和 `model.mjs` 读取名称并计算、格式化 `{值}`。触发条件、固定数值和 `|` 分行由预览维护，策划变更后须手工核对，不直接展示策划案长文。环境样牌包含尚未实装的候选，不代表实际投放范围。
 - **调参：** `Sequence.cs.txt` 管理布局、命中、阶段和时长；`Renderer.cs.txt` 管理字号、颜色、运动幅度和过渡曲线。实时预览每次更新只采样一次 `Stopwatch`，失焦、最小化与隐藏期间不累计时间。`Preview.cs.txt` 中的录制和离线截图才按指定时间推进。
 - **回归：** 默认命令用隐藏窗口的 `RunOneFrame()` 检查独立时钟（零、极小和重复的缓存帧间隔）、失焦恢复、三条路径、命中、返回、连击、长时间阅读、F2/F4 保持同一次拾取、重播和收起。按 1920×1080 / 100%、1366×768 / 100%、1920×1080 / 112.5%、3840×2160 / 200% 导出，目视核对文字、图标和动画关键帧。`--smoke` 走相同的资源加载、输入回归与窗口后缓冲绘制，不执行 `Game.Run()`、截图或录制。这里只验证独立预览，不涵盖正式 SUI 输入、联机、物品授予或完整模组构建。

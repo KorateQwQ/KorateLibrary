@@ -156,7 +156,7 @@ function render() {
   if(p.stage<18 && $('reference').value==='late') warnings.push('仍在使用毕业饰品，未按阶段自动更换。');
   const utility=right.filter(id=>book.cards.get(id)?.utility);
   if(utility.length) warnings.push(`未折算生存与机动：${utility.map(label).join('、')}。`);
-  if (p.job!=='summon' && p.extraSlots) warnings.push('额外栏只在召唤师模型计入普通仆从输出。');
+  if (p.job!=='summon' && (trial.plaqueSlots || (model.active && p.extraSlots))) warnings.push('额外栏只在召唤师模型计入普通仆从输出。');
   $('foot').textContent=warnings.join(' ')||'同一效果限一张。右侧可以混搭原版饰品，功能位与两侧共用属性不变。';
   const gap=trial.total-vanilla.total;
   const desc=element('div',`相对${ref} · ${delta(gap)} DPS`);
@@ -175,6 +175,10 @@ function render() {
   $('details').replaceChildren(...[['武器 / 仆从',trial.weapon],['铭牌直接攻击',trial.extra],['持续伤害',trial.dot]].map(([title,n])=>{
     const item=element('span',title);item.append(element('b',fmt(n)));return item;
   }),element('p',`左侧较基准 ${delta(vanilla.total-common.total)}，右侧 ${delta(trial.total-common.total)} DPS。右侧每秒 ${fmt(trial.hits)} 次武器命中，暴击率 ${pct(trial.critChance)}。`));
+  if(trial.plaqueSlots) {
+    const sources=right.map(id=>book.cards.get(id)).filter(e=>e?.minionSlots);
+    $('details').append(element('p',sources.map(e=>`${e.name} +${e.minionSlots} 仆从栏`).join('、')));
+  }
   if(p.job==='summon') {
     const plus=scenario(book,nodes,{...p,extraSlots:p.extraSlots+1}).compute(right,true);
     $('details').append(element('p',`仆从栏：左 ${vanilla.slots} / 右 ${trial.slots}。基质再加一栏：${delta(plus.total-trial.total)} DPS。`));

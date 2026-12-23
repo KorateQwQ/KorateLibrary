@@ -85,7 +85,10 @@ export function scenario(book,nodes,p) {
     }
     const v=id=>cards.has(id)?values[id]:0;
     const pct=id=>v(id)/100;
-    const slots=p.minions+a.slots+(enabled?p.extraSlots:0);
+    // 常驻栏位独立于君王献祭、在场时间与伤害成长。同名铭牌只计一次。
+    let plaqueSlots=0;
+    for (const id of cards) plaqueSlots+=book.cards.get(id).minionSlots ?? 0;
+    const slots=p.minions+a.slots+(enabled?p.extraSlots:0)+plaqueSlots;
     const count=[...cards].filter(id=>book.cards.get(id).pool==='Formless' && book.cards.get(id).trigger.kind!=='always').length;
     const floor=conditionalFloor(v('fixedStar'),count)/100;
     const swarm=manaSwarm(v('manaSwarm'),cards.has('manaSwarm')?p.mana:0);
@@ -181,7 +184,7 @@ export function scenario(book,nodes,p) {
     hit('returningGeese',(p.flight/20+retired/seconds)*p.feather/100,mult('ranged'));
     const wind=[1,2,3,4,5].reduce((total,i)=>total+cap(1-i*5/((hits+extraHits)*seconds)),0)/5;
     const amp=(1+pct('windScour')*wind)*(1+Math.max(0,pierce-p.defense)*.002*Number(!!v('boneCrown')));
-    return {total:(directDps+extra+dot)*amp,weapon:directDps*amp,extra:extra*amp,dot:dot*amp,slots,hits,critChance};
+    return {total:(directDps+extra+dot)*amp,weapon:directDps*amp,extra:extra*amp,dot:dot*amp,slots,plaqueSlots,hits,critChance};
   }
   return {compute,growth,baseline,active,level};
 }

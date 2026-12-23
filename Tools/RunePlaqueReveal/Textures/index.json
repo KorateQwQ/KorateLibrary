@@ -438,5 +438,185 @@
     "card": "Cards/eagleEye.png",
     "star": "Stars/Sky.png",
     "high": 23
+  },
+  "loneKing": {
+    "name": "孤王",
+    "theme": "Prismatic",
+    "place": "棱彩",
+    "frame": "Frames/Prismatic-loneKing.png",
+    "icon": "Icons/loneKing.png",
+    "card": "Cards/loneKing.png",
+    "star": "Stars/Prismatic-loneKing.png",
+    "high": 23
+  },
+  "fixedStar": {
+    "name": "恒星",
+    "theme": "Prismatic",
+    "place": "棱彩",
+    "frame": "Frames/Prismatic-fixedStar.png",
+    "icon": "Icons/fixedStar.png",
+    "card": "Cards/fixedStar.png",
+    "star": "Stars/Prismatic-fixedStar.png",
+    "high": 23
+  },
+  "blackSun": {
+    "name": "黑日",
+    "theme": "Prismatic",
+    "place": "棱彩",
+    "frame": "Frames/Prismatic-blackSun.png",
+    "icon": "Icons/blackSun.png",
+    "card": "Cards/blackSun.png",
+    "star": "Stars/Prismatic-blackSun.png",
+    "high": 23
+  },
+  "twinStars": {
+    "name": "双子星",
+    "theme": "Prismatic",
+    "place": "棱彩",
+    "frame": "Frames/Prismatic-twinStars.png",
+    "icon": "Icons/twinStars.png",
+    "card": "Cards/twinStars.png",
+    "star": "Stars/Prismatic-twinStars.png",
+    "high": 23
+  },
+  "power": {
+    "name": "强攻",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/power.png",
+    "card": "Cards/power.png",
+    "star": "Stars/Formless.png",
+    "high": 23
+  },
+  "precision": {
+    "name": "精准",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/precision.png",
+    "card": "Cards/precision.png",
+    "star": "Stars/Formless.png",
+    "high": 23
+  },
+  "toughness": {
+    "name": "坚韧",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/toughness.png",
+    "card": "Cards/toughness.png",
+    "star": "Stars/Formless.png",
+    "high": 23
+  },
+  "vitality": {
+    "name": "健壮",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/vitality.png",
+    "card": "Cards/vitality.png",
+    "star": "Stars/Formless.png",
+    "high": 23
+  },
+  "agility": {
+    "name": "轻盈",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/agility.png",
+    "card": "Cards/agility.png",
+    "star": "Stars/Formless.png",
+    "high": 23
+  },
+  "insight": {
+    "name": "洞察",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/insight.png",
+    "card": "Cards/insight.png",
+    "star": "Stars/Formless.png",
+    "high": 23
+  },
+  "regeneration": {
+    "name": "再生",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/regeneration.png",
+    "card": "Cards/regeneration.png",
+    "star": "Stars/Formless.png",
+    "high": 23
+  },
+  "momentum": {
+    "name": "乘胜追击",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/momentum.png",
+    "card": "Cards/momentum.png",
+    "star": "Stars/Formless.png",
+    "high": 23
+  },
+  "reflex": {
+    "name": "应激",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/reflex.png",
+    "card": "Cards/reflex.png",
+    "star": "Stars/Formless.png",
+    "high": 23
+  },
+  "focus": {
+    "name": "专注",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/focus.png",
+    "card": "Cards/focus.png",
+    "star": "Stars/Formless.png",
+    "high": 23
+  },
+  "adversity": {
+    "name": "逆境",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/adversity.png",
+    "card": "Cards/adversity.png",
+    "star": "Stars/Formless.png",
+    "high": 23
+  },
+  "reserve": {
+    "name": "蓄势",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/reserve.png",
+    "card": "Cards/reserve.png",
+    "star": "Stars/Formless.png",
+    "high": 23
+  },
+  "recovery": {
+    "name": "回春",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/recovery.png",
+    "card": "Cards/recovery.png",
+    "star": "Stars/Formless.png",
+    "high": 23
+  },
+  "valor": {
+    "name": "余勇",
+    "theme": "Formless",
+    "place": "无相",
+    "frame": "Frames/Formless.png",
+    "icon": "Icons/valor.png",
+    "card": "Cards/valor.png",
+    "star": "Stars/Formless.png",
+    "high": 23
   }
 }

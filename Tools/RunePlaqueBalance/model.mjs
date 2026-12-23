@@ -112,7 +112,13 @@ function poolProblem(effects, stats, environmental, ids, names) {
   if (!environmental && !effects.length) return '无相效果池不能为空。';
   for (const [i, effect] of effects.entries()) {
     const at = `第 ${i + 1} 条`;
-    if (!exactKeys(effect, ['id','name','stat','base','trigger','enabled']) || typeof effect.enabled !== 'boolean')
+    const fields = ['id','name','stat','base','trigger','enabled'];
+    if (environmental && record(effect) && Object.hasOwn(effect,'minionSlots')) {
+      fields.push('minionSlots');
+      if (!Number.isSafeInteger(effect.minionSlots) || effect.minionSlots < 0)
+        return `${at}额外仆从栏须为非负整数。`;
+    }
+    if (!exactKeys(effect, fields) || typeof effect.enabled !== 'boolean')
       return `${at}效果字段不完整或含有未知字段。`;
     const { id, name, stat, base, trigger: t } = effect;
     if (!validId(id)) return `${at} ID 须以小写字母开头，可用英文字母、数字和下划线，最长 64 位。`;
@@ -225,6 +231,10 @@ export function attribute(data, effect) {
 
 export function condition(effect) {
   return triggers[effect.trigger.kind].describe(effect.trigger);
+}
+
+export function slotBonus(effect) {
+  return effect.minionSlots ? `仆从栏上限提高 ${effect.minionSlots}。` : '';
 }
 
 export function mechanicDescription(effect, witch = false) {
