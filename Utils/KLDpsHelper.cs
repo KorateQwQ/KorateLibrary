@@ -29,7 +29,7 @@ public class KLDpsHelper
             1200f, // 猪龙鱼公爵
             1300f, // 光之女皇
             1800f, // 拜月教邪教徒 / 月亮事件 / 四柱
-            3500f  // 月亮领主，原版其他毕业武器伤害参考：最终棱镜，无限穿透，需要预热4500dps。天顶剑，无限穿透8000
+            3500f  // 月后裸装设计参考，排除天顶剑。四职业毕业配装另见 Tools/RunePlaqueBalance/VanillaCombat。
         ];
 
         state = Math.Clamp(state, 0f, stateDps.Length - 1);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { attribute, chargedAttackBonus, condition, conditionalFloor, environmentNames, format, manaSwarm, mechanicGroups, mechanicText, problem, projectProblem, range, strength, value } from './model.mjs';
 import { changes, environmentSection, readProject, root, section, serialize, wikiCatalog, writeChanges } from './sync.mjs';
 import { editorServer } from './server.mjs';
@@ -68,6 +69,20 @@ test('图鉴按棱彩、十个环境、普通收录全部铭牌，各档数值�
       assert.equal(cards[i].values[j][k],format(pool,e,v));
       if (cards[i].text) assert.equal(cards[i].text.replace('{值}',cards[i].values[j][k]),mechanicText(pool,e,v));
     }
+  }
+});
+
+test('图鉴中每张铭牌都能生成小牌简述，纯文字配置与牌面索引一致',()=>{
+  const {data,environments}=readProject();
+  const catalog=wikiCatalog(data,environments);
+  const script=readFileSync(join(root,'Tools/RunePlaqueWiki/entries.js'),'utf8');
+  const {ordered,overviewLines}=runInNewContext(script+'\n;({ordered,overviewLines})',{catalog});
+  const textures=JSON.parse(readFileSync(join(root,'Tools/RunePlaqueReveal/Textures/index.json'),'utf8'));
+  assert.equal(ordered.length,catalog.cards.length);
+  for (const card of ordered) {
+    const value=card.values[catalog.levels.indexOf(7)][1];
+    assert.ok(overviewLines(card,value).join('').includes(value),card.id);
+    assert.equal(Object.hasOwn(textures,card.id),!card.effectOnly,card.id+' 请核对牌面索引和 effectOnly 标记');
   }
 });
 
@@ -209,14 +224,17 @@ test('临时召唤数量的基础加成只随品质改变，不能套用召唤�
   assert.match(environmentSection(data),/临时召唤数量加成[^。，]*不乘共鸣/);
 });
 
-test('黑日随最高职业增伤选择直伤类型，单张预览按共鸣和品质显示每段基础伤害',()=>{
+test('黑日与裁决之矛允许各职业触发，分别造成魔法与近战伤害',()=>{
   const {environments:data}=readProject();
   const beam=data.prismatic.find(e=>e.id==='blackSun');
   assert.equal(beam.stat,'strike');
+  assert.equal(condition(beam),'你的武器攻击命中时');
   const text=mechanicText(data,beam,value(data,beam,7,100));
-  assert.match(text,/伤害加成最高的职业/);
-  assert.doesNotMatch(text,/点(魔法|近战|远程|召唤|持续)伤害|所持武器/);
-  assert.ok(text.includes(format(data,beam,value(data,beam,7,100))+' 点伤害'));
+  assert.match(text,/折光棱镜.*雪崩.*额外.*2 点.*12 点.*30 点魔法伤害/);
+  assert.doesNotMatch(text,/最高|持续伤害|魔法攻击/);
+  const spear=data.pools.Hallow.find(e=>e.id==='judgmentSpear');
+  assert.match(condition(spear),/1[.]5 秒.*4 柄/);
+  assert.match(mechanicText(data,spear,value(data,spear,7,100)),/^你的武器攻击暴击时.*60 点近战伤害/);
 });
 
 test('抄本和焚魂契约只按品质提高收益，代价固定，射线每段直伤按共鸣成长',()=>{

@@ -1,20 +1,12 @@
 import { damageStats, isFixedMechanic, mechanicGroups, mechanicNames, manaSwarm, strength, conditionalFloor } from './model.mjs';
 
+import { combatProfile } from './vanilla.mjs';
+export { moonProfile } from './vanilla.mjs';
+
 // 下标是 KL 数组下标，不是共鸣等级。前两个节点还没有基质。
 export const stages = ['初始','首领前','史莱姆王','克苏鲁之眼','世界吞噬者 / 克苏鲁之脑','蜂王','骷髅王','独眼巨鹿','血肉墙','史莱姆皇后','双子魔眼','毁灭者','机械骷髅王','世纪之花','石巨人','猪龙鱼公爵','光之女皇','四柱','月亮领主'];
 const wallOfFleshStage=8; // 试算节点表示击败该 Boss 后，血肉墙节点起进入困难模式。
 export const jobs = {melee:'战士', ranged:'射手', magic:'法师', summon:'召唤师'};
-const profiles={
-  melee:[29,26,15,1,8,3,0,78],ranged:[36,27,0,1,12,12,0,62],
-  magic:[26,16,0,1,6,6,60,46],summon:[66,0,0,8,12,1,0,38],
-};
-export function moonProfile(job,nodes) {
-  const [classBonus,crit,speed,minions,hits,shots,drain,armor]=profiles[job];
-  // 泰拉棱镜按每剑约 39.5 帧一次计，整组基础输出不再直接套 3500。
-  const frequency=job==='summon'?Number((minions*60/39.5).toFixed(2)):hits;
-  const weapon=job==='summon'?Number((106*frequency/nodes[18]*100).toFixed(2)):100;
-  return {classBonus,crit,speed,minions,hits:frequency,shots,drain,armor,weapon,weaponCrit:job==='summon'?0:4,speedUse:job==='melee'?100:0};
-}
 export const equipment = {
   warrior:['战士徽章',{melee:15}], ranger:['射手徽章',{ranged:15}],
   sorcerer:['巫师徽章',{magic:15}], celestial:['天界徽章',{magic:15}],
@@ -37,18 +29,21 @@ export const builds = {
   '无相强化':['power','precision','focus','reserve','valor'],
   '恒星':['fixedStar','reserve','focus','valor','momentum'],
   '异常吞噬':['frostbite','barbedBriars','hungryFlame','manyAfflictions','moltenCore'],
-  '黑日':['frostbite','barbedBriars','hungryFlame','blackSun','moltenCore'],
+  '黑日':['blackSun','prismaticLens','avalanche','forbiddenPages','destroyer'],
   '暴击':['precision','focus','divineSword','windScour','glazedFlame'],
   '远程追击':['tideTorpedo','starRain','windScour','eagleEye','recon'],
   '巡星夹击':['starPatrol','tideTorpedo','starRain','windScour','eagleEye'],
-  '碎金近袭':['starPatrol','goldenScatter','tideTorpedo','closeQuarters','windScour'],
+  '流沙近袭':['starPatrol','goldenScatter','tideTorpedo','closeQuarters','windScour'],
   '近战显化':['smeltArmor','nightsEdge','fleshHeart','windScour','bloodEdge'],
+  '近战追击':['judgmentSpear','nightsEdge','smeltArmor','fire','glove'],
   '魔法转化':['forbiddenPages','embers','forbiddenGrimoire','windScour','focus'],
   '虫群':['manaSwarm','beehive','wildInstinct','forbiddenPages','sharkAmbush'],
   '孤王':['manaSwarm','beehive','wildInstinct','loneKing','forbiddenPages'],
+  '招魂':['spiritCall','sharkAmbush','beehive','wildInstinct','loneKing'],
+  '虫蜂孤王':['manaSwarm','honeyBrew','beehive','loneKing','wildInstinct'],
   '养蜂':['honeyBrew','beehive','returningTide','wildInstinct','sharkAmbush'],
 };
-const independent = new Set(`manaSwarm hungryFlame barbedBriars prismaticLens glazedFlame judgmentSpear fleshHeart honeyBrew iceTrail frostbite avalanche stormEye moltenCore sharkAmbush tideTorpedo nightsEdge returningGeese starRain goldenScatter starPatrol loneKing blackSun`.split(' '));
+const independent = new Set(`spiritCall manaSwarm hungryFlame barbedBriars prismaticLens glazedFlame judgmentSpear fleshHeart honeyBrew iceTrail frostbite avalanche stormEye moltenCore sharkAmbush tideTorpedo nightsEdge returningGeese starRain goldenScatter starPatrol loneKing blackSun`.split(' '));
 const utility = new Set('toughness vitality agility regeneration reflex adversity recovery bloodChalice longTide returningTide tailwind twinStars'.split(' '));
 const supported = new Set([...independent,...utility,...`power precision insight momentum focus reserve valor manyAfflictions parasitism divineSword boilingBlood boneCrown bloodEdge beehive wildInstinct springAwakening poisonwood bitterCold frostErosion windScour closeQuarters embers soulburnPact searingBrand smeltArmor sirenSong forbiddenPages forbiddenGrimoire eagleEye fixedStar`.split(' ')]);
 export function catalog({data,environments}) {
@@ -68,6 +63,41 @@ export function prismaticLensRate(waves,critChance,targets=1) {
   const skipped=Math.ceil(waves*.25)-1;
   // 每次触发后跳过冷却中的波次，再平均等待 1/chance 波。主试算只看单体。
   return waves*chance/(1+skipped*chance);
+}
+
+// 从空储备起算。一次暴击会清空所有光矛，每柄只需看生成后、被第 5 柄挤出前是否有暴击。
+function spearRate(hits,critChance,seconds) {
+  const interval=1.5, capacity=4;
+  const attacksBefore=t=>Math.ceil(t*hits-1e-9);
+  let fired=0;
+  for (let t=interval;t<seconds;t+=interval) {
+    const end=Math.min(seconds,t+interval*capacity);
+    const chances=attacksBefore(end)-attacksBefore(t);
+    fired+=1-(1-critChance)**chances;
+  }
+  return fired/seconds;
+}
+
+// 武器按首击和冷却排程，追击按各自的平均发动频率排程。能量换成可照射的帧数，满能后立即打第一段。
+function blackSunRate(hits,seconds,lensRate,snowRate) {
+  if (hits<=0) return 0;
+  const fps=60, framesPerPoint=fps/6, capacity=12*framesPerPoint, segment=fps*.25;
+  const weaponPeriod=fps*Math.ceil(hits*.5-1e-9)/hits;
+  const lensPeriod=lensRate>0?fps/lensRate:Infinity;
+  const snowPeriod=snowRate>0?fps/snowRate:Infinity;
+  let weapon=0, lens=lensPeriod, snow=snowPeriod, fuel=0, next=Infinity, count=0;
+  for (let frame=0;frame<seconds*fps;frame++) {
+    const now=frame+1e-9;
+    if (weapon<=now) {fuel+=framesPerPoint;weapon+=weaponPeriod;}
+    if (lens<=now) {fuel+=2*framesPerPoint;lens+=lensPeriod;}
+    if (snow<=now) {fuel+=2*framesPerPoint;snow+=snowPeriod;}
+    fuel=Math.min(fuel,capacity);
+    if (next===Infinity && fuel===capacity) next=frame;
+    if (!fuel) next=Infinity;
+    if (next===frame) {count++;next+=segment;}
+    if (next!==Infinity) fuel--;
+  }
+  return count/seconds;
 }
 
 // 一次远程武器伤害只检查各牌自己的冷却。六枚兵装共享光弹额度；夹击按轮响应，不按弹数响应。
@@ -107,16 +137,20 @@ export function scenario(book,nodes,p) {
   const sum=job==='summon';
   const isItem=id=>Object.hasOwn(equipment,id);
   const cap=x=>Math.min(1,Math.max(0,x));
-  const baseDps=baseline*p.weapon/100;
+  const baseDps=p.key?null:baseline*p.weapon/100;
+  function gearStats(ids) {
+    const stats={melee:0,ranged:0,magic:0,summon:0,slots:0,speed:0,scope:0,crit:0,pierce:0,all:0};
+    for (const id of ids) if (isItem(id)) for (const [key,n] of Object.entries(equipment[id][1])) stats[key]+=n;
+    return stats;
+  }
+  const combat=p.key?combatProfile(p,gearStats(sets[job].slice(0,p.budget===5?5:6))):null;
   function compute(ids,withBase=false) {
     const enabled=withBase && active;
-    const a={melee:0,ranged:0,magic:0,summon:0,slots:0,speed:0,scope:0,crit:0,pierce:0,all:0};
+    const a=gearStats(ids);
     const cards=new Set();
     for (const id of ids) {
-      if (!id) continue;
-      if (isItem(id)) {
-        for (const [key,n] of Object.entries(equipment[id][1])) a[key]+=n;
-      } else if (!book.cards.get(id)?.supported) throw new Error(`没有试算公式：${id}`);
+      if (!id || isItem(id)) continue;
+      if (!book.cards.get(id)?.supported) throw new Error(`没有试算公式：${id}`);
       else if (enabled) cards.add(id);
     }
     const v=id=>cards.has(id)?values[id]:0;
@@ -140,31 +174,39 @@ export function scenario(book,nodes,p) {
     a[job]+=p.classBonus+(enabled?p.matrix:0);
     a.summon+=pages+v('parasitism'); a.magic+=pages+v('frostErosion');
     a.ranged+=v('poisonwood'); a.melee+=v('bloodEdge')+Math.min(p.armor/4,25)*v('smeltArmor');
-    const mult=type=>direct+a[type]/100;
-    const best=Math.max(...Object.keys(jobs).map(mult));
+    const mult=type=>(direct+a[type]/100)*(type==='magic'?1-(p.manaSickness??0)/100:1);
     const pierce=a.pierce+v('insight')+v('boneCrown')*cap(heal*seconds/1200);
     const defense=Math.max(0,p.defense-pierce)/2;
-    const attackRate=1+(p.speed+(job==='melee'?a.speed:0)+v('boilingBlood')*cap((100-p.life)/50))/100*p.speedUse/100;
+    const attackRate=1+(p.speed+(job==='melee'||(combat&&sum)?a.speed:0)+v('boilingBlood')*cap((100-p.life)/50))/100*p.speedUse/100;
     const focus=book.cards.get('focus')?.trigger;
     const stacks=focus?.stacks??1;
     const focusRatio=p.hits*attackRate*(focus?.seconds??2)<1?0:cap(1-(stacks+1)/(2*seconds*p.hits*attackRate));
-    const genericCrit=(a.crit+v('precision')+v('focus')*Math.max(floor,focusRatio)+v('sirenSong')*cap(heal/10))/100;
-    const bonusCrit=(p.crit+(job==='ranged'?a.scope:0))/100+genericCrit;
-    const petCrit=v('wildInstinct')?cap(pct('wildInstinct')+genericCrit):0;
-    const crit=sum?petCrit:bonusCrit+p.weaponCrit/100+pct('bitterCold')*p.slow/100;
+    const genericCrit=((p.genericCrit??0)+a.crit+v('precision')+v('focus')*Math.max(floor,focusRatio)+v('sirenSong')*cap(heal/10))/100;
+    // 铭牌按伤害类型取玩家属性。武器专属、单次命中、鞭子标记不能混入通用暴击。
+    const classBonusCrit=type=>genericCrit+((type===job?p.crit:0)+(type==='ranged'?a.scope:0))/100;
+    const classCrit=type=>type==='summon'?0:(p.baseCrit??0)/100+classBonusCrit(type);
+    // 鞭标可独立暴击。野性本能另加通用加成，不给仆从补普通武器的默认 4 点。
+    const summonCrit=((p.whipCrit??0)+(sum?p.crit:0))/100+(v('wildInstinct')?pct('wildInstinct')+genericCrit:0);
+    const petCrit=cap(summonCrit);
+    const crit=sum?summonCrit:classCrit(job)+p.weaponCrit/100+pct('bitterCold')*p.slow/100;
     const critChance=cap(crit);
     const valorCoverage=1-(1-critChance)**(p.hits*attackRate*(book.cards.get('valor')?.trigger.seconds??3));
-    const rate=sum?slots/p.minions:attackRate+pct('valor')*Math.max(floor,valorCoverage)*p.speedUse/100;
-    const hits=p.hits*rate, critical=hits*critChance;
+    const speed=attackRate+pct('valor')*Math.max(floor,valorCoverage)*p.speedUse/100;
+    const rate=sum?slots/p.minions:combat && job==='melee'?speed/combat.referenceSpeed:speed;
     const reserve=sum?0:pct('reserve')*Math.max(floor,cap(1/(p.shots*rate*(book.cards.get('reserve')?.trigger.seconds??3))));
-    // 裸装 B 为整组普通攻击，不是每段攻击或每只仆从。阶段默认不二次扣防。
-    const perHit=Math.max(1,baseDps/p.hits*mult(job)*(1+reserve)-defense);
-    const original=perHit*hits*(1+critChance);
-    const directDps=original*(1-pct('embers'))+perHit*critical*crit*pct('divineSword')/2;
+    const actual=combat?.calculate({slots,mult:mult(job),defense:job==='melee'?Math.max(0,defense-6):defense,critChance,speed,reserve});
+    const hits=actual?.hits??p.hits*rate, critical=actual?.critical??hits*critChance;
+    const perHit=actual?.perHit??Math.max(1,baseDps/p.hits*mult(job)*(1+reserve)-defense);
+    const original=actual?.original??perHit*hits*(1+critChance);
+    const convertible=original-(actual?.parts.guardian??0);
+    const directDps=original-convertible*pct('embers')+(actual?.critBase??perHit*critical)*crit*pct('divineSword')/2;
     let extra=0,extraHits=0;
-    function hit(id,frequency,scale,bonus=1) {
+    function hit(id,frequency,type,scale=1) {
       if (!v(id) || frequency<=0) return;
-      extra+=Math.max(1,v(id)*scale-defense)*frequency*bonus;
+      const chance=book.cards.get(id).stat==='summon' ? petCrit : cap(classCrit(type));
+      const tag=type==='summon' && combat?combat.flat:0;
+      const reduction=combat && job==='melee' && type==='melee'?Math.max(0,defense-6):defense;
+      extra+=Math.max(1,v(id)*mult(type)*scale+tag-reduction)*frequency*(1+chance);
       extraHits+=frequency;
     }
     const pace=1+pct('soulburnPact');
@@ -172,77 +214,92 @@ export function scenario(book,nodes,p) {
       .filter(id=>v(id) && (id!=='glazedFlame'||critical>0));
     const bites=v('hungryFlame')?Math.min(3,dots.length-1+Number(!!v('moltenCore'))):0;
     const dotBonus=pct('manyAfflictions')*Math.min(3,dots.length)+pct('bloodEdge')+pct('frostErosion')+pct('poisonwood')+pct('parasitism');
-    const dotCrit=v('forbiddenGrimoire')?1+cap(pct('forbiddenGrimoire')+bonusCrit):1;
+    const dotCrit=v('forbiddenGrimoire')?1+cap(pct('forbiddenGrimoire')+Math.max(...Object.keys(jobs).map(classBonusCrit))):1;
     const tears=v('barbedBriars')?p.travel/8:0;
-    const ticks=(dots.length+bites)*pace+tears;
     const supply=1-Math.min(1,2/seconds);
     let flat=(v('frostbite')+v('barbedBriars')+v('hungryFlame')*(1+bites)+v('glazedFlame')*Math.min(5,4*critical/pace))*pace+tears*v('barbedBriars');
     if (p.distance<=500) flat+=pct('springAwakening')*Math.min(.25,hits)*(v('frostbite')+v('barbedBriars')+v('hungryFlame')+(critical?v('glazedFlame'):0));
-    const converted=original*pct('embers')*2*supply+perHit*(1-pct('embers'))*pct('searingBrand')*(1+cap(4*critical))*cap(4*hits);
+    const converted=convertible*pct('embers')*2*supply+perHit*(1-pct('embers'))*pct('searingBrand')*(1+cap(4*critical))*cap(4*hits);
     const dot=(flat*(all+dotBonus)+converted*(1+dotBonus))*dotCrit;
-    if (dots.length>=3) hit('blackSun',4*cap(ticks/6)*cap(1-12/ticks/seconds),best);
-    hit('moltenCore',Math.floor(seconds*pace*(bites?2:1)/8)/seconds,mult('ranged'));
+    hit('moltenCore',Math.floor(seconds*pace*(bites?2:1)/8)/seconds,'ranged');
     if (job==='ranged' && (v('starPatrol') || v('tideTorpedo') || v('starRain') || v('goldenScatter'))) {
-      const rates=pursuitRates(hits,seconds,p);
-      hit('starPatrol',rates.starPatrol,mult(job));
+      const rates=combat?.pursuit??pursuitRates(hits,seconds,p);
+      hit('starPatrol',rates.starPatrol,job);
       const {supportWings,supportScale}=pursuitWeapons.starPatrol;
       for (const id of ['tideTorpedo','starRain','goldenScatter']) {
-        hit(id,rates[id],mult(job));
+        hit(id,rates[id],job);
         // 两翼保留完整弹数，先缩放单发伤害再逐弹扣防，命中照常计入风蚀。
-        if (v('starPatrol')) hit(id,rates[id]*supportWings,mult(job)*supportScale);
+        if (v('starPatrol')) hit(id,rates[id]*supportWings,job,supportScale);
       }
     }
-    if (job==='melee') hit('nightsEdge',Math.min(hits,p.slashes),mult(job));
-    if (p.distance<=160) hit('fleshHeart',Math.min(.5,hits),mult('melee')*p.life/100);
-    hit('avalanche',Math.floor(Math.min(4,hits)*seconds/8)/seconds,mult('magic'));
-    hit('judgmentSpear',Math.min(2/3,critical*4)*.85,mult('magic'));
-    if (p.distance>=160 && p.distance<=320) hit('stormEye',10*cap(hits*4),mult('magic'));
-    hit('iceTrail',Math.min(p.ice,10/3,p.flight/2),mult('magic'));
-    hit('prismaticLens',prismaticLensRate(hits,critChance),mult('magic'));
+    if (job==='melee') hit('nightsEdge',Math.min(hits,p.slashes),job);
+    // 触发看武器攻击。光矛与光束各按自身伤害类型结算增伤和暴击。
+    if (v('judgmentSpear')) hit('judgmentSpear',spearRate(hits,critChance,seconds)*.85,'melee');
+    if (p.distance<=160) hit('fleshHeart',Math.min(.5,hits),'melee',p.life/100);
+    const snowRate=v('avalanche')?Math.min(4,hits)/8:0;
+    const lensRate=v('prismaticLens')?prismaticLensRate(hits,critChance):0;
+    hit('avalanche',Math.floor(snowRate*seconds)/seconds,'magic');
+    hit('prismaticLens',lensRate,'magic');
+    if (v('blackSun')) hit('blackSun',blackSunRate(hits,seconds,lensRate,snowRate),'magic');
+    if (p.distance>=160 && p.distance<=320) hit('stormEye',10*cap(hits*4),'magic');
+    hit('iceTrail',Math.min(p.ice,10/3,p.flight/2),'magic');
     // 均匀受疗，按每次攻击的首次命中放蜂。普通仆从自主攻击，不受玩家出手频率限制。
-    const beeHits=sum?hits:Math.min(hits,p.shots*rate);
-    const healingPerHit=beeHits>0?heal/beeHits:0;
+    const firstHits=sum?hits:Math.min(hits,p.shots*rate);
+    const healingPerHit=firstHits>0?heal/firstHits:0;
     const healingPerBee=5, beeLimit=5;
     let storedHealing=0, nextHit=1;
     // 同批先增员、再献祭。蜂巢只接收实际放出的整只蜂，不占储备上限。
     const hive=v('beehive')?1+pct('beehive')+.05*Math.min(3,sum?slots:0):1;
-    const units={manaSwarm:0,honeyBrew:0,sharkAmbush:0};
+    const units={manaSwarm:0,spiritCall:0,honeyBrew:0,sharkAmbush:0};
+    // 武器首击按等间隔估算，冷却到点后等下一次首击。两张牌同为 3 秒，互不触发。
+    const batchPeriod=firstHits>0 ? Math.max(1,Math.ceil(3*firstHits-1e-9))/firstHits : Infinity;
+    let nextBatch=firstHits>0 && (v('spiritCall') || v('sharkAmbush')) ? 0 : Infinity;
+    let nextSwarm=swarm.count ? 0 : Infinity;
+    let nextBee=v('honeyBrew') && heal>0 && firstHits>0 ? nextHit/firstHits : Infinity;
     let sacrifice=0,until=0,kingTime=0,retired=0;
     function spawn(id,amount,t) {
       units[id]+=amount*hive;
       let n=Math.floor(units[id]+1e-8); units[id]-=n;
-      if (v('loneKing') && t>=until) {
+      if (v('loneKing') && t+1e-9>=until) {
         const take=Math.min(n,8-sacrifice); n-=take; sacrifice+=take;
-        if (sacrifice===8) { sacrifice=0; until=t+15; kingTime+=Math.min(15,seconds-t); }
+        if (sacrifice===8) { sacrifice=0; until=t+15; kingTime+=Math.max(0,Math.min(15,seconds-t)); }
       }
       retired+=n;
       return n/seconds;
     }
-    if (swarm.count || v('honeyBrew') || v('sharkAmbush')) for(let t=0;t<seconds;t++) {
-      if (swarm.count && t%6===0) {
-        const rounds=Math.min(p.rounds,Math.floor((seconds-t)*p.rounds/6));
+    // 同时出场时按虫、魂、鲨、蜂献祭。蜂从空储备累计至末次命中，战斗结束时不再开始新一轮。
+    while (true) {
+      if (nextSwarm>=seconds) nextSwarm=Infinity;
+      if (nextBatch>=seconds-1e-9) nextBatch=Infinity;
+      const t=Math.min(nextSwarm,nextBatch,nextBee);
+      if (t>seconds+1e-9) break;
+      if (nextSwarm<=t+1e-9) {
+        const rounds=Math.min(p.rounds,Math.floor((seconds-nextSwarm)*p.rounds/6));
         const freq=spawn('manaSwarm',swarm.count,t)*rounds;
-        hit('manaSwarm',freq,mult('summon')*swarm.damage/swarm.count/v('manaSwarm'),1+petCrit);
+        hit('manaSwarm',freq,'summon',swarm.damage/swarm.count/v('manaSwarm'));
+        nextSwarm+=6;
       }
-      if (v('sharkAmbush') && t%3===0) hit('sharkAmbush',spawn('sharkAmbush',1,t),mult('summon')*(p.distance<=500?1:1.6),1+petCrit);
-      if (v('honeyBrew') && heal>0) {
-        let released=0;
-        for (;nextHit<=(t+1)*beeHits+1e-8;nextHit++) {
-          storedHealing=Math.min(beeLimit*healingPerBee,storedHealing+healingPerHit);
-          const bees=Math.floor(storedHealing/healingPerBee+1e-8);
-          storedHealing-=bees*healingPerBee;
-          released+=bees;
-        }
-        if (released) hit('honeyBrew',spawn('honeyBrew',released,t),mult('summon'),1+petCrit);
+      if (nextBatch<=t+1e-9) {
+        if (v('spiritCall')) hit('spiritCall',spawn('spiritCall',4,t),'summon');
+        if (v('sharkAmbush')) hit('sharkAmbush',spawn('sharkAmbush',1,t),'summon',(p.distance<=500?1:1.6));
+        nextBatch+=batchPeriod;
+      }
+      if (nextBee<=t+1e-9) {
+        storedHealing=Math.min(beeLimit*healingPerBee,storedHealing+healingPerHit);
+        const bees=Math.floor(storedHealing/healingPerBee+1e-8);
+        storedHealing-=bees*healingPerBee;
+        if (bees) hit('honeyBrew',spawn('honeyBrew',bees,t),'summon');
+        nextBee=++nextHit/firstHits;
       }
     }
-    hit('loneKing',p.king*kingTime/seconds,mult('summon'),1+petCrit);
-    hit('returningGeese',(p.flight/20+retired/seconds)*p.feather/100,mult('ranged'));
+    hit('loneKing',p.king*kingTime/seconds,'summon');
+    hit('returningGeese',(p.flight/20+retired/seconds)*p.feather/100,'ranged');
     const wind=[1,2,3,4,5].reduce((total,i)=>total+cap(1-i*5/((hits+extraHits)*seconds)),0)/5;
     const amp=(1+pct('windScour')*wind)*(1+Math.max(0,pierce-p.defense)*.002*Number(!!v('boneCrown')));
-    return {total:(directDps+extra+dot)*amp,weapon:directDps*amp,extra:extra*amp,dot:dot*amp,slots,plaqueSlots,hits,critChance};
+    return {sources:actual?.parts,total:(directDps+extra+dot)*amp,weapon:directDps*amp,extra:extra*amp,dot:dot*amp,slots,plaqueSlots,hits,critChance,petCrit,
+      plaqueCrit:cap(classCrit(job))};
   }
-  return {compute,growth,baseline,active,level,hardmode:p.stage>=wallOfFleshStage};
+  return {compute,growth,baseline,reference:combat?.ref,active,level,hardmode:p.stage>=wallOfFleshStage};
 }
 
 export function compare(model,left,right) {

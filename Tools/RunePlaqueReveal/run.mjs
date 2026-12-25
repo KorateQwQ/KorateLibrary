@@ -3,7 +3,7 @@ import {mkdirSync,readFileSync,writeFileSync,copyFileSync} from 'node:fs';
 import {resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
-import {value,format} from '../RunePlaqueBalance/model.mjs';
+import {value,format,slotBonus} from '../RunePlaqueBalance/model.mjs';
 import {bake,cropComparison} from './art.mjs';
 import {papers} from './Art/cards.mjs';
 
@@ -20,6 +20,7 @@ function sample(pool,id,icon,palette,kind,place,lines){
   if(!item) throw new Error(`找不到铭牌 ${id}`);
   const amount=format(data,item,value(data,item,level,quality));
   const text=lines.replace('{值}',amount).split('|');
+  if(item.minionSlots) text.unshift(slotBonus(item));
   return {Name:item.name,Icon:icon,Palette:palette,Kind:kind,Place:place,Lines:text};
 }
 // 固定同一轮倒影与地点以对照动效，不调用抽取接口，不影响试抽池。
@@ -35,8 +36,8 @@ const trial=(id,Icon,Palette,Kind)=>{
   return {...card,Icon,Palette,Kind:Kind??card.Kind};
 };
 const sampleData={Level:level,Quality:quality,Papers:prints,Prism:[
-  prism('loneKing','crown','violet','召唤','地牢','献祭 8 只新召出的临时召唤物，|唤来骸骨君王作战 15 秒。|君王每次挥剑造成|{值} 点召唤伤害。'),
-  prism('blackSun','eclipse','amber','持续伤害','地狱','同一敌人受到你施加的至少 3 种|持续伤害时，每次发作充能 1 点。|满 12 点射出贯穿光束，|每 0.25 秒造成 {值} 点伤害。'),
+  prism('loneKing','crown','violet','召唤','地牢','献祭 8 只新召出的临时召唤物，|唤来骸骨君王作战 15 秒。|每剑造成 {值} 点召唤伤害。'),
+  prism('blackSun','eclipse','amber','魔法追击','地狱','武器命中为黑日充能，|触发折光棱镜或雪崩时额外充能。|满 12 点射出贯穿光束，|每 0.25 秒造成 {值} 点魔法伤害。'),
   prism('twinStars','twins','azure','机动','高空','按下铭牌技能键消耗 1 颗伴星，|化作星光自由飞行 {值}，|免疫敌人和弹幕的伤害。|每 10 秒恢复 1 颗，最多 2 颗。')
 ],Environment:[
   trial('prismaticLens','lens','violet'),

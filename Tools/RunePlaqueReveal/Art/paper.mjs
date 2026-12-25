@@ -25,7 +25,7 @@ const shades={
 };
 
 // 棱彩从同一张物品的五色菱印取主色，保留银色印边与四角异色星点。
-const facets={loneKing:'a',fixedStar:'y',blackSun:'x',twinStars:'b'};
+const facets={starPatrol:'c',loneKing:'a',fixedStar:'y',blackSun:'x',twinStars:'b'};
 
 export function paperArt(item,theme,id) {
   const sample=(x,y)=>item.subarray((32*y+x)*4,(32*y+x+1)*4);

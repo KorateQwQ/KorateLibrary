@@ -1,5 +1,8 @@
 import { builds, catalog, compare, equipment, jobs, moonProfile, sample, samplePool, scenario, sets, stages } from './estimate.mjs';
 
+import { weapons, scenesFor } from './vanilla.mjs';
+import { meta } from './vanillaData.mjs';
+
 const $=id=>document.getElementById(id);
 const fmt=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:1});
 const pct=x=>`${fmt(x*100)}%`;
@@ -36,13 +39,14 @@ function setup() {
   field($('target'),'upper','目标上限（左侧 %）',110,0,10000);
   const sections={
     '双方共用 · 不含下方饰品':[
-      ['classBonus','职业增伤 %',0],['generic','通用增伤 %',0],['crit','职业暴击加成 %',0],['weaponCrit','基础暴击 %',0],
+      ['classBonus','职业增伤 %',0],['generic','通用增伤 %',0],['crit','本职业暴击加成 %',0],['genericCrit','通用暴击加成 %',0],
+      ['baseCrit','玩家基础暴击 %',0],['weaponCrit','仅武器暴击加成 %',0],['manaSickness','魔力病平均减伤 %',0,0,50],
       ['speed','已有攻速 %',0],['speedUse','攻速生效率 %',0,0,100],['armor','自身防御',0],['life','平均生命 %',100,1,100]],
-    '单体战斗 · 频率按增益前填写':[
+    '单体战斗 · 月后频率按六格样本填写':[
       ['seconds','战斗秒数',60,1,600,1],['defense','目标防御',0],['shots','出手 / 秒',3,.01],['hits','有效命中 / 秒',3,.01],
       ['distance','距离（像素）',300],['travel','敌人移动 格/秒',8],['flight','飞行 格/秒',0],['kill','击杀增益覆盖 %',0,0,100],
       ['slow','减速覆盖 %',0,0,100],['heal','治疗 / 秒（含溢出）',0],
-      ['pulses','激光命中 / 轮',6,0,6],['pellets','金沙弹命中 / 轮',5,0,7],
+      ['pulses','激光命中 / 轮',6,0,6],['pellets','流沙弹命中 / 轮',5,0,7],
       ['slashes','永夜命中 / 秒',.5],['ice','冰带命中 / 秒',.5],['feather','风羽命中率 %',50,0,100]],
   };
   for (const [title,entries] of Object.entries(sections)) {
@@ -50,20 +54,31 @@ function setup() {
     entries.forEach(args=>field(group,...args));
   }
   for (const args of [['matrix','基质职业增伤 %',0],['extraSlots','基质额外仆从栏',0,0,20,1],['minions','基础仆从栏',1,1,40,1],
-    ['mana','每批吞噬前魔力',200,0,10000],['drain','其他耗魔 / 秒',0],['rounds','虫群轮数 / 6 秒',4,1,60,1],['king','君王命中 / 秒',1]]) field($('matrixFields'),...args);
+    ['whipCrit','鞭子标记暴击 %',0,0,100],['mana','每批吞噬前魔力',200,0,10000],['drain','其他耗魔 / 秒',0],['rounds','虫群轮数 / 6 秒',4,1,60,1],['king','君王命中 / 秒',1]]) field($('matrixFields'),...args);
   for (const args of [['hand','每手候选数',8,1,12,1],['seed','随机种子',42,0,9999999,1],['pool','选牌范围',{all:'全部已建模词条',enabled:'仅启用试抽'}]]) field($('sampling'),...args);
   options($('build'),Object.fromEntries(Object.keys(builds).map(k=>[k,k])));
 }
 function inputs() {
   const p=Object.fromEntries(fields.map(f=>[f.id,f.type==='number'?f.valueAsNumber:f.value]));
+  if (mode==='late') { p.key=$('key').value;p.scene=$('scene').value; }
   p.stage=Number(p.stage); p.budget=Number(p.budget);
   return p;
 }
 function set(params) { for(const [k,v] of Object.entries(params)) $(k).value=v; }
 function selectProfile() {
   const job=$('job').value;
-  if (mode==='late') set(moonProfile(job,nodes));
+  if (mode==='late') {
+    const scene=$('scene').value;
+    $('key').replaceChildren(); $('scene').replaceChildren();
+    options($('key'),weapons[job]);options($('scene'),scenesFor(job));
+    $('scene').value=scene==='fast'?'fast':job==='ranged'?'far':job==='melee'?'near':'still';
+    loadWeapon();
+  }
   if ($('reference').value==='late') left=sets[job].slice();
+}
+function loadWeapon() {
+  const values=moonProfile($('job').value,$('key').value,$('scene').value);
+  set(values);
 }
 function preset(key) {
   mode=key;
@@ -74,7 +89,11 @@ function preset(key) {
   const late=key==='late';
   $('quick').classList.toggle('primary',!late); $('late').classList.toggle('primary',late);
   set({stage:late?18:2,job:'ranged',budget:late?5:3,reference:late?'late':'empty',build:late?examples.ranged:'custom'});
-  if (late) set({generic:28,defense:50});
+  $('weapons').hidden=!late;
+  $('stageTrend').hidden=late;
+  $('stage').disabled=late;
+  $('scene').replaceChildren();
+  $('weapon').parentElement.firstChild.textContent=late?'武器伤害系数（%）':'武器 / KL（%）';
   left=[];selectProfile();
   right=late?builds[examples.ranged].slice():['power'];
   resize();
@@ -148,9 +167,14 @@ function render() {
   const p=inputs(),model=scenario(book,nodes,p);
   const {common,vanilla,trial,ratio,without,interaction}=compare(model,left,right);
   const ref=left.some(Boolean)?'原版配装':'共同基准';
-  $('hint').textContent=mode==='quick'?'默认不加装备属性，直接看铭牌相对 KL 的变化。':p.job==='summon'?'召唤示例按 8 把无情泰拉棱镜折算，武器系数代表整组输出。':'护甲只取属性，切换职业可载入示例；武器仍取 KL 倍率。';
+  $('hint').textContent=mode==='quick'?'默认不加装备属性，直接看铭牌相对 KL 的变化。':
+    '原版 '+meta.version.split('+')[0]+' · '+meta.runs+' 轮 × '+meta.seconds+' 秒。切换武器或轨迹会载入对应的常规属性。距离输入只调整铭牌条件。';
   document.querySelector('.base').textContent=!model.active?'未获得基质':`基质 · ${p.matrix||p.extraSlots?`+${p.matrix}% 职业 / +${p.extraSlots} 栏`:'只占一格'}`;
   const warnings=[];
+  if (p.key && p.distance<800 && right.includes('eagleEye')) warnings.push('当前距离不触发鹰眼。');
+  if (p.key && p.distance>500 && right.includes('closeQuarters')) warnings.push('当前距离不触发蚁狮之颚。');
+  if (p.key && p.job==='summon' && [vanilla,trial].some(r=>r.slots<8 || r.slots>15)) warnings.push('仆从栏超出 8～15 栏采样范围，结果含外推。');
+  if (p.key && p.seconds!==meta.seconds) warnings.push('武器命中和耗魔仍取 60 秒平均值。');
   if(!model.active) warnings.push('首领前没有基质，全部铭牌停用。');
   if(!model.hardmode && right.some(id=>book.cards.has(id) && book.cards.get(id).pool!=='Formless')) warnings.push('肉前的环境牌与棱彩牌仅作假设试算。');
   if (p.job!=='summon' && p.extraSlots===0 && right.includes('wildInstinct')) warnings.push('野性本能只强化仆从和临时召唤物，不提高武器暴击。');
@@ -161,7 +185,8 @@ function render() {
   $('foot').textContent=warnings.join(' ')||'同一效果限一张。右侧可以混搭原版饰品，功能位与两侧共用属性不变。';
   const gap=trial.total-vanilla.total;
   const desc=element('div',`相对${ref} · ${delta(gap)} DPS`);
-  desc.append(element('p',`KL 裸装 ${model.baseline}　/　共鸣 ${Math.max(0,model.level)} 级　/　独立伤害 ×${fmt(model.active?model.growth:0)}`));
+  const origin=model.reference?'原版样本 '+(p.budget===5?5:6)+' 格 '+fmt(model.reference.dps)+' DPS':'KL 裸装 '+model.baseline;
+  desc.append(element('p',origin+'　/　共鸣 '+Math.max(0,model.level)+' 级　/　独立伤害 ×'+fmt(model.active?model.growth:0)));
   const band=rating(p,ratio);
   $('summary').replaceChildren(element('strong',pct(ratio),model.active?band:''),desc);
   const lo=vanilla.total*p.lower/100,hi=vanilla.total*p.upper/100;
@@ -176,6 +201,13 @@ function render() {
   $('details').replaceChildren(...[['武器 / 仆从',trial.weapon],['铭牌直接攻击',trial.extra],['持续伤害',trial.dot]].map(([title,n])=>{
     const item=element('span',title);item.append(element('b',fmt(n)));return item;
   }),element('p',`左侧较基准 ${delta(vanilla.total-common.total)}，右侧 ${delta(trial.total-common.total)} DPS。右侧每秒 ${fmt(trial.hits)} 次武器命中，暴击率 ${pct(trial.critChance)}。`));
+  if (p.job!=='summon') $('details').append(element('p','同职业铭牌直伤暴击率 '+pct(trial.plaqueCrit)+'。'));
+  if (p.key && p.job==='summon') {
+    const parts=r=>['minion','whip','guardian'].map(id=>fmt(r.sources[id]??0)).join(' / ');
+    $('details').append(element('p','仆从 / 鞭击 / 守卫（转化和易伤前）　左 '+parts(vanilla)+'，右 '+parts(trial)+'。'));
+  }
+  if (p.key && p.job==='magic') $('details').append(element('p','采样每分钟喝药 '+fmt(model.reference.drinks)+' 瓶，当前平均魔力病减伤 '+fmt(p.manaSickness)+'%。'));
+  if (p.job==='summon' || trial.plaqueSlots) $('details').append(element('p','召唤物暴击率　原版 '+pct(vanilla.petCrit)+' / 右侧 '+pct(trial.petCrit)+'。'));
   if(trial.plaqueSlots) {
     const sources=right.map(id=>book.cards.get(id)).filter(e=>e?.minionSlots);
     $('details').append(element('p',sources.map(e=>`${e.name} +${e.minionSlots} 仆从栏`).join('、')));
@@ -189,7 +221,7 @@ function render() {
     const row=element('p',label(id));row.append(element('strong',delta(without[i])));$('contrib').append(row);
   }
   $('contrib').append(element('p',`整套比各格单挂收益之和多 ${delta(interaction)} DPS（含属性乘算）。`));
-  trend(p);
+  if (!p.key) trend(p);
 }
 function roll() {
   const p=inputs(),model=scenario(book,nodes,p),ref=model.compute(left).total;
@@ -234,6 +266,7 @@ $('reference').onchange=()=>{left=$('reference').value==='late'?sets[$('job').va
 $('build').onchange=()=>{right=builds[$('build').value]?.slice()??[];resize();};
 $('lab').addEventListener('input',event=>{
   const input=event.target;
+  if (input.id==='key'||input.id==='scene') {loadWeapon();render();return;}
   if (!fields.includes(input)) return;
   if(input.id==='job') {
     const wasExample=Object.values(examples).includes($('build').value);

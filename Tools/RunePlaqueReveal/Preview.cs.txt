@@ -125,7 +125,8 @@ sealed class Preview : Game
             if(layout.Width==1920 && layout.UiScale==1) Shot("compare",compare:true);
             for(int i=0;i<samples.Papers.Length;i++) {
                 scene.Shift(1);
-                if(layout.Width==1920 && layout.UiScale==1 || scene.Pick.Icon is "forbiddenPages" or "starRain" or "sharkAmbush" or "powerPact")
+                if(layout.Width==1920 && layout.UiScale==1 || scene.Pick.Icon is "forbiddenPages" or "starRain" or "sharkAmbush" or "powerPact"
+                    or "closeQuarters" or "goldenScatter" or "spiritCall")
                     Shot(scene.Pick.Icon,true);
                 else Paint(canvas,layout,true);
             }

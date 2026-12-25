@@ -13,6 +13,8 @@ const assets = new Map([
   ['/compare', ['compare.html', 'text/html']],
   ['/compare.css', ['compare.css', 'text/css']],
   ['/compare.mjs', ['compare.mjs', 'text/javascript']],
+  ['/vanilla.mjs', ['vanilla.mjs', 'text/javascript']],
+  ['/vanillaData.mjs', ['vanillaData.mjs', 'text/javascript']],
   ['/estimate.mjs', ['estimate.mjs', 'text/javascript']],
 ]);
 // 与 MageBalance 使用同一组裸装节点。拒绝表达式和错位的数组，不能悄悄换用缓存数字。

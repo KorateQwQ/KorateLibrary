@@ -240,7 +240,7 @@
     "high": 23
   },
   "stormEye": {
-    "name": "风眼",
+    "name": "沙暴之眼",
     "theme": "Sandstorm",
     "place": "沙尘暴",
     "frame": "Frames/Sandstorm.png",
@@ -260,12 +260,22 @@
     "high": 23
   },
   "closeQuarters": {
-    "name": "缠斗",
+    "name": "蚁狮之颚",
     "theme": "Sandstorm",
     "place": "沙尘暴",
     "frame": "Frames/Sandstorm.png",
     "icon": "Icons/closeQuarters.png",
     "card": "Cards/closeQuarters.png",
+    "star": "Stars/Sandstorm.png",
+    "high": 23
+  },
+  "goldenScatter": {
+    "name": "流沙弹",
+    "theme": "Sandstorm",
+    "place": "沙尘暴",
+    "frame": "Frames/Sandstorm.png",
+    "icon": "Icons/goldenScatter.png",
+    "card": "Cards/goldenScatter.png",
     "star": "Stars/Sandstorm.png",
     "high": 23
   },
@@ -399,6 +409,16 @@
     "star": "Stars/Dungeon.png",
     "high": 23
   },
+  "spiritCall": {
+    "name": "招魂",
+    "theme": "Dungeon",
+    "place": "地牢",
+    "frame": "Frames/Dungeon.png",
+    "icon": "Icons/spiritCall.png",
+    "card": "Cards/spiritCall.png",
+    "star": "Stars/Dungeon.png",
+    "high": 23
+  },
   "powerPact": {
     "name": "力量契约",
     "theme": "Dungeon",
@@ -447,6 +467,16 @@
     "icon": "Icons/eagleEye.png",
     "card": "Cards/eagleEye.png",
     "star": "Stars/Sky.png",
+    "high": 23
+  },
+  "starPatrol": {
+    "name": "巡星",
+    "theme": "Prismatic",
+    "place": "棱彩",
+    "frame": "Frames/Prismatic-starPatrol.png",
+    "icon": "Icons/starPatrol.png",
+    "card": "Cards/starPatrol.png",
+    "star": "Stars/Prismatic-starPatrol.png",
     "high": 23
   },
   "loneKing": {

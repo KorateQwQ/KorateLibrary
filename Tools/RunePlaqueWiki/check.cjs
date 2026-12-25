@@ -263,13 +263,19 @@ async function checkActions(browser,url) {
   assert.equal(await count(),0);
   await page.click('#clear');
   await page.selectOption('#theme','召唤');
-  assert.ok(await count()>1);
+  assert.equal(await count(),7);
+  for (const id of ['spiritCall','manaSwarm','wildInstinct','honeyBrew','sharkAmbush','beehive','loneKing']) {
+    const passive='仆从栏上限提高 '+(id==='loneKing'?2:1)+'。';
+    assert.ok((await page.textContent('[data-art='+id+'] .caption')).includes(passive),id);
+  }
   assert.ok((await page.locator('.tag').allTextContents()).every(x=>x==='召唤'));
   assert.equal(await page.locator('article[data-art=wildInstinct]').count(),1,'野性本能应归入召唤');
   assert.equal(await page.locator('article[data-art=prismaticLens]').count(),0,'折光棱镜不属于召唤');
   await page.selectOption('#theme','追加攻击');
   const lens=page.locator('article[data-art=prismaticLens] .caption');
   assert.equal(await lens.count(),1,'折光棱镜应归入追加攻击');
+  assert.match(await page.textContent('article[data-art=judgmentSpear] .caption'),/武器暴击.*近战伤害/s);
+  assert.match(await page.textContent('article[data-art=blackSun] .caption'),/武器命中.*折光棱镜.*雪崩.*魔法伤害/s);
   assert.match(await lens.textContent(),/贯穿虹光.*魔法伤害.*0\.25 秒/s);
   await page.click('#resetSearch');
   await category('prismatic');
@@ -277,14 +283,17 @@ async function checkActions(browser,url) {
   await page.click('#stats summary');
   await page.locator('#levels button',{hasText:/^17$/}).click();
   await page.locator('#quality button',{hasText:'120%'}).click();
-  assert.match(await page.textContent('[data-art=loneKing] .caption'),/1080 点/);
+  assert.match(await page.textContent('[data-art=loneKing] .caption'),/1020 点/);
   assert.match(await page.textContent('[data-art=fixedStar] .caption'),/25%/);
   assert.match(await page.textContent('[data-art=twinStars] .caption'),/0.8 秒/);
   await page.click('#reset');
   await page.keyboard.press('Escape');
   await page.click('article[data-art=blackSun] .entry');
-  await page.locator('.related a',{hasText:'冻伤'}).click();
-  await page.waitForSelector('dialog[data-art=frostbite]');
+  await page.waitForSelector('dialog[open][data-art=blackSun]');
+  assert.match(await page.textContent('.effect'),/武器攻击命中.*额外充能 2 点.*点魔法伤害/s);
+  assert.equal(await page.locator('.related a',{hasText:'折光棱镜'}).count(),1);
+  await page.locator('.related a',{hasText:'雪崩'}).click();
+  await page.waitForSelector('dialog[data-art=avalanche]');
   await page.goBack();
   await page.waitForSelector('dialog[data-art=blackSun]');
   await page.keyboard.press('Escape');
@@ -330,9 +339,14 @@ async function main() {
   const ids = await page.locator('#offlineCards .plate').evaluateAll(nodes=>nodes.map(n=>n.naturalWidth===105 && n.naturalHeight===139 ? n.closest('details').dataset.art : null));
   const textures = require('../RunePlaqueReveal/Textures/index.json');
   assert.deepEqual([...ids].sort(),Object.keys(textures).sort(),'离线图鉴应逐一收录所有铭牌贴图');
-  assert.match(await page.textContent('#offlineCards [data-art=goldenScatter] > p'),/7 枚金沙弹/);
+  assert.match(await page.textContent('#offlineCards [data-art=goldenScatter] > p'),/7 枚流沙弹/);
   assert.match(await page.textContent('#offlineCards [data-art=starPatrol] > p'),/6 枚浮游兵装/);
+  assert.match(await page.textContent('#offlineCards [data-art=spiritCall] > p'),/仆从栏上限提高 1。.*4 只幽魂.*10 点召唤伤害/);
   assert.equal(textures.powerPact.theme,'Dungeon');
+  for (const [id,theme] of Object.entries({closeQuarters:'Sandstorm',goldenScatter:'Sandstorm',spiritCall:'Dungeon',starPatrol:'Prismatic'})) {
+    assert.equal(textures[id].theme,theme,id);
+    assert.equal(textures[id].icon,'Icons/'+id+'.png');
+  }
   await page.click('#offlineCards [data-art=sharkAmbush] summary');
   assert.match(await page.innerText('#offlineCards details[open] > p'),/潜鲨/);
   assert.deepEqual(errors,[]);
