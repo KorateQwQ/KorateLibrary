@@ -1,0 +1,257 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+using System.Text.Json;
+using Microsoft.Xna.Framework;
+using Terraria;
+using Terraria.GameContent.Shaders;
+using Terraria.Graphics.Effects;
+using Terraria.Graphics.Renderers;
+using Terraria.ID;
+using Terraria.ModLoader;
+using T = Terraria.Main;
+
+var libraries = Path.Combine(args[0], "Libraries");
+AssemblyLoadContext.Default.Resolving += (ctx, id) => ctx.LoadFromAssemblyPath(
+    Directory.EnumerateFiles(libraries, id.Name + ".dll", SearchOption.AllDirectories)
+        .OrderByDescending(path => path.Contains(@"\runtimes\win\")).First());
+Terraria.Program.SavePath = Directory.GetCurrentDirectory();
+Arena.Run(args[1]);
+
+static class Arena
+{
+    static int Seconds => 60;
+    static int Runs => 4;
+    static int Defense => 50;
+    static int Size => 80;
+    static int Ticks => Seconds * 60;
+    static FieldInfo Clock => typeof(T).GetField("_gameUpdateCount", BindingFlags.NonPublic | BindingFlags.Static);
+    record Loadout(string Key, int Weapon, int Prefix, int Ammo = 0, int Staff = 0)
+    {
+        public bool Mage => Weapon is ItemID.LastPrism or ItemID.LunarFlareBook;
+        public int Armor => Staff != 0 ? 3381 : Ammo != 0 ? 2757 : Mage ? 2760 : 2763;
+        public int[] Accessories => Staff != 0 ? [1864,1845,1158,1167,2998,935] : Ammo != 0 ? [4005,1858,1301,491,935,3110] :
+            Mage ? [1301,489,2220,1248,935,3110] : [1343,936,3110,1301,490,935];
+    }
+    static Loadout[] Weapons => [
+        new("sdmg", ItemID.SDMG, PrefixID.Unreal, ItemID.ChlorophyteBullet),
+        new("crystal", ItemID.SDMG, PrefixID.Unreal, ItemID.CrystalBullet),
+        new("star", ItemID.StarWrath, PrefixID.Legendary),
+        new("cat", ItemID.Meowmere, PrefixID.Legendary),
+        new("prism", ItemID.LastPrism, PrefixID.Demonic),
+        new("lunar", ItemID.LunarFlareBook, PrefixID.Mythical),
+        new("blade", ItemID.RainbowWhip, PrefixID.Legendary, Staff:ItemID.EmpressBlade),
+        new("dragon", ItemID.RainbowWhip, PrefixID.Legendary, Staff:ItemID.StardustDragonStaff),
+        new("fire", ItemID.FireWhip, PrefixID.Legendary, Staff:ItemID.StardustDragonStaff)
+    ];
+
+    public static void Run(string output)
+    {
+        T.dedServ = true;
+        T.netMode = NetmodeID.SinglePlayer;
+        T.myPlayer = 0;
+        T.rand = new Terraria.Utilities.UnifiedRandom(1234);
+        // 空模组列表。这里只需要物品使用时查询的放置预览和 Buff 钩子。
+        foreach (var loader in new[]{typeof(TileLoader), typeof(BuffLoader)})
+        foreach (var field in loader.GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public))
+            if (field.FieldType.IsArray && field.Name.StartsWith("Hook") && field.GetValue(null) == null)
+                field.SetValue(null, Array.CreateInstance(field.FieldType.GetElementType(), 0));
+        T.GameViewMatrix = new Terraria.Graphics.SpriteViewMatrix(null);
+        T.SceneMetrics = new SceneMetrics();
+        Lighting.Initialize();
+        // 没有 Game 窗口。占满飘字和碎片池，棱镜的水波请求保持关闭。
+        for (int i=0; i<T.combatText.Length; i++) T.combatText[i] = new CombatText {active=true};
+        for (int i=0; i<T.gore.Length; i++) T.gore[i] = new Gore {active=true};
+        Filters.Scene["WaterDistortion"] = new Filter((WaterShaderData)RuntimeHelpers.GetUninitializedObject(typeof(WaterShaderData)));
+        Terraria.Initializers.NetworkInitializer.Load();
+        for (int i=1; i<T.player.Length; i++) T.player[i] = new Player();
+        for (int i=0; i<T.item.Length; i++) T.item[i] = new Item();
+        for (int i=0; i<T.npc.Length; i++) T.npc[i] = new NPC();
+        for (int i=0; i<T.dust.Length; i++) T.dust[i] = new Dust();
+        Projectile.InitializeStaticThings();
+        T.ActiveWorldFileData = new Terraria.IO.WorldFileData();
+        T.GameMode = 2;
+        T.dayTime = true;
+        T.hardMode = true;
+        // 留出整段目标轨迹与落星起点，让已经飞出测试区的直线弹幕正常越界销毁。
+        T.bottomWorld = 6500;
+        T.rightWorld = 7200;
+        typeof(T).GetMethod("Initialize_TileAndNPCData1", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null,null);
+        if (!T.masterMode || !T.versionNumber.StartsWith("v1.4.4.9")) throw new InvalidOperationException(T.versionNumber);
+        var version = typeof(T).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion.Split('|')[0];
+        var rows = new List<object>();
+        foreach (var w in Weapons.OrderByDescending(w=>w.Staff!=0))
+        {
+            foreach (string scene in new[]{"still","fast",w.Ammo!=0 ? "far" : w.Armor==2763 ? "near" : null}.OfType<string>())
+            {
+                foreach (int budget in new[]{6,5,0}) rows.Add(Sample(w, scene, budget, false, 0));
+                if (scene is "still" or "fast")
+                {
+                    rows.Add(Sample(w, scene, 6, true, 0));
+                    if (w.Staff!=0)
+                        for (int slots=9; slots<=15; slots++)
+                            if (slots!=11) rows.Add(Sample(w, scene, 0, false, slots-8));
+                }
+            }
+            File.WriteAllText(output+".partial", JsonSerializer.Serialize(new {version, seconds=Seconds, runs=Runs, defense=Defense, size=Size, rows}));
+            Console.WriteLine($"{w.Key} {rows.Count} 组完成");
+        }
+        File.WriteAllText(output, JsonSerializer.Serialize(new {version, seconds=Seconds, runs=Runs, defense=Defense, size=Size, rows}));
+    }
+
+    static void Recycle(ParticleRenderer renderer)
+    {
+        foreach (var particle in renderer.Particles)
+            if (particle is IPooledParticle pooled) pooled.RestInPool();
+        renderer.Clear();
+    }
+
+    static void Summon(Player player, int staffId, int run)
+    {
+        player.empressBlade = staffId==ItemID.EmpressBlade;
+        player.stardustDragon = !player.empressBlade;
+        player.stardustGuardian = true;
+        var staff = new Item(staffId);
+        if (!staff.Prefix(PrefixID.Ruthless)) throw new InvalidOperationException("staff prefix");
+        var source = player.GetSource_ItemUse(staff);
+        int last = -1, count = player.empressBlade ? player.maxMinions : 2*player.maxMinions+2;
+        for (int i=0; i<count; i++)
+        {
+            int type = player.empressBlade ? 946 : i==0 ? 625 : i==count-1 ? 628 : 626+(i-1)%2;
+            var start = player.Center + new Vector2(0, (run-(Runs-1)/2f)*10);
+            int index = Projectile.NewProjectile(source,start,Vector2.Zero,type,staff.damage,0,0,type==946 || i==0 ? 0 : last);
+            var p = T.projectile[index];
+            p.originalDamage = staff.damage;
+            if (type==946) p.ai[0] = T.rand.Next(2)==0 ? 40 : 80;
+            if (i>0 && player.stardustDragon) T.projectile[last].localAI[1] = index;
+            last = index;
+        }
+        int g = Projectile.NewProjectile(player.GetSource_Misc("Stardust"),player.Center,-Vector2.UnitY,623,30,10,0);
+        T.projectile[g].originalDamage = 30;
+    }
+
+    static object Sample(Loadout w, string scene, int budget, bool boosted, int extra)
+    {
+        var clock = Clock;
+        int distance = scene=="near" ? 120 : scene=="far" ? 850 : 220;
+        var totals = new Dictionary<string,int[]>();
+        double sickness=0, tag=0;
+        int mana=0, shots=0, drinks=0, slots=0, crit=0, use=0, damage=0;
+        var dps = new List<double>();
+        var cooldowns = new[]{150,180,75,12};
+        var procs = new int[cooldowns.Length];
+        int pulses = 0;
+        for (int run=0; run<Runs; run++)
+        {
+            T.rand = new Terraria.Utilities.UnifiedRandom(1482+run);
+            Projectile.ResetImmunity();
+            for (int i=0; i<T.projectile.Length; i++) T.projectile[i] = new Projectile();
+            var player = T.player[0] = new Player {active=true,direction=1,extraAccessory=true,ConsumedManaCrystals=Player.ManaCrystalMax,
+                ConsumedLifeCrystals=Player.LifeCrystalMax,ConsumedLifeFruit=Player.LifeFruitMax,statLife=500};
+            player.Center = new Vector2(5000,5000);
+            player.MinionAttackTargetNPC = 0;
+            var target = T.npc[0] = new NPC {type=1,active=true,defense=Defense,knockBackResist=0,lifeMax=5000000,life=5000000,
+                chaseable=true,boss=true,width=Size,height=Size};
+            target.Center = player.Center + new Vector2(distance,0);
+            var weapon = player.inventory[0];
+            weapon.SetDefaults(w.Weapon);
+            ContentSamples.ItemsByType[w.Weapon] = new Item(w.Weapon);
+            if (!weapon.Prefix(w.Prefix)) throw new InvalidOperationException(w.Key);
+            if (w.Ammo!=0) { player.inventory[54].SetDefaults(w.Ammo); player.inventory[54].stack=9999; }
+            for (int i=0; i<3; i++) player.armor[i].SetDefaults(w.Armor+i);
+            for (int i=0; i<budget; i++) player.armor[i+3].SetDefaults(w.Accessories[i]);
+            player.ResetEffects();
+            player.statManaMax2 = player.statManaMax;
+            if (w.Staff!=0) { player.AddBuff(BuffID.Summoning,9999); player.AddBuff(BuffID.Bewitched,9999); }
+            if (w.Mage) player.AddBuff(BuffID.Clairvoyance,9999);
+            if (w.Armor==2763) player.AddBuff(BuffID.Sharpened,9999);
+            if (boosted)
+            {
+                foreach (int buff in new[]{BuffID.WellFed3,BuffID.Wrath,BuffID.Rage}) player.AddBuff(buff,9999);
+                if (w.Mage) foreach (int buff in new[]{BuffID.MagicPower,BuffID.NebulaUpDmg3,BuffID.NebulaUpMana3}) player.AddBuff(buff,9999);
+                if (w.Ammo!=0) { player.GetDamage(DamageClass.Ranged)+=.8f; player.GetCritChance(DamageClass.Ranged)+=20; }
+            }
+            player.UpdateBuffs(0);
+            player.UpdateEquips(0);
+            player.GetDamage(DamageClass.Generic) += .28f; // 两侧固定七个险恶词缀
+            if (player.statManaMax2 != (w.Mage ? 280 : 200) || player.statLifeMax!=500)
+                throw new InvalidOperationException($"{w.Key}: mana {player.statManaMax2}, life {player.statLifeMax}");
+            player.statMana = player.statManaMax2;
+            player.maxMinions += extra;
+            slots = player.maxMinions;
+            var cleanMagic = player.GetDamage(DamageClass.Magic);
+            int sickTime = 0, cost = player.GetManaCost(weapon), refill = new Item(ItemID.SuperManaPotion).healMana;
+            crit = player.GetWeaponCrit(weapon);
+            damage = player.GetWeaponDamage(weapon);
+            use = weapon.useTime;
+            T.screenPosition = player.Center-new Vector2(500,500);
+            if (w.Staff!=0) Summon(player,w.Staff,run);
+            var next = new int[cooldowns.Length];
+            for (int tick=0; tick<Ticks; tick++)
+            {
+                clock.SetValue(null,(uint)tick);
+                T.timeForVisualEffects = tick;
+                int y = scene=="fast" ? Math.Abs(((tick*20+200+run*80)%800)-400)-200 : 0;
+                var old = target.Center;
+                target.Center = player.Center+new Vector2(distance,y);
+                target.velocity = target.Center-old;
+                T.mouseX=500+distance;
+                T.mouseY=500+y;
+                if (target.immune[0]>0) target.immune[0]--;
+                target.UpdateNPC_BuffSetFlags();
+                if (target.HasBuff(316)) tag++;
+                player.UpdateMeleeHitCooldowns();
+                player.numMinions = 0;
+                player.slotsMinions = 0;
+                if (w.Mage)
+                {
+                    player.maxRegenDelay = ((1f-(float)player.statMana/player.statManaMax2)*240f+45f)*.7f;
+                    player.UpdateManaRegen();
+                    // 按快捷喝药时机回蓝，不调用会刷新背包、配方及提示的 QuickMana。
+                    if (player.statMana<cost)
+                    {
+                        player.statMana = Math.Min(player.statManaMax2,player.statMana+refill);
+                        sickTime = Math.Min(Player.manaSickTimeMax,sickTime+Player.manaSickTime);
+                        drinks++;
+                    }
+                    float loss = Player.manaSickLessDmg*sickTime/Player.manaSickTime;
+                    player.GetDamage(DamageClass.Magic) = cleanMagic*(1f-loss);
+                    sickness += loss;
+                    if (sickTime>0) sickTime--;
+                }
+                int before = player.statMana, hp = target.life;
+                if (player.itemAnimation<=1 && !player.channel) player.releaseUseItem=true;
+                player.controlUseItem = true;
+                player.ItemCheck();
+                if (player.itemAnimation==player.itemAnimationMax && player.itemAnimation>0) shots++;
+                void Record(string key)
+                {
+                    if (target.life==hp) return;
+                    if (!totals.TryGetValue(key,out var part)) totals[key]=part=new int[2];
+                    part[0] += hp-target.life;
+                    part[1]++;
+                    hp = target.life;
+                    for(int j=0; j<next.Length; j++) if (tick>=next[j]) { procs[j]++; next[j]=tick+cooldowns[j];
+                        if (j==1) for (int pulse=0; pulse<6 && tick+7.2*pulse<Ticks; pulse++) pulses++; }
+                }
+                Record("swing");
+                for (int i=0; i<1000; i++)
+                {
+                    var p = T.projectile[i];
+                    if (!p.active) continue;
+                    int type = p.type;
+                    p.Update(i);
+                    Record(type switch {623=>"guardian", >=625 and <=628 or 946=>"minion",913 or 915=>"whip",_=>"projectile"});
+                }
+                // 没有绘制循环。逐帧归还标记命中的粒子，避免对象池持续扩张。
+                Recycle(T.ParticleSystem_World_OverPlayers);
+                Recycle(T.ParticleSystem_World_BehindPlayers);
+                mana += before-player.statMana;
+            }
+            if (w.Staff!=0 && player.slotsMinions!=slots || !target.active || target.life>=target.lifeMax)
+                throw new InvalidOperationException($"{w.Key} {scene} {budget} {run}: {target.life}, {player.slotsMinions}/{slots}");
+            dps.Add((target.lifeMax-target.life)/(double)Seconds);
+        }
+        return new {key=w.Key,scene,budget,boosted,slots,crit,use,damage,dps,totals,procs,pulses,shots,mana,drinks,sickness,tag};
+    }
+}

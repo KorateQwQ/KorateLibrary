@@ -1,0 +1,19 @@
+{
+  "units": "worldPixels",
+  "rightHubFromPlayer": [36, -4],
+  "facing": "+X",
+  "angleUnit": "degreesClockwise",
+  "drawOrder": ["upper", "lower", "middle", "hub"],
+  "parts": {
+    "upper": { "frame": "long", "offset": [0, -4], "scale": 1.0 },
+    "middle": { "frame": "short", "offset": [0, 0], "scale": 1.0 },
+    "lower": { "frame": "long", "offset": [0, 4], "scale": 0.81 },
+    "hub": { "frame": "hub", "offset": [0, 0], "scale": 1.0 }
+  },
+  "poses": {
+    "normal": { "upper": -29, "middle": 0, "lower": 30, "referenceTick": 44 },
+    "fold":   { "upper": -9,  "middle": 0, "lower": 17, "referenceTick": 57 },
+    "open":   { "upper": -41, "middle": 0, "lower": 39, "referenceTick": 96 },
+    "boost":  { "upper": -23, "middle": 0, "lower": 24, "referenceTick": 600 }
+  }
+}

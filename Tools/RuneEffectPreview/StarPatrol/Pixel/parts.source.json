@@ -1,0 +1,364 @@
+{
+  "palette": {
+    ".": "transparent",
+    "k": "#2D2749",
+    "w": "#FFFFFF",
+    "h": "#C8C3E2",
+    "v": "#8756DB",
+    "d": "#513B8A",
+    "c": "#77D7F5",
+    "o": "#FFB65D",
+    "y": "#FFE3A0"
+  },
+  "texelScale": 2,
+  "entries": {
+    "long": {
+      "origin": [
+        0,
+        5
+      ],
+      "rows": [
+        ".........kkkkk..........kkkkkkkkk.",
+        ".......kkwwwwwkkkkkkkkkkwwwwwwhhhk",
+        ".....kkdwwwwwwhwwwwwwwwwwwwhhhhdk.",
+        "...kkdwwwwwwwwwwwwwwwwwwhhhhhddk..",
+        ".kkdhwwkwwwwwwwhhhhhhhhhvvvdddk...",
+        "kdhkkkkkwwwwwwhhhvvvvvvvvvdddk....",
+        ".kkkdkkkdvvvvvvvvvvvddddkkkkk.....",
+        "....kkdddddvvvvvvvddkkkk..........",
+        "......kkdddddddddddk..............",
+        "........kkkkkkkkkkk..............."
+      ]
+    },
+    "short": {
+      "origin": [
+        1,
+        4
+      ],
+      "rows": [
+        "...........kk...........",
+        "........kkkdwkkk........",
+        ".....kkkdwwwwwwwkkkk....",
+        ".kkkkddwwwwwwwwwwwwwkkk.",
+        "kdddwwwwwwwwwwwwwwwwwwwk",
+        ".kkkddddvvvwwwvvvvvddkk.",
+        "....kkkdddddvvvvddkkk...",
+        ".......kkkkkdddkkk......",
+        "............kkk........."
+      ]
+    },
+    "hub": {
+      "origin": [
+        5,
+        5
+      ],
+      "rows": [
+        ".....k.....",
+        "....kvk....",
+        "...kvwvk...",
+        "..kvvwvvk..",
+        ".kvvwwwvvk.",
+        "kdwwwwwwwdk",
+        ".kdvwwwvdk.",
+        "..kdvwvdk..",
+        "...kdwdk...",
+        "....kdk....",
+        ".....k....."
+      ]
+    },
+    "missile": {
+      "origin": [
+        6,
+        4
+      ],
+      "nose": [
+        12,
+        4
+      ],
+      "exhaust": [
+        2,
+        4
+      ],
+      "rows": [
+        ".k...........",
+        "kvkk.........",
+        ".kvvkkkkkkk..",
+        ".kdhwwwwwvok.",
+        "..kdwwwwwvoyk",
+        ".kdhhhhhvvok.",
+        ".kvvkkkkkkk..",
+        "kvkk.........",
+        ".k..........."
+      ]
+    },
+    "drone0": {
+      "origin": [
+        9,
+        7
+      ],
+      "roll": 0,
+      "muzzle": [
+        19,
+        7
+      ],
+      "rows": [
+        ".kk..................",
+        "kkkkkkk..............",
+        ".kvhwwkk.............",
+        "..kvhhhvkk...........",
+        "...kvvhwwwkkk........",
+        "....kvwwwwwwwkkk.....",
+        "..kkvvwwwwwwwwwwkkkk.",
+        ".kvvvvwwwwwwwwwwwccck",
+        "..kkvvwwhhhhhhhhkkkk.",
+        "....kvvhhhhhhkkk.....",
+        "...kvvhhhhkkk........",
+        "..kvhhhvkk...........",
+        ".kvhwwkk.............",
+        "kkkkkkk..............",
+        ".kk.................."
+      ]
+    },
+    "drone45": {
+      "origin": [
+        9,
+        7
+      ],
+      "roll": 45,
+      "muzzle": [
+        19,
+        7
+      ],
+      "rows": [
+        ".....................",
+        ".....................",
+        ".kkkkk...............",
+        "kkkkkkkk.............",
+        ".kvhhhvvkk...........",
+        "..kkvvvwwwkkkkk......",
+        "..kkvvvwwwwwwwwkkkkk.",
+        ".kvvvvvwwwwwwwwwwccck",
+        "..kkvvvwwwwwhhhkkkkk.",
+        "...kkvvhhhvkkkk......",
+        ".kkvvhhvkkk..........",
+        "kvhhhkkk.............",
+        ".kkkk................",
+        ".....................",
+        "....................."
+      ]
+    },
+    "drone90": {
+      "origin": [
+        9,
+        7
+      ],
+      "roll": 90,
+      "muzzle": [
+        19,
+        7
+      ],
+      "rows": [
+        ".....................",
+        ".....................",
+        ".....................",
+        "........kk...........",
+        ".....kkkwwkkkkk......",
+        "...kkhhwwwwwwwwkk....",
+        "..kvvhhwwwwwwwwwhkk..",
+        ".kvdddddvvvvvvvvvccck",
+        "..kkkddvvvvvvvvvkkk..",
+        ".....kkkddvvkkkk.....",
+        "........kkkk.........",
+        ".....................",
+        ".....................",
+        ".....................",
+        "....................."
+      ]
+    },
+    "drone135": {
+      "origin": [
+        9,
+        7
+      ],
+      "roll": 135,
+      "muzzle": [
+        19,
+        7
+      ],
+      "rows": [
+        ".....................",
+        ".....................",
+        ".kkkkk...............",
+        "kkkkkkkk.............",
+        ".kvdddvvkk...........",
+        "..kkvvddddkkkkk......",
+        "..kkdddvvvvvdddkkkkk.",
+        ".kdddddvvvvvvvvvvccck",
+        "..kkdddvvvvvvvvkkkkk.",
+        "...kkvdvvvvkkkk......",
+        ".kkvvddvkkk..........",
+        "kvdddkkk.............",
+        ".kkkk................",
+        ".....................",
+        "....................."
+      ]
+    },
+    "drone180": {
+      "origin": [
+        9,
+        7
+      ],
+      "roll": 180,
+      "muzzle": [
+        19,
+        7
+      ],
+      "rows": [
+        ".kk..................",
+        "kkkkkkk..............",
+        ".kvddkkk.............",
+        "..kvdddvkk...........",
+        "...kvvddddkkk........",
+        "....kddddddddkkk.....",
+        "..kkddddddddddddkkkk.",
+        ".kdddddvvvvvvvvvvccck",
+        "..kkdddvvvvvvvvvkkkk.",
+        "....kddvvvvvvkkk.....",
+        "...kvvdvvvkkk........",
+        "..kvdddvkk...........",
+        ".kvddkkk.............",
+        "kkkkkkk..............",
+        ".kk.................."
+      ]
+    },
+    "drone225": {
+      "origin": [
+        9,
+        7
+      ],
+      "roll": 225,
+      "muzzle": [
+        19,
+        7
+      ],
+      "rows": [
+        ".....................",
+        ".....................",
+        ".kkkk................",
+        "kvdddkkk.............",
+        ".kkvvddvkkk..........",
+        "...kkvddddvkkkk......",
+        "..kkdddddddddddkkkkk.",
+        ".kdddddddddddddddccck",
+        "..kkddddddddvvvkkkkk.",
+        "..kkvvdvvvkkkkk......",
+        ".kvdddvvkk...........",
+        "kkkkkkkk.............",
+        ".kkkkk...............",
+        ".....................",
+        "....................."
+      ]
+    },
+    "drone270": {
+      "origin": [
+        9,
+        7
+      ],
+      "roll": 270,
+      "muzzle": [
+        19,
+        7
+      ],
+      "rows": [
+        ".....................",
+        ".....................",
+        ".....................",
+        ".....................",
+        "........kkkk.........",
+        ".....kkkddddkkkk.....",
+        "..kkkdddddddddddkkk..",
+        ".kdddddddddddddddccck",
+        "..kddvvhhhhhhhhhvkk..",
+        "...kkvvhhhhhhhhkk....",
+        ".....kkkhhkkkkk......",
+        "........kk...........",
+        ".....................",
+        ".....................",
+        "....................."
+      ]
+    },
+    "drone315": {
+      "origin": [
+        9,
+        7
+      ],
+      "roll": 315,
+      "muzzle": [
+        19,
+        7
+      ],
+      "rows": [
+        ".....................",
+        ".....................",
+        ".kkkk................",
+        "kvhhhkkk.............",
+        ".kkvvhhvkkk..........",
+        "...kkvvwwwvkkkk......",
+        "..kkvvvhhhhhwwwkkkkk.",
+        ".kvvvvvhhhhhhhhhhccck",
+        "..kkvvvhhhhhhhhkkkkk.",
+        "..kkvvvhhhkkkkk......",
+        ".kvhhhvvkk...........",
+        "kkkkkkkk.............",
+        ".kkkkk...............",
+        ".....................",
+        "....................."
+      ]
+    },
+    "wingGuide": {
+      "origin": [
+        5,
+        22
+      ],
+      "rows": [
+        "..............................kk",
+        "............................kkwk",
+        "...........................kwwhk",
+        ".........................kkwwhvk",
+        ".......................kkwwwhvk.",
+        "......................kwwwwhvdk.",
+        "....................kkwwwhhvdk..",
+        "...................kwwwwhhvdk...",
+        "..................kwwwhhvvdk....",
+        "...............kkkwwwhhvvdk.....",
+        ".............kkwwwwwhhvddk......",
+        "............kwwwwwwhhvddk.......",
+        "...........kwwwwwwhhvvdk........",
+        "..........kwwwwwwhhvvdk.........",
+        ".........kwwwwwwhhvvdk..........",
+        "........kwwwwwhhhvvdk...........",
+        ".......khwwwhhvvvddk............",
+        ".....k.kkhhhvvvddkk.............",
+        "....kvkkkkddddkk................",
+        "...kvwvkkdkkkkkkkkkk............",
+        "..kvvwvvkkkkwwwwwwwwwkk.........",
+        ".kvvwwwvvkdwwwwwwwwwwwwkkk......",
+        "kdwwwwwwwdkwwwwwwwwwwwwwwwk.....",
+        ".kdvwwwvdkdvvvhhhhhvvvvddkk.....",
+        "..kdvwvdkkkdddvvvvvddkkk........",
+        "...kdwdkkwkkkkkddddkk...........",
+        "....kdkkkwwwwwkkkkk.............",
+        ".....kkkhhwwwwwwkk..............",
+        "........kdhhwwwwwwkk............",
+        ".........kdvvhhwwwwwkk..........",
+        "..........kdvvvhhhwwwwkk........",
+        "...........kkdvvvvhhwwwwkk......",
+        ".............kddvvvvhhwwwwkk....",
+        "..............kkdddvvvhhwwwwkkk.",
+        "................kkkddvvvhhhhhhhk",
+        "...................kkkdddkkkkkk.",
+        "......................kkk......."
+      ]
+    }
+  }
+}

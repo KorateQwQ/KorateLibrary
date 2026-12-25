@@ -1,0 +1,86 @@
+sealed partial class Scene
+{
+    // Seeded, advected noise. The six exhaust strips always start at the moving nozzle.
+    const int FW = 256, FH = 80;
+    Texture2D sheet; readonly C[] pixels = new C[FW * FH * 6]; readonly float[] noise = new float[256 * 256];
+    void InitFlames() { sheet = new Texture2D(b.GraphicsDevice, FW, FH * 6); for (int i = 0; i < noise.Length; i++) noise[i] = Rand(i + 12321) * 2 - 1; }
+    float N(float x, float y)
+    {
+        int a = (int)Floor(x), d = (int)Floor(y); x -= a; y -= d; x *= x * (3 - 2 * x); y *= y * (3 - 2 * y);
+        int l = a & 255, r = (a + 1) & 255, u = (d & 255) * 256, v = ((d + 1) & 255) * 256;
+        return Lin(Lin(noise[u + l], noise[u + r], x), Lin(noise[v + l], noise[v + r], x), y);
+    }
+    void Burn()
+    {
+        for (int id = 0; id < 6; id++)
+        {
+            float time = f * .26f + id * 17.7f;
+            for (int x = 0; x < FW; x++)
+            {
+                float u = x / (FW - 1f), flow = 8.7f * u - time; float center = N(flow * .51f, id * 12) * .34f * u + .074f * Sin(flow * 2.8f) * u;
+                float widen = .125f + .31f * S(0, .26f, u) - .12f * u + .052f * Sin(27 * u - .9f) * (1 - u);
+                for (int y = 0; y < FH; y++)
+                {
+                    float v = (y - 39.5f) / 40f; float h = v - center;
+                    float drift = N(flow, h * 3 + id * 4); float h1 = h + (.022f + .15f * u) * drift;
+                    float n = N(flow * 1.5f + h1 * 2, h1 * 7 + id * 5) + .49f * N(flow * 3.5f, h1 * 17 + id * 13) + .25f * N(flow * 6, h1 * 29);
+                    float dist = Abs(h1) / widen;
+                    float turbulent = (.095f + .144f * u) * n;
+                    float fire = 1.03f - 1.11f * u - dist * (.49f + .27f * u) + turbulent;
+                    float jet = (1 - u) * (.99f - Abs(h) * 6.6f) - u * .99f + .08f * Sin(u * 49);
+                    float edge = Sat((1 - u) * 9) * Sat((1 - Abs(v)) * 6);
+                    float heat = Sat(Max(fire, jet) * 1.42f) * edge;
+                    float glow = Sat(1.05f - Abs(h) * 1.25f) * (1 - u) * edge;
+                    float cone = Sat(1 - Abs(h) * 6) * Sat(1 - 4 * u);
+                    float a = S(-.22f, .14f, fire) * edge;
+                    float red = Sat(S(.45f, 1, heat) * .89f + .035f * glow + .16f * cone);
+                    float green = Sat(S(.12f, .92f, heat) * .78f + .11f * a + .19f * glow + .54f * cone);
+                    float blue = Sat(.55f * heat + .27f * a + .49f * glow + .28f * cone);
+                    pixels[(id * FH + y) * FW + x] = new C(red, green, blue, Sat(a * .45f + heat * .38f));
+                }
+            }
+        }
+        sheet.SetData(pixels);
+    }
+    void Flame(int id, V p, float angle, float length, float width, float power)
+    {
+        if (power < .01f) return; V axis = Dir(angle); float len = length * (1 + .055f * Sin(f * .43f + id * 6.74f) + .062f * Sin(f * .257f + id * .74f));
+        Glow(p + axis * len * .34f, len * 1.76f, new C(10, 78, 255), power * .55f, .54f, angle);
+        b.Draw(sheet, p, new Rectangle(0, FH * id + 1, FW, FH - 2), C.White * power, angle, new V(0, FH / 2 - 1), new V(len / FW, width / FH), 0, 0);
+        Glow(p + axis * 4, 25 * power, ice, power, .7f, angle);
+    }
+    // Call Burn() once for the frame. Both wings and the detached drones share its noise sheet.
+    // port is in world pixels. s = -1 (left) or 1 (right). yaw and fan are in radians.
+    void DrawExhaust(V port, int s, float yaw, float fan, float deploy, float lift,
+        float rush, float flare, float warm)
+    {
+        float bank = Pulse(f, 422, 439, 505, 532); float thrust = Sat(.85f * rush + .77f * warm + .4f * bank);
+        float ax(float a) => s == 1 ? a : PI - a;
+        for (int j = 0; j < 3; j++)
+        {
+            int id = j * 2 + (s + 1) / 2;
+            float spread = Lin(.94f, yaw + fan * (j - 1) * .64f - .07f * rush * s, deploy); float a = ax(spread);
+            float w = (j == 1 ? 37 : 45) * (.65f + fan * .59f) + rush * 15;
+            var start = port + new V(0, (j - 1) * 3);
+            float len = (j == 1 ? 65 : 77) + rush * (s < 0 ? 59 : 22) + flare * 6;
+            Flame(id, start, a, len, w, lift * (j == 1 ? .66f : .91f));
+            if (thrust > .02f)
+            {
+                float m = thrust * lift; V side = Dir(a + PI * .5f);
+                for (int k = 0; k < 5; k++)
+                {
+                    float u = (Rand(id * 51 + k) + f * .054f) % 1; var v = Dir(a + (k - 2) * .064f + .06f * Sin(k + f * .34f));
+                    V p = start + v * ((len + 10) * u) + side * (1.8f * (k - 2)); var c = k % 2 == 0 ? new C(255, 100, 32) : new C(255, 186, 82);
+                    float alpha = m * Sin(PI * u); Bar(p - v * u * len * .39f, p, 9 * alpha, Light(c, alpha), plume); Glow(p, len * .54f, c, alpha * .61f, .21f, a);
+                }
+                Glow(start + Dir(a) * 20, 74, new C(255, 152, 57), .74f * m, .48f, a);
+            }
+            for (int k = 0; k < 11; k++)
+            {
+                float u = (Rand(id * 41 + k) + f / (19 + Rand(id + 11 * k) * 24)) % 1;
+                var v = Dir(a + (Rand(id * 30 + k + 12) - .5f) * .6f); var pos = start + v * (u * len * 1.19f);
+                Shine(pos, lift * (1 + Rand(17 * k + id) * 2), thrust > .5f ? gold : ice, Sin(PI * u) * lift);
+            }
+        }
+    }
+}

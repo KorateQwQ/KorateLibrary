@@ -1,0 +1,49 @@
+global using Microsoft.Xna.Framework;
+global using Microsoft.Xna.Framework.Graphics;
+global using V = Microsoft.Xna.Framework.Vector2;
+global using C = Microsoft.Xna.Framework.Color;
+global using static System.MathF;
+using Microsoft.Xna.Framework.Input;
+using SDL2;
+using var demo = new Host(args);
+if (args.Length == 0) demo.Run(); else demo.RunOneFrame();
+sealed class Host : Game
+{
+    readonly GraphicsDeviceManager manager;
+    readonly string[] args;
+    const int W = 1920, H = 1080;
+    RenderTarget2D screen; SpriteBatch batch; Scene scene;
+    float t = 0, speed = 1; bool pause; KeyboardState last; int mode = 0;
+    public Host(string[] a)
+    {
+        args = a; manager = new(this) { PreferredBackBufferWidth = a.Length == 0 ? 1280 : W, PreferredBackBufferHeight = a.Length == 0 ? 720 : H, GraphicsProfile = GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace = a.Length == 0 };
+        if (a.Length != 0) SDL.SDL_HideWindow(Window.Handle); IsFixedTimeStep = false; IsMouseVisible = true;
+        Window.Title = "巡星    |    Space 暂停    ← → 逐帧    S 慢放    R 重播    1 导弹    2 星之雨    0 循环    Esc 退出";
+    }
+    protected override void LoadContent() { batch = new(GraphicsDevice); Content.RootDirectory = Environment.GetEnvironmentVariable("TERRARIA_CONTENT") ?? "D:/Steam/steamapps/common/Terraria/Content"; scene = new(batch, Content); screen = new(GraphicsDevice, W, H, false, SurfaceFormat.Color, DepthFormat.None); }
+    protected override void Update(GameTime time)
+    {
+        if (args.Length != 0) return;
+        var k = Keyboard.GetState(); bool Hit(Keys key) => k.IsKeyDown(key) && !last.IsKeyDown(key);
+        if (Hit(Keys.Escape)) Exit(); if (Hit(Keys.Space)) pause = !pause; if (Hit(Keys.S)) speed = speed == 1 ? .25f : 1;
+        if (Hit(Keys.D0) || Hit(Keys.D1) || Hit(Keys.D2)) { mode = Hit(Keys.D1) ? 1 : Hit(Keys.D2) ? 2 : 0; t = mode == 2 ? 330 : 0; pause = false; }
+        float start = mode == 2 ? 330 : 0, span = mode == 0 ? 660 : 330;
+        if (Hit(Keys.R)) { t = start; pause = false; }
+        if (Hit(Keys.Left) || Hit(Keys.Right)) { pause = true; t = Round(t) + (Hit(Keys.Left) ? -1 : 1); }
+        if (!pause) t += (float)time.ElapsedGameTime.TotalSeconds * 60 * speed; t = start + ((t - start) % span + span) % span; last = k;
+    }
+    void Render(float f) { GraphicsDevice.SetRenderTarget(screen); GraphicsDevice.Clear(C.Black); scene.Paint(f); GraphicsDevice.SetRenderTarget(null); }
+    protected override void Draw(GameTime time)
+    {
+        if (args.Length == 0) { Render(t); batch.Begin(); batch.Draw(screen, GraphicsDevice.Viewport.Bounds, C.White); batch.End(); return; }
+        if (args[0] == "check") { scene.Check(); return; }
+        if (args[0] == "movie")
+        {
+            var buf = new byte[W * H * 4]; using var pipe = new System.Diagnostics.Process(); pipe.StartInfo = new(args[1]) { UseShellExecute = false, RedirectStandardInput = true, CreateNoWindow = true };
+            foreach (var a in new[] { "-v", "error", "-y", "-f", "rawvideo", "-pixel_format", "rgba", "-video_size", "1920x1080", "-framerate", "60", "-i", "-", "-i", args[2], "-c:v", "libx264", "-threads", "6", "-preset", "veryfast", "-crf", "15", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", args[3] }) pipe.StartInfo.ArgumentList.Add(a);
+            pipe.Start(); var input = pipe.StandardInput.BaseStream; for (int i = 0; i < 660; i++) { Render(i); screen.GetData(buf); input.Write(buf); if (i % 120 == 0) Console.WriteLine(i); }
+            pipe.StandardInput.Close(); pipe.WaitForExit(); if (pipe.ExitCode != 0) throw new Exception("ffmpeg failed");
+        }
+        else foreach (var a in args) { Render(int.Parse(a)); using var s = File.Create("F" + a + ".png"); screen.SaveAsPng(s, W, H); }
+    }
+}

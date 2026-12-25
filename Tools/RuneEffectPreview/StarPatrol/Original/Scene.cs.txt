@@ -1,0 +1,78 @@
+sealed partial class Scene
+{
+    readonly SpriteBatch b; readonly Texture2D sky, helmet, legs, armor, gun, core, fin, hub, missile, drone, soft, streak, plume, white;
+    readonly Texture2D[] rails; static readonly C mint = new(66, 255, 194), ice = new(64, 190, 255), gold = new(255, 186, 91), pink = new(255, 63, 90), violet = new(168, 132, 255), snow = new(226, 255, 247);
+    const float Tau = 2 * PI; float f; V eye; float zoom;
+    public Scene(SpriteBatch batch, Microsoft.Xna.Framework.Content.ContentManager content)
+    {
+        b = batch; Texture2D Art(string n) { using var s = File.OpenRead(System.IO.Path.Combine(AppContext.BaseDirectory, "art", n + ".png")); return Texture2D.FromStream(b.GraphicsDevice, s); }
+        sky = Art("sky"); helmet = content.Load<Texture2D>("Images/Armor_Head_5"); legs = content.Load<Texture2D>("Images/Armor_Legs_5"); armor = content.Load<Texture2D>("Images/Armor/Armor_5"); gun = Art("gun"); core = Art("core"); fin = Art("fin"); rails = [Art("pod0"), Art("pod1"), Art("pod2")]; hub = Art("hub"); drone = Art("drone"); missile = Art("missile"); InitFlames(); BuildMissiles(); soft = Art("soft"); streak = Art("streak"); plume = Art("plume"); white = new(b.GraphicsDevice, 1, 1); white.SetData(new[] { C.White });
+    }
+    static float Sat(float x) => Math.Clamp(x, 0, 1);
+    static float S(float a, float z, float x) { float u = Sat((x - a) / (z - a)); return u * u * (3 - 2 * u); }
+    static float Lin(float a, float z, float t) => a + (z - a) * t;
+    static float Pulse(float t, float a, float b, float c, float d) => S(a, b, t) * (1 - S(c, d, t));
+    static float Rand(int id) { uint n = (uint)(id + 7919); n ^= n >> 16; n *= 0x7feb352du; n ^= n >> 15; n *= 0x846ca68bu; n ^= n >> 16; return (n & 65535) / 65536f; }
+    static V Dir(float a) => new(Cos(a), Sin(a)); static float Arg(V v) => Atan2(v.Y, v.X);
+    static C Light(C c, float m) { var col = c * Math.Clamp(m, 0, 1); col.A = 0; return col; }
+    static float Turn(float a, float z, float u) => a + Atan2(Sin(z - a), Cos(z - a)) * u;
+    void Sprite(Texture2D tex, V at, float ang, float scale, C color) => b.Draw(tex, at, null, color, ang, new V(tex.Width, tex.Height) * .5f, scale, 0, 0);
+    void Bar(V a, V z, float w, C c, Texture2D tex = null) { var v = z - a; tex ??= white; if (w <= 0 || v.LengthSquared() < .0001f) return; b.Draw(tex, a, null, c, Arg(v), new V(0, tex.Height * .5f), new V(v.Length() / tex.Width, w / tex.Height), 0, 0); }
+    void Glow(V p, float size, C c, float power = 1, float ratio = 1, float theta = 0) { if (power < .005f || size <= 0) return; b.Draw(soft, p, null, Light(c, power), theta, new V(128, 64), new V(size / 256, ratio * size / 128), 0, 0); }
+    void Shine(V p, float r, C col, float m = 1, float ang = 0)
+    {
+        if (r < .05) return; Glow(p, r * 2, col, .4f * m); for (int i = 0; i < 2; i++)
+        {
+            var v = Dir(ang + i * PI / 2) * (i == 0 ? r : r * .75f); Bar(p - v, p, Max(.75f, r * .15f), Light(col, m), plume); Bar(p + v, p, Max(.75f, r * .15f), Light(col, m), plume);
+        }
+        Glow(p, r * .56f, snow, m);
+    }
+    void Arc(V p, float radius, float a, float len, float w, C c, float aspect = 1, float rot = 0) { V u = Dir(rot) * radius, v = Dir(rot + PI / 2) * radius * aspect; V Point(float t) => p + u * Cos(t) + v * Sin(t); int count = (int)(Abs(len) * Max(8, radius * .37f)) + 2; V prev = Point(a); for (int i = 1; i <= count; i++) { V next = Point(a + len * i / count); Bar(prev, next, w, c); prev = next; } }
+    void Ring(V p, float r, float w, C c, float a = 1, float rot = 0) => Arc(p, r, 0, Tau, w, c, a, rot);
+    void Beam(V p, V q, float w, C color, float a) { Bar(p, q, 15 * w, Light(color, a * .52f), streak); Bar(p, q, 3 * w, Light(color, a * .76f), streak); Bar(p, q, w, Light(snow, a)); }
+    static V Player(float t) { float h = t * Tau / 660; return new V(184 + 11 * Sin(2 * h) - 31 * Pulse(t, 97, 168, 242, 305) + 24 * Pulse(t, 395, 446, 507, 567) + 90 * Pulse(t, 577, 617, 619, 659), 188 + 7 * Sin(5 * h) - 17 * Pulse(t, 27, 77, 116, 170) + 30 * Pulse(t, 150, 202, 239, 301) - 29 * Pulse(t, 365, 413, 437, 504)); }
+    static V Target(float t) { float h = t * Tau / 660; return new V(463 + 23 * Sin(h * 3) + 10 * Cos(h * 5) + 61 * (1 - Pulse(t, 78, 119, 258, 298) - Pulse(t, 374, 413, 526, 573)), 168 + 24 * Sin(4 * h + .3f) + 8 * Cos(h * 7)); }
+    static float Open(float t) => Pulse(t, 17, 42, 305, 327) + Pulse(t, 338, 358, 621, 651);
+    static float Away(float t, int i) { int j = i / 2; return Pulse(t, 109 + 9 * j, 140 + 9 * j, 252 + 7 * j, 289 + 7 * j) + Pulse(t, 395 + 7 * j, 430 + 7 * j, 526 + 8 * j, 564 + 8 * j); }
+    static float Lift(float t, int j) => Open(t - j * 1.1f);
+    static float Boost(float t) => Pulse(t, 573, 586, 606, 622);
+    static float Eject(float t) => Pulse(t, 65, 76, 99, 108) + Pulse(t, 364, 374, 390, 400);
+    static float Tuck(float t) => Pulse(t, 48, 54, 63, 74) + Pulse(t, 354, 359, 365, 372) + Pulse(t, 295, 300, 305, 315) + Pulse(t, 565, 571, 577, 585);
+    static float AimAngle(int j, float t)
+    {
+        float fan = .66f - .351f * Tuck(t) + .27f * Eject(t) + .066f * Boost(t) - .221f * Pulse(t, 122, 142, 230, 248) - .24f * Pulse(t, 413, 432, 520, 537) + .07f * Sin(t * .22f) * Open(t);
+        return -.13f + (j - 1) * fan + .021f * Sin(.09f * t - j * .6f);
+    }
+    static float Length(int j) => j == 0 ? 76 : j == 1 ? 52 : 68;
+    static V Mount(int s, float t) => Player(t) + new V(s * (23 + 16 * Open(t) + 3 * Eject(t)), -7 - 2 * Eject(t) + 1.4f * Sin(t * .11f));
+    static V Blade(int i, float t)
+    {
+        int j = i / 2, s = i % 2 * 2 - 1; float m = Lift(t, j);
+        float angle = Turn(.94f + (j - 1) * .32f, AimAngle(j, t), m); var axis = Dir(angle); axis.X *= s;
+        return Mount(s, t) + new V(s * 4, (j - 1) * 3) + axis * (Lin(j == 1 ? 25 : 35, Length(j), m) * .5f);
+    }
+    static V Home(int i, float t) => Mount(i % 2 * 2 - 1, t) + new V(1, (i / 2 - 1) * 10 - 4);
+    static V Station(int i, float t)
+    {
+        int side = i % 2 * 2 - 1, j = i / 2; var e = Target(t); float kick = 0;
+        foreach (int start in new[] { 155, 195, 234, 453, 491 }) kick += S(start + j * 4, start + 17 + j * 4, t) * (start == 195 || start == 491 ? -1.6f : 1f);
+        float angle = (j - 1) * .96f + .295f * kick + .05f * Sin(t * .085f + i); float rad = (side < 0 ? 158 : 107) + 8 * Sin(t * .075f + i * 4); return e + new V(side * Cos(angle) * rad, Sin(angle) * (119 + 6 * Cos(.04f * t + i)));
+    }
+    static V Path(int i, float t)
+    {
+        int j = i / 2; float a = Away(t, i); V home = Home(i, t), dest = Station(i, t); float bow = (j - 1) * 46 + (i % 2 == 0 ? -12 : 14); if (j == 1) bow = i % 2 == 0 ? -58 : 70;
+        if (t > 245 && t < 330 || t > 521) bow = -bow * .9f;
+        return V.Lerp(home, dest, a) + new V((i % 2 == 0 ? -65 : 16) * Sin(PI * a), bow * Sin(PI * a));
+    }
+    static IEnumerable<int> Hits() { for (int k = 39; k <= 234; k += 15) yield return k; for (int k = 352; k <= 502; k += 15) yield return k; }
+    static IEnumerable<(int at, int id)> Shots() { int n = 0; foreach (int hit in Hits()) { int j = n++ % 3; yield return (hit + 2, j * 2); yield return (hit + 7, j * 2 + 1); } }
+    static IEnumerable<(int at, int id)> Rain() { for (int k = 0; k < 6; k++) { yield return (442 + k * 12, -1); yield return (443 + k * 12, k % 3 * 2); yield return (444 + k * 12, (2 - k % 3) * 2 + 1); } }
+    static float Recoil(int i, float t) { float m = 0; foreach (var a in Shots().Concat(Rain())) if (a.id == i) m += Pulse(t - a.at, 0, 2, 2, 11); return m; }
+    static V Position(int i, float t) { V p = Path(i, t); return p + Dir(Arg(p - Target(t))) * Recoil(i, t) * (4 + 6 * Away(t, i)); }
+    static float Orient(int i, float t)
+    {
+        float a = Away(t, i); V pt = Path(i, t); float aim = Arg(Target(t) - pt); V speed = Path(i, t + 1) - Path(i, t - 1); float travel = Arg(speed);
+        float fire = 0; foreach (var a0 in Shots()) if (a0.id == i) fire += Pulse(t - a0.at, -6, -1, 3, 10);
+        return Turn(travel, aim, Max(S(.56f, .95f, a), Sat(fire)));
+    }
+}

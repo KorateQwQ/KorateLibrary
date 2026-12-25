@@ -1,0 +1,62 @@
+sealed partial class Scene
+{
+    void Wings()
+    {
+        float deploy = Open(f), rush = Boost(f), flare = Eject(f);
+        for (int s = -1; s <= 1; s += 2)
+        {
+            var center = Mount(s, f); float warm = 0; foreach (var r in rockets) if (r.side == s) warm += Pulse(f - r.start, -4, 0, 1, 8); warm = Sat(warm);
+            float yaw = AimAngle(1, f); float fan = AimAngle(2, f) - yaw; float lift = S(.23f, .94f, Open(f)); V port = center + new V(s * 7, 0);
+            DrawExhaust(port, s, yaw, fan, deploy, lift, rush, flare, warm);
+            float ax(float a) => s == 1 ? a : PI - a;
+            for (int j = 2; j >= 0; j--)
+            {
+                int id = j * 2 + (s + 1) / 2; float t = Lift(f, j); float a = Turn(ax(.94f + (j - 1) * .32f), ax(AimAngle(j, f)), t);
+                V p = Blade(id, f); float size = Lin(j == 1 ? 25 : 35, Length(j), t); float width = Lin(11, j == 0 ? 21 : j == 1 ? 13 : 18, t);
+                b.Draw(rails[j], p, null, C.White, a, new V(74, 21), new V(size / 148, width / 42), s < 0 ? SpriteEffects.FlipVertically : 0, 0);
+                if (j == 0) Glow(p + Dir(a) * 8, 40, ice, .47f, .19f, a);
+                if (j != 1) { V t0 = p + Dir(a) * size * .46f; Glow(t0, 7, ice, .64f); if (rush > .01f) { V end = t0 + Dir(a) * (25 + 11 * Sin(f * .47f + j)); Bar(end, t0, 10, Light(gold, rush), plume); Glow(t0, 29, gold, .67f * rush, .4f, a); } }
+            }
+            float sizeHub = .318f + deploy * .16f;
+            {
+                b.Draw(hub, center, null, C.White, -s * .115f, new V(22, 66), sizeHub, s < 0 ? SpriteEffects.FlipHorizontally : 0, 0);
+                Glow(center + new V(2 * s, -2), 10, mint, .8f * deploy); Glow(port, 34, gold, warm);
+            }
+        }
+    }
+    void Trails()
+    {
+        Burn(); Wings(); for (int i = 0; i < 6; i++)
+        {
+            float away = Away(f, i); V a = Path(i, f); float sp = V.Distance(Path(i, f - 1), a);
+            for (int k = 1; k <= 15; k++) { V z = Path(i, f - k * .74f); float m = 1 - k / 16f; var c = i % 2 == 0 ? ice : mint; float v = Sat((V.Distance(a, z) - .6f) * .29f) * S(0, .04f, Away(f - k * .74f, i)); if (v > .03f) { Bar(a, z, 13 * m, Light(c, m * .72f * v), streak); Bar(a, z, 1.95f * m, Light(c, m * v)); Bar(a + new V(0, 4 * m), z + new V(0, 4 * m), .68f * m, Light(snow, m * v)); } a = z; }
+            if (away < .0001f) continue;
+            float emerge = S(0, .067f, away); var p = Position(i, f); float dir = Orient(i, f); V axis = Dir(dir);
+            var nozzle = p - axis * 13; Flame(i, nozzle, dir + PI, 10 + Min(27, sp * 2), 13, emerge);
+            Sprite(drone, p, dir, .439f * emerge, C.White * emerge); var muzzle = p + axis * 14;
+            Glow(muzzle, 14, ice, .79f * emerge); Glow(muzzle, 7, snow, .93f * emerge); if (sp > 5) Shine(nozzle, 8, ice, .8f, dir);
+        }
+    }
+    void Fighter()
+    {
+        V p = Player(f); float kick = 0; foreach (int hit in Hits()) kick += Pulse(f - hit, -10, -8, -8, 0);
+        float active = Pulse(f, 7, 29, 250, 287) + Pulse(f, 320, 342, 524, 576);
+        float ang = Arg(Target(f) - p) - .11f * kick + .39f * (1 - active);
+        int arm = active > .46f ? 5 : 2;
+        void Part(Texture2D tex, int x, int y) => b.Draw(tex, p, new Rectangle(x * 40, y * 56, 40, 56), C.White, 0, new V(20, 28), 1, 0, 0);
+        Part(armor, arm, 2); Part(armor, 1, 1); Part(legs, 0, 5); Part(armor, 0, 0); Part(helmet, 0, 0);
+        b.Draw(gun, p + new V(-2 - 3 * kick, -2), null, C.White, ang, new V(5, 9), .81f, 0, 0);
+        Part(armor, arm, 0); Part(armor, 0, 1);
+    }
+    void Enemy()
+    {
+        V p = Target(f); float flinch = 0; foreach (int hit in Hits()) flinch += Pulse(f - hit, 0, 1, 1, 8); p.X += flinch * 3;
+        float alert = Pulse(f, 36, 64, 253, 291) + Pulse(f, 353, 380, 523, 566); Glow(p, 165, pink, .15f); Ring(p, 37 + alert * 5, .58f, Light(pink, .45f));
+        for (int k = 0; k < 6; k++)
+        {
+            float a = k * PI / 3 + f * .012f; var v = Dir(a); float r = 33 + 3 * Sin(.064f * f + k) + alert * 6 + flinch * 3;
+            Arc(p, r + 11, a - .26f, .48f, .51f, Light(pink, .8f)); Sprite(fin, p + v * r, a, .72f, C.White); Glow(p + v * (r - 7), 13, pink, .65f);
+        }
+        Sprite(core, p, -f * .011f, .9f, C.White); Glow(p, 41, pink, .47f); Shine(p, 13, gold, .58f, f * .01f);
+    }
+}

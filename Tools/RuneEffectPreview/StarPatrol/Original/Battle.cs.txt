@@ -1,0 +1,87 @@
+sealed partial class Scene
+{
+    void HitFlash(V p, float ang, float age, int seed, float size, C col)
+    {
+        if (age < 0 || age > 22) return; float a = Sat(1 - age / 10), v = Sat(1 - age / 20); Glow(p, size * 81, col, a * .8f); Shine(p, 29 * a * size, snow, a, ang + .56f); Glow(p, 110 * a * size, col, .57f * a, .074f, ang);
+        if (a > 0) Ring(p, size * (9 + 29 * (1 - a * a)), a * 1.5f, Light(col, a * .87f), .5f, ang);
+        for (int n = 0; n < 15; n++)
+        {
+            int id = seed * 37 + n; float u = Sat(age / (10 + Rand(id) * 12)); var axis = Dir(ang + (Rand(id + 131) - .5f) * (n % 2 == 0 ? 3.2f : Tau)); V pos = p + axis * ((1 - Pow(1 - u, 2)) * (19 + 49 * Rand(id + 37)) * size) + new V(0, 13 * u * u); var tint = n % 3 == 0 ? gold : col;
+            Bar(pos - axis * (1 - u) * 17 * size, pos, (1 - u) * 3.4f, Light(tint, 1 - u), plume); Glow(pos, 6 * (1 - u), tint, 1 - u);
+        }
+    }
+    void Projectile(V start, V end, float age, int seed, C col, bool main = false)
+    {
+        float dist = V.Distance(end, start); float flight = main ? 10 : Max(4, dist / 31); float a = Arg(end - start); V dir = Dir(a); float flash = Sat(1 - age / 6);
+        Glow(start, 47 * flash, col, flash); Shine(start, 15 * flash, col, 1, a); if (age < 6) Ring(start + dir * age * 2, 3 + age * 1.4f, .83f, Light(col, flash), .34f, a + PI / 2);
+        if (age < flight + 4)
+        {
+            float q = Sat(age / flight); var head = V.Lerp(start, end, q); var tail = V.Lerp(start, end, Sat((age - 3.7f) / flight)); var len = Min(56, dist * q); float fade = 1 - S(flight, flight + 4, age);
+            Bar(start, head, .55f, Light(col, .25f * fade)); Bar(tail, head, 10, Light(col, .9f * fade), plume); Bar(tail, head, 2.7f, Light(snow, .96f * fade), plume); Glow(head, 27, col, .85f * fade); Glow(head, 19, snow, fade, .24f, a);
+            if (!main) Bar(head - dir * len * .51f, head, 1.1f, Light(snow, fade));
+        }
+        HitFlash(end, a, age - flight, seed, main ? .79f : .98f, col);
+    }
+    void Salvo()
+    {
+        foreach (int hit in Hits()) { float age = f - hit + 10; if (age < 0 || age > 34) continue; var p = Player(hit - 10); V end = Target(hit); var axis = Dir(Arg(end - p)); Projectile(p + axis * 33 + new V(0, -4), end - axis * 9, age, hit, gold, true); }
+        foreach (var (at, id) in Shots())
+        {
+            float age = f - at; if (age < 0 || age > 46) continue; var src = Position(id, at); if (id % 2 == 0) src.Y -= 26 * (1 - S(.01f, .18f, Away(at, id))); float dt = V.Distance(Target(at), src) / 31; var d = Target(at + dt) + Dir(at * 2.4f) * 10; V dir = Dir(Arg(d - src)); var muzzle = src + V.Lerp(new V(0, 4) + dir * 7, dir * 15, Away(at, id));
+            if (Away(at, id) > .75f) { float power = Sat(1 - age / 10); if (power > 0) { Beam(muzzle, d, 2.25f * power, ice, power); Glow(muzzle, 39, ice, power); Shine(muzzle, 22 * power, snow, power, Arg(dir)); for (int k = 0; k < 2; k++) { var v = muzzle + dir * (age * 2 + 9 * k); Arc(v, 6 + age, age * .28f + k, 4.9f, power, Light(ice, power), .4f, Arg(dir)); } } HitFlash(d - dir * 12, Arg(dir), age, at, .86f, ice); }
+            else Projectile(muzzle, d - dir * 12, age, at, id % 2 == 0 ? ice : mint);
+        }
+        foreach (var (at, id) in Rain())
+        {
+            float age = f - at; if (age < -10 || age > 22) continue; V start = id < 0 ? new V(398 + (at - 442) * 2.17f, -15) : Position(id, at); V p = Target(at); var d = Dir(Arg(p - start)); float a = Arg(d); var col = id < 0 ? violet : id % 2 == 0 ? new C(31, 158, 255) : new C(75, 200, 255);
+            if (id >= 0) start += d * 15;
+            if (age < 0) { float s = Sat(1 + age * .1f); var q = id < 0 ? start + d * 46 : Position(id, f) + Dir(Orient(id, f)) * 15; Glow(q, 54 * s, col, .96f * s); Shine(q, 15 * s, snow, s); Glow(q, 15 * s, snow, 1); Ring(q, 5 - age, 1, Light(col, s), .48f, a); Arc(q, 20 + age * .45f, f * .24f, 3.67f, .98f, Light(ice, .9f * s)); Bar(q, p, .58f, Light(col, .48f * s)); continue; }
+            float m = Pow(Sat(1 - age / 10), 1.35f); if (m > 0)
+            {
+                V end = p + d * (id < 0 ? 337 : 252); Beam(start, p, 2.79f * m, col, m); Beam(p, end, 1.8f * m, col, m * .52f); Glow(start, 84, col, m, .5f, a); Shine(start, 32 * m, col, m, a); for (int k = -1; k <= 1; k += 2) { var off = Dir(a + PI / 2) * k * (3 + age * .89f); Bar(start + off, end + off, .74f, Light(col, m * .67f)); }
+                for (int q = 0; q < 3; q++) { V center = start + d * (age * 3 + q * 10); Arc(center, 8 + age * 1.6f - q, age * .29f + q * 2, 5.37f, m * 1.65f, Light(col, m), .35f, a); }
+            }
+            HitFlash(p, a, age, at, 1.04f, col);
+        }
+    }
+    float close; void Camera(float frame)
+    {
+        f = frame; close = 1 - Pulse(f, 81, 130, 276, 314) - Pulse(f, 371, 414, 550, 585);
+        zoom = .964f + .816f * close - .185f * Eject(f) * close - .14f * Boost(f);
+        eye = V.Lerp(new V(320, 180), Player(f) + new V(0, -3 - 10 * Open(f) - 8 * Eject(f)), close); float kick = 0; foreach (var (at, id) in Rain()) kick += Sat(1 - Abs(f - at) / 3); eye += new V(Sin(3 * f), Cos(2.41f * f)) * kick * 1.24f;
+    }
+    public void Check()
+    {
+        float edge = 999, space = 999; int frame = 0; foreach (var r in rockets) Console.WriteLine($"Rocket {r.start} to {r.Hit}. Distance {V.Distance(Target(r.Hit), r.trail[^1])}"); for (int t = 0; t < 660; t++)
+        {
+            Camera(t); for (int i = 0; i < 6; i++)
+            {
+                var p = (Position(i, t) - eye) * zoom; var margin = Min(320 - Abs(p.X), 180 - Abs(p.Y)); if (margin < edge && Away(t, i) > .01f) { frame = t; edge = margin; }
+                if (Away(t, i) > .99f) for (int j = 0; j < i; j++) if (Away(t, j) > .99f) space = Min(space, V.Distance(Position(i, t), Position(j, t)));
+            }
+        }
+        Console.WriteLine($"Minimum center to edge {edge:F1} @ {frame}. Station separation {space:F1}. Shots {Shots().Count()}. Pulses {Rain().Count()}.");
+        if (rockets.Count != 12 || rockets.Any(r => V.Distance(Target(r.Hit), r.trail[^1]) > 17f))
+            throw new InvalidOperationException("追踪弹批次或落点偏离原版演示。");
+        if (edge < 0 || space < 30 || Shots().Count() != 50 || Rain().Count() != 18)
+            throw new InvalidOperationException("原版演示的镜头、机位或射击次数超出预期。");
+    }
+    public void Paint(float frame)
+    {
+        Camera(frame);
+        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, null, null, Matrix.CreateScale(3f));
+        var offset = (new V(320, 180) - eye) * .13f - new V(46 * Pulse(f, 577, 617, 619, 659), 0); Sprite(sky, new V(320, 180) + offset, 0, 1 + .09f * close, new C(212, 222, 239));
+        b.End(); var mat = Matrix.CreateTranslation(-eye.X, -eye.Y, 0) * Matrix.CreateScale(zoom * 3) * Matrix.CreateTranslation(960, 540, 0);
+        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, null, null, mat);
+        for (int i = 0; i < 110; i++) { float a = Rand(i) * 670; float h = Tau * f / 660; V p = new V(a + 8 * Sin(h + i), Rand(552 + i) * 360 + Sin(h * 2 + i) * 8); float q = Pow(.5f + .5f * Sin(5 * h + 53 * i), 3); Shine(p, 1 + 3 * q, i % 3 == 0 ? gold : ice, q * .8f); }
+        float rush = Boost(f); if (rush > 0)
+        {
+            for (int n = 0; n < 88; n++)
+            {
+                float z = (Rand(n + 181) + f * (.032f + .029f * Rand(n + 249))) % 1;
+                V pos = eye + new V(247 - z * 512, (Rand(n + 12) - .5f) * 242); float a = rush * Sin(z * PI); Bar(pos, pos + new V(18 + Rand(n) * 61, 1), 1.38f * a, Light(n % 5 == 0 ? gold : ice, a * .57f), plume);
+            }
+        }
+        Enemy(); Trails(); Fighter(); Salvo(); DrawMissiles(); b.End();
+    }
+}

@@ -1,0 +1,58 @@
+sealed partial class Scene
+{
+    sealed record Missile(int start, int side, List<V> trail) { public int Hit => start + trail.Count - 1; }
+    readonly List<Missile> rockets = new();
+    void BuildMissiles()
+    {
+        foreach (int start in new[] { 76, 374 }) for (int n = 0; n < 6; n++)
+        {
+            int s = n % 2 * 2 - 1, j = n / 2, t = start + n * (start < 100 ? 4 : 3); V p = Mount(s, t) + new V(s * 19, j == 1 ? 4 : -9);
+            float angle = s < 0 ? -2.49f + j * .285f : -1.33f + j * .34f; float turn = .091f + .017f * j;
+            var points = new List<V> { p }; for (int a = 1; a <= 105; a++)
+            {
+                var dest = Target(t + a); var displacement = dest - p;
+                float wanted = Arg(displacement); float ad = Atan2(Sin(wanted - angle), Cos(wanted - angle));
+                float limit = turn * S(3, 13, a); angle += Math.Clamp(ad, -limit, limit);
+                float speed = 3.8f + S(8, 36, a) * (5.55f + j * .6f);
+                if (p.Y < 55 && angle < -.2f) angle = Turn(angle, 0, .195f);
+                if (displacement.Length() < speed + 17) { points.Add(p + displacement * .43f); break; }
+                p += Dir(angle) * speed; points.Add(p);
+            }
+            rockets.Add(new(t, s, points));
+        }
+    }
+    void DrawMissiles()
+    {
+        int idx = 0; foreach (var r in rockets)
+        {
+            idx++; float age = f - r.start; int last = r.trail.Count - 1;
+            if (age < -5 || age > last + 27) continue;
+            V At(float t) { t = Math.Clamp(t, 0, last); int floor = (int)t; return V.Lerp(r.trail[floor], r.trail[Math.Min(floor + 1, last)], t - floor); }
+            V start = At(0); float burst = Pulse(age, -5, 0, 2, 12);
+            Glow(start, 61, gold, burst * .74f); Shine(start, 21 * burst, gold, burst); if (age < 0) continue;
+            for (int j = 1; j <= 29; j++)
+            {
+                float t = age - j * .94f; if (t <= 0 || t > last) continue; V p = At(t), q = At(t + .97f); float m = 1 - j / 30f;
+                var color = C.Lerp(new C(96, 131, 207), new C(255, 117, 47), m);
+                Bar(p, q, 11 * m + 1, Light(color, m * .49f), streak); Bar(p, q, 1.74f * m, Light(C.Lerp(ice, gold, m), m * .92f));
+                if (j % 3 == 0) Glow(p, 9, color, m * .19f);
+            }
+            V pt = At(age); float a = Arg(At(age + .55f) - At(age - 1));
+            if (age < last)
+            {
+                V dir = Dir(a); V end = pt - dir * 7; float l = 17 + 6 * Sin(age * 1.31f); Glow(end, 32, gold, .8f);
+                Bar(end - dir * l, end, 12, Light(new C(255, 108, 22), 1), plume); Bar(end - dir * l * .84f, end, 6, Light(snow, 1), plume);
+                Sprite(missile, pt, a, .47f, C.White); Glow(pt, 15, gold, .44f); Shine(end, 5, snow, .96f, a);
+            }
+            else
+            {
+                float h = age - last; V end = At(last); float rot = Arg(end - At(last - 1)); HitFlash(end, rot, h, r.start, 1.31f, gold);
+                float k = Sat(1 - h / 21); Glow(end, 118, new C(250, 93, 22), k * k * .63f); if (k > 0)
+                {
+                    Ring(end, 11 + 39 * (1 - k * k), 1.89f * k, Light(gold, k * k));
+                    for (int u = 0; u < 8; u++) { float rad = Rand(r.start + u); var pos = end + Dir(u * 2.4f) * (1 - k * k) * (17 + rad * 20); Glow(pos, (1 - k) * 48, new C(255, 81, 26), k * .85f); }
+                }
+            }
+        }
+    }
+}
