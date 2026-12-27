@@ -2,7 +2,7 @@
 import {readFileSync} from 'node:fs';
 import {readProject} from './sync.mjs';
 import {stageDps} from './server.mjs';
-import {builds,catalog,equipment,jobs,moonProfile,sample,scenario,sets} from './estimate.mjs';
+import {builds,catalog,equipment,jobs,moonProfile,patrolModelNote,sample,scenario,sets} from './estimate.mjs';
 
 import {weapons,scenes} from './vanilla.mjs';
 import {meta,samples} from './vanillaData.mjs';
@@ -21,6 +21,7 @@ function profile(job,name,budget) {
   return {...defaults,job,budget,...moonProfile(job,undefined,scene),...conditions[name]};
 }
 console.log('原版离线单体 | tML',meta.version,meta.runs+' 轮 × '+meta.seconds+' 秒 | 五格 / 六格 / 六格高增益');
+console.log(patrolModelNote);
 for (const [job,list] of Object.entries(weapons)) for (const [key,label] of Object.entries(list)) {
   for (const scene of ['still','fast']) {
     const path=key+'/'+scene+'/';

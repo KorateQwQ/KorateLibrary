@@ -1,0 +1,125 @@
+// 独立深度层。像素面甲、机械骨架和星轴共用铰链与透视，网格见 WingMesh。
+sealed partial class PatrolRig
+{
+    static float Lens => 350;
+
+    sealed partial class WingVolume : IDisposable
+    {
+        enum Paint { Atlas, Border, Trim, Violet, Steel, Shadow, Silver }
+        readonly record struct Quad(Vector3 A, Vector3 B, Vector3 C0, Vector3 D, Vector3 Normal, Paint Paint, C Ink);
+        readonly record struct Shell(Blade Part, Quad[] Faces);
+        readonly Shell[] shells;
+        readonly BasicEffect solid;
+        readonly RenderTarget2D target;
+        readonly VertexPositionColor[] vertices;
+        static int Width => 288;
+        static int Height => 192;
+        static float HullDepth => 1f;
+        // 只把星徽置于本翼铰链上方，不改变透视尺寸，也不越过另一侧的近翼。
+        static float HubClearance => 16;
+        static C Palette(Quad face) => face.Paint switch {
+            Paint.Atlas => face.Ink, Paint.Border => new(42, 34, 78), Paint.Trim => new(136, 197, 253),
+            Paint.Violet => new(122, 84, 209), Paint.Silver => new(227, 224, 255),
+            Paint.Steel => new(169, 159, 224), Paint.Shadow => new(71, 53, 123),
+            _ => throw new ArgumentOutOfRangeException(nameof(face))
+        };
+        static float Ambient => .72f;
+        static float Diffuse => .47f;
+        static float Gloss => 18;
+        static float FarDim => .14f;
+        static Vector3 Key => Vector3.Normalize(new Vector3(-.35f, -.77f, .56f));
+        static Vector3 Highlight => new(.12f,.15f,.21f);
+
+        public WingVolume(Texture2D atlas, Blade[] pieces, int step)
+        {
+            var colors = new C[atlas.Width * atlas.Height];
+            atlas.GetData(colors);
+            shells = pieces.Select(part => new Shell(part, Build(part, colors, atlas.Width, step))).ToArray();
+            vertices = new VertexPositionColor[shells.Sum(s => s.Faces.Length) * 6 * 2];
+            target = new(atlas.GraphicsDevice, Width, Height, false, SurfaceFormat.Color, DepthFormat.Depth24);
+            solid = new(atlas.GraphicsDevice) {
+                World = Matrix.Identity, View = Matrix.Identity,
+                Projection = Matrix.CreateOrthographicOffCenter(0, Width, Height, 0, -256, 256),
+                VertexColorEnabled = true, TextureEnabled = false, LightingEnabled = false
+            };
+        }
+
+        static C Shade(Quad face, Vector3 normal, Wing wing)
+        {
+            C c = Palette(face);
+            if (face.Paint == Paint.Trim) return c;
+            normal.X *= wing.Side;
+            float diffuse = Max(0, Vector3.Dot(normal, Key));
+            float light = Ambient + Diffuse * diffuse;
+            float glint = Pow(Max(0, Vector3.Dot(normal, Vector3.Normalize(Key + Vector3.UnitZ))), Gloss);
+            float shade = Lin(1, light, Sat((Abs(wing.Yaw)+Abs(wing.Bank))*2)) * (1 - FarDim*wing.Far);
+            return new C(c.ToVector3()*shade + Highlight*glint);
+        }
+        static float Sat(float x) => Math.Clamp(x, 0, 1);
+        static float Lin(float a, float b, float u) => MathHelper.Lerp(a,b,u);
+
+        int Append(Wing w, V origin, int n)
+        {
+            foreach (var shell in shells)
+            {
+                Blade part = shell.Part;
+                bool star = part.Slot == Slot.Hub;
+                float depth = w.Depth + (star ? HubClearance : 0);
+                Matrix local = Matrix.CreateScale(1, 1, HullDepth) * part.Transform(w);
+                Matrix normals = Matrix.Transpose(Matrix.Invert(local));
+                Vector3 Point(Vector3 v)
+                {
+                    Vector3 p = Vector3.Transform(v, local);
+                    return new(w.Center - origin + w.Project(p), depth + p.Z);
+                }
+                foreach (var face in shell.Faces)
+                {
+                    C color = star ? face.Ink : Shade(face, Vector3.Normalize(Vector3.TransformNormal(face.Normal, normals)), w);
+                    var a = new VertexPositionColor(Point(face.A), color);
+                    var c = new VertexPositionColor(Point(face.C0), color);
+                    vertices[n++] = a;
+                    vertices[n++] = new(Point(face.B), color);
+                    vertices[n++] = c;
+                    if (face.D != face.C0)
+                    {
+                        vertices[n++] = a;
+                        vertices[n++] = c;
+                        vertices[n++] = new(Point(face.D), color);
+                    }
+                }
+            }
+            return n;
+        }
+
+        // 深度只属于这对翼甲，不读写场景深度。宿主已经开好延迟 PointClamp 批次。
+        public void Draw(SpriteBatch batch, Wing[] wings)
+        {
+            V origin = (wings[0].Center + wings[^1].Center - new V(target.Width, target.Height)) * .5f;
+            origin = new V(Round(origin.X), Round(origin.Y));
+            int n = 0;
+            foreach (Wing wing in wings) n = Append(wing, origin, n);
+            var device = batch.GraphicsDevice;
+            var previous = device.GetRenderTargets();
+            var blend = device.BlendState;
+            var depth = device.DepthStencilState;
+            var raster = device.RasterizerState;
+            var viewport = device.Viewport;
+            var scissor = device.ScissorRectangle;
+            device.SetRenderTarget(target);
+            device.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, C.Transparent, 1, 0);
+            device.BlendState = BlendState.Opaque;
+            device.DepthStencilState = DepthStencilState.Default;
+            device.RasterizerState = RasterizerState.CullNone;
+            solid.CurrentTechnique.Passes[0].Apply();
+            device.DrawUserPrimitives(PrimitiveType.TriangleList, vertices, 0, n/3);
+            device.SetRenderTargets(previous);
+            device.Viewport = viewport;
+            device.ScissorRectangle = scissor;
+            device.BlendState = blend;
+            device.DepthStencilState = depth;
+            device.RasterizerState = raster;
+            batch.Draw(target, origin, C.White);
+        }
+        public void Dispose() { target.Dispose(); solid.Dispose(); }
+    }
+}

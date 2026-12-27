@@ -2,13 +2,19 @@
 
 双击 [启动实时预览.cmd](启动实时预览.cmd)，浏览器会打开[本机预览](http://127.0.0.1:53174/)，默认播放「腐化 · 噬魔虫群」。右下角显示「FNA 实时渲染」与每秒实际更新的画面数。也可以直接看[黑日](http://127.0.0.1:53174/#blackSun)。
 
-[巡星开发素材与复现](StarPatrol/README.md)包含白紫像素部件、浮游炮翻滚图集和旧版动态喷焰源码。独立运行，暂未加入网页。
+直接打开[棱彩 · 巡星](http://127.0.0.1:53174/#starPatrol)。建议用 2× 看完整编队，4× 分看主翼、点射、齐射、绕顶和推进。[设定图与复现](StarPatrol/README.md)保留白紫像素部件、浮游炮翻滚图集和独立旧版演出。
+
+[巡星 · 飞行](http://127.0.0.1:53174/#starPatrolFlight) 单独演示翅膀移动，不带武器和靶。2× 看起降路径，4× 自动跟随玩家，拖动可调整跟随位置。
+
+[棱彩 · 虹冕](http://127.0.0.1:53174/#prismCrown) 是法师毕业铭牌的动态设计稿。展翼、单挂、折光、折射、雪崩和串联共用一条时间轴。1× 看全场，2× 看圆镜至主门的光路，4× 检查镜面。
+
+[棱彩 · 万仞](http://127.0.0.1:53174/#swordCourt) 是战士毕业棱彩的御剑设计稿。直达链接以 2× 开场；4× 跟随角色与锁定点，适合看护手、上下穿刺和终斩错位。[节奏与检查方法](#棱彩--万仞)
 
 ## 实时预览
 
-使用 Node.js、.NET 8 SDK、ASP.NET Core 8 运行时和本机 Terraria、tModLoader 资源。无需启动游戏或预先导帧。启动脚本会复用已运行的服务。服务只监听 127.0.0.1，关闭所有实时页 30 分钟后自动退出。日志位于 KL 的 `.vissandbox/rune-effect-live/server.log`。生成物均在打包排除目录。
+使用 Node.js、.NET 8 SDK、ASP.NET Core 8 运行时和本机 Terraria、tModLoader 资源。无需启动游戏或预先导帧。日常只用 `启动实时预览.cmd`（53174）。启动时会比对[绘制源码及资源](liveInputs.mjs)与运行中服务的版本；一致才复用，否则自动重新编译并重启。已打开的旧页需要刷新。`重建预览.cmd` 和 `index.html` 是离线导帧入口，不会更新实时服务。服务只监听 127.0.0.1，关闭所有实时页 30 分钟后自动退出。日志位于 KL 的 `.vissandbox/rune-effect-live/server.log`。生成物均在打包排除目录。
 
-在 KL 根目录执行以下命令。第一条启动后台服务，第二条用于修改 C# 或替换 XNB 后重新编译并重启，随后刷新页面。第三条用本机 Playwright 和 Chrome 做实时回归。只改网页时刷新即可。
+在 KL 根目录执行以下命令。第一条按需启动或更新后台服务；第二条无条件重启，例如更换本机 Terraria 资源或 tModLoader 安装后使用。第三条用本机 Playwright 和 Chrome 做实时回归。只改网页时刷新即可。
 
 ~~~powershell
 node Tools/RuneEffectPreview/start.mjs
@@ -24,7 +30,7 @@ node Tools/RuneEffectPreview/check.cjs --live
 
 ## 看演出
 
-- 「特效与演出」切换噬魔虫群、[棱彩 · 黑日](index.html#blackSun) 与铭牌悬浮。噬魔虫群可切换猪鲨、石巨人、毁灭者。黑日从头顶向右贯穿画面，主演出 2 秒，计入余烬共 2.6 秒。
+- 「特效与演出」切换噬魔虫群、[棱彩 · 黑日](index.html#blackSun)、铭牌悬浮、[棱彩 · 巡星](index.html#starPatrol)和[巡星 · 飞行](index.html#starPatrolFlight)。噬魔虫群可切换猪鲨、石巨人、毁灭者。黑日从头顶向右贯穿画面，主演出 2 秒，计入余烬共 2.6 秒。
 - 「镜头」默认 1×，视野为 1920×1024 世界像素。2× 保留首版虫群的 960×512 取景，4× 查看 480×256 的局部。2×、4× 均可拖动画面。切换镜头保留时间和播放速度，切换片段、敌人或演出保留倍率。重置恢复 1×。
 - 当前魔力 100、150、200 分别吞噬 20、30、40 点，孵出 2、3、4 只。切换目标、魔力或背景保留时间位置和播放状态。
 - 「完整」包含 6 秒虫群和 0.4 秒碎鳞余迹。「轮咬」截取前两轮，可以看到同一只虫横冲穿过目标、掉头、反向回咬。「孵化」「退场」可单独对照。时间从所选片段起点计算，帧号始终从完整演出的第 0 帧起算。
@@ -44,6 +50,66 @@ node Tools/RuneEffectPreview/check.cjs
 ~~~
 
 第一条只导出诊断 PNG 到 probe。第二条构建独立 FNA 宿主，导出 frames 下的图集和清单，并生成 [单文件 HTML](../../.vissandbox/rune-effect-preview/肉鸽特效预览.html)。只改网页时可以单独用第三条更新单文件版。最后一条可选，需要 Node 能解析 playwright 包并已安装 Chrome，截图在 checks 下。离线观看无需运行服务、安装 Playwright 或启动游戏。
+
+## 棱彩 · 万仞
+
+名字暂定。只有[本机实时预览](http://127.0.0.1:53174/#swordCourt)，未注册正式铭牌、伤害或飞行能力。十把剑在背后一侧排成单翼，脚下另有一把，只读已有的飞行状态。[直接循环剑阵](http://127.0.0.1:53174/?shot=剑阵#swordCourt)以 1× 全景开场。直接选片段时仍从完整排程还原现场，2× 看位置关系，4× 跟拍，空格暂停后用左右键检查连续帧。
+
+| 片段 | 观察位置（60 帧/秒，帧号从 0 开始） |
+| --- | --- |
+| 剑翼、御剑 | 0 帧看背侧五长五短交错的剑羽，60 帧起飞，103 帧看脚下剑和两缕尾迹；背剑离体后继续踏剑。 |
+| 天坠 | 150 帧起每 5 帧一把。首剑向上加速，159 帧完全离开上沿，在目标上方从画外切入，168 帧刺穿，护手后的长尾沿剑轴收尖。出击和贯穿不淡出；185–195 帧在背后的剑翼位置渐显，不从下沿回飞。 |
+| 穿斩 | 战斗第 5 秒（450 帧）起，每 7 帧一剑从背后出击。近侧短弧直切，远侧分上下两路绕入。491–529 帧看各方位交错围斩；启动检查以命中前 3 帧的剑尖位置核对整轮来向。突进 10 帧，每刀 14 帧，两刀之间顺势转弯 9 帧。首剑 467、490 帧命中，497–517 帧沿弧线飞回移动中的翼位。末剑看 560–580 帧。剑身全程可见，中途失去目标也从当前位置飞回。十剑共 20 刀，580 帧续接天坠。[刀面](SwordCourt/Crescent.cs.txt)前宽后尖，换向与回飞不画弹道。 |
+| 聚剑下劈 | 750 帧十剑升空，765 帧从画外聚束入场，771–779 帧向上回提。四帧加速劈下，783 帧命中，继续沿竖痕下冲，逐帧减速，791 帧在痕底刹停。竖痕长 871 px，下端固定，上端用 21 帧向下收短 20%，截面用 24 帧收细至零。两者从命中起按二次缓出先快后慢，795 帧剩 1/4 宽，不淡出。 |
+| 旋转展开 | 791–825 帧从痕底抬升，剑尖朝下，边旋转边向外散开。808 帧走到一半，825 帧达到完整半径。阵位每帧逆时针转 1.5°，出击时空位继续转，回剑追上自己的阵位。 |
+| 剑阵追斩 | 852 帧首剑转向，860–868 帧反抽，871 帧命中，876 帧到裂口末端。877–888 帧剑尖和护手沿原刀痕直冲减速，889 帧才开始侧转。十剑依次接刀，前一剑仍在前冲时下一剑已切入。看 903–914 帧靶折返：[阵位随靶，剑离阵追击](SwordCourt/CourtMotion.cs.txt)，过靶后剑的惯性段和[裂口、回锋、碎光](SwordCourt/Severance.cs.txt)不再被阵位拖走。 |
+| 连斩衔接与终斩 | 925、931、938、945 帧看第 9 至 12 刀连续命中，952、958、963 帧逐渐加密。主剑在上一刀出刃时完成反抽，971 帧命中，976 帧裂口完全展开。977–988 帧主剑沿裂口向右上方冲出，989 帧起绕下转身；裂口只收细、褪色，两端不回缩。 |
+| 收阵与归翼 | 1012 帧主剑回阵，十剑从各自阵位沿穿斩的返航弧线飞回，1022 帧看回飞中段，1032 帧贴合移动中的背翼。全程只画剑本体，不交叉淡入淡出。 |
+| 完整 | 两招同时到期先开阵，1033 帧补穿斩。下一轮在 1050 帧到期，首剑归翼后于 1100 帧出击，后排仍走完上一轮的双斩和回飞。冷却仍从到期帧算。1230 帧停攻，1268 帧落地。 |
+
+[战斗状态](SwordCourt/SwordDance.cs.txt)按完整取景高度确定天坠行程，逐拍接收角色、朝向、飞行标记和可空目标中心；[演示宿主](SwordCourt/CourtScene.cs.txt)负责假靶、轨迹、回放、贴图预乘和 KL 合成。正式接入时替换演示输入，对应目标的前后分别画[远近半阵](SwordCourt/Severance.cs.txt)，按实际目标帧、翻转和变换适配[裂面折射](SwordCourt/Refraction.cs.txt)。普通剑光、踏剑与近阵共享一次 Bloom，角色最后绘制。[银白剑母版](SwordCourt/Blade.svg)、[楔形刀面、白锋与晶面折光](SwordCourt/Sweep.svg)由[生成器](SwordCourt/bake.py)烘焙为 [Glass.png](SwordCourt/Glass.png)（1024×1024 直通 RGBA），不含演出序列。[参考图](SwordCourt/Reference/)中 12、13 是刀光参考，16、17 只参考分层和楔形映射，18 是旧版粗尾反例。
+
+在 KL 根目录运行。只有改剑图或光学截面时才需第一条（Pillow、resvg_py）。服务启动检查出剑次序、双斩折角、移动归翼、中断收剑、穿靶、同拍优先级和脚下剑。剑阵另测贯穿刹车、抬升时的实际阵心与半径、全程公转、逐剑反抽、直冲减速、剑尖和护手相对刀痕的侧移与剑身转角、回飞朝向、高速折返和逐拍瞬移。首剑突进至终斩完全展开之间，每帧必须有剑在突进或切割，不把蓄力、惯性、回飞和残光算作接刀。最后一条用 Chrome 和 Playwright 测实际网页，检查片段直达、停帧、切换、原速显示、边缘截断和倒放一致性。只留静态 PNG，输出到 `.vissandbox/sword-court/checks/`。可用 `--dark`、`--light` 或 `--frames=783,787,791,808,825,892,1012,1022,1032` 对照。`--dark` 另存[六格静态对照](../../.vissandbox/sword-court/万仞-关键帧.png)。
+
+~~~powershell
+python -B Tools/RuneEffectPreview/SwordCourt/bake.py
+node Tools/RuneEffectPreview/start.mjs
+node Tools/RuneEffectPreview/SwordCourt/check.cjs --play
+~~~
+
+## 棱彩 · 虹冕
+
+[展翼与回收慢放](PrismCrown/Reference/WingSweep.gif) · [第 67、72、76 帧对照](PrismCrown/Reference/WingSweep.png)。左侧为原版，右侧为曲面光羽。[光翼](PrismCrown/PrismLight.cs.txt)的上羽、下羽与游羽分别控制转角、侧倾和弧深，六条收尖羽棱使用原图集的线条横截面。过肩时不再随投影宽度淡出。完全展开和横飞收定沿用原来的羽纹、透明度和投影。
+
+`node Tools/RuneEffectPreview/check.cjs --live --fan` 也检查展翼原速播放、71–74 与 1264–1267 帧的远翼覆盖和反向定位。在实时预览运行时，`node Tools/RuneEffectPreview/PrismCrown/share.mjs --wings` 用 FFmpeg 按原生像素截取 0–104 帧及最后 61 帧，依次保存到 `.vissandbox/prism-crown/wings/`，加 `--light` 检查浅底。连续帧仅供对照，不参与网页播放。
+
+旧的[折射链接](http://127.0.0.1:53174/#prismFan)直接选中虹冕的折射片段，不再注册第二个演出。下表使用完整时间轴的帧号。`share.mjs --fan` 单独导出折射时仍使用片段内帧号。
+
+虹冕使用 1920×1024 的完整画幅。旧版仅渲染中央 960×512，即使加长光束也会在内框截断。用 `node Tools/RuneEffectPreview/check.cjs --live --fan` 检查单入口、片段切换、原速播放、回看一致性及 1× 第 525 帧的六处出屏亮区。
+
+[多边形镜面](PrismCrown/PolygonLens.cs.txt) 复用折光双门的玻璃、花边、光瞳和双层游弧。[光锥与入射圆镜](PrismCrown/RefractionFan.cs.txt) 读取光路快照和年龄；[折射片段](PrismCrown/FanScene.cs.txt) 提供五个移动靶。启动实时服务后用 `node Tools/RuneEffectPreview/PrismCrown/share.mjs --fan --movie --valley` 导出折射到 `.vissandbox/prism-fan/share/`。
+
+只在预览里模拟武器命中、暴击及积雪，不替换黑日，不接入正式装备、伤害或触发。暗影套、红宝石法杖和腐化敌群按原版尺寸绘制。光翼只属于玩家。背环显示积雪和触发闪光，单挂在命中时取一次玩家位置。镜面自行出光，不需要法杖或背环向它供光。
+
+| 片段 | 检查重点 |
+| --- | --- |
+| 展翼、单挂 | 玩家起飞、横移、制动。第 118、154、190 帧命中后在身后上方开镜。第 123 帧第一发穿过两靶向画外延伸，130 帧起断成多段，碎粒离轴。 |
+| 折光 | 第 234 帧暴击，[双门](PrismCrown/RefractionGate.cs.txt)跟随目标反向加速旋转。第 263 帧左右外侧小圆镜同时向内射出细光，各前进 82 px，266 帧穿门后放大为粗光柱，279 帧起断裂。第二次暴击在 336 帧。 |
+| 折射 | 第 469 帧背镜起射，472 帧穿三角门，483 帧开始分束，542 帧完全展开，604 帧保持开度断光。515、525、536 帧对照旋转，525–528 帧看亮带沿白芯向外移动。 |
+| 雪崩 | 第 812 帧积满八层，玩家身旁展开一扇五边门。824 帧圆镜射入，828–882 帧连续喷出 149 枚飞弹。68° 扇面内分区取角，直飞 5–7 帧再逐帧追踪[猪鲨](PrismCrown/FishronChase.cs.txt)。844、856、868 帧对照上冲、俯冲和折返。 |
+| 串联 | 第 1094 帧暴击并积满，1126 帧双门爆发，1139 帧断光时接上身旁的五边门，至 1204 帧连续喷出 238 枚飞弹，猪鲨反向冲刺。 |
+
+三角门、五边门和双门都使用 `CrownBeam.MirrorGap`。固定主门与出射轴，只缩短圆镜入射段。雪崩每十枚匀去一枚，不缩短齐射时间；启动检查逐发核对命中位置、猪鲨纵移和余波回收。
+
+[场景](PrismCrown/CrownScene.cs.txt)模拟战斗、移动靶和跳帧重放，启动时检查两靶贯穿、连暴分离、积雪、镜距、出镜扇面、直飞后 180° 折返、两组追踪命中及余波回收。[触发与快照](PrismCrown/CrownResponse.cs.txt)保存每次出光的世界坐标；[镜阵](PrismCrown/PrismField.cs.txt)为[光路](PrismCrown/OpticalRoute.cs.txt)和[飞弹与光柱](PrismCrown/LightAttack.cs.txt)提供相同的镜位和出弹点。[断光](PrismCrown/LightFracture.cs.txt)作用于贯穿束、双镜光柱和命中时冻结的折线拖尾。与[镜面与光翼](PrismCrown/PrismLight.cs.txt)共用[透明图集](PrismCrown/Optics.png)，一次 KL Bloom 合成后再画玩家。改图集时在 KL 根目录运行 `python -B Tools/RuneEffectPreview/PrismCrown/atlas.py`（Pillow、resvg_py），再重启实时预览。旧 `design.py` 只重建早期像素稿；[旧光路演示](PrismCrown/Reference/PrismCrown.mp4)仅作对照。
+
+在实时服务运行时用 Node 24 和 FFmpeg 导出对照（不驱动浏览器）。输出在 `.vissandbox/prism-crown/share/`，默认六帧分别对应六个片段。`--light` 换浅色底，`--valley` 复用网页腐化布景（需能加载 `skia-canvas`），`--detail` 放大中央 2× 取景，`--frames 264,265,266,267` 指定连续帧。`--port`、`--ffmpeg` 可指定本机端口及编码器路径。
+
+~~~powershell
+node Tools/RuneEffectPreview/PrismCrown/share.mjs
+node Tools/RuneEffectPreview/PrismCrown/share.mjs --movie --valley
+node Tools/RuneEffectPreview/PrismCrown/share.mjs --review --valley
+~~~
 
 ## 棱彩 · 黑日
 

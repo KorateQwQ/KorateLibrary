@@ -1,0 +1,66 @@
+sealed partial class PrismLight
+{
+    static float CornerRound => .045f;
+    static float TriangleWidth => 1.32f;
+    static float TriangleHeight => 1.24f;
+    static float TriangleOrbFit => .82f;
+    static int PolygonSteps => 240;
+
+    // 一周等分到各边；顶点处用短二次曲线过渡，避免光弧转角时跳变。
+    static V PolygonEdge(LightLens lens,float angle)
+    {
+        float t=(angle+PI/2)*lens.Sides/Tau;
+        int k=(int)Floor(t+.5f);
+        float s=t-k;
+        // 先在门的局部平面旋转，再做斜视投影。玻璃、外弧、菱晶共用这个轮廓。
+        V Vertex(int i) => lens.Sides==3
+            ? lens.At(lens.Spin)*(Sin(i*Tau/3)*TriangleWidth)-lens.At(lens.Spin+PI/2)*(Cos(i*Tau/3)*TriangleHeight)
+            : lens.At(lens.Spin-PI/2+i*Tau/lens.Sides);
+        V p=Vertex(k);
+        if (Abs(s)>CornerRound) return V.Lerp(p,Vertex(k+Sign(s)),Abs(s));
+        float u=.5f+.5f*s/CornerRound;
+        return p+((Vertex(k-1)-p)*((1-u)*(1-u))+(Vertex(k+1)-p)*(u*u))*CornerRound;
+    }
+
+    void LensArc(LightLens lens,float scale,float a,float sweep,float width,C tint)
+    {
+        if (lens.Sides==0)
+        {
+            Arc(lens.Center,lens.X*scale,lens.Y*scale,a,sweep,width,tint);
+            return;
+        }
+        int steps=(int)Ceiling(sweep*PolygonSteps/Tau);
+        V last=default,prev=default;
+        float h=PI/PolygonSteps;
+        for (int i=0;i<=steps;i++)
+        {
+            float t=a+sweep*i/steps;
+            V at=lens.Center+PolygonEdge(lens,t)*scale;
+            V n=V.Normalize(Normal(PolygonEdge(lens,t+h)-PolygonEdge(lens,t-h)))*width;
+            if (i>0) Strip(Profile,last-prev,at-n,at+n,last+prev,tint,tint,0,1);
+            last=at;prev=n;
+        }
+    }
+
+    // 将折光门同一张玻璃与花边径向映射到多边形，不增加实体切面。
+    void PolygonPane(LightLens lens,float opacity)
+    {
+        Layer(Glass);
+        Layer(Rim);
+        void Layer(Rectangle source)
+        {
+            V uv=new V(800+source.Center.X/4,1120+source.Center.Y/4)*texel;
+            V sz=new V(source.Width/4-1,source.Height/4-1)*texel*.5f;
+            C tint=C.White*opacity;
+            for (int j=0;j<PolygonSteps;j++)
+            {
+                vertices[count++]=new(new(lens.Center,0),tint,uv);
+                for (int k=j;k<=j+1;k++)
+                {
+                    float t=Tau*k/PolygonSteps-PI/2;
+                    vertices[count++]=new(new(lens.Center+PolygonEdge(lens,t),0),tint,uv+Dir(t)*sz);
+                }
+            }
+        }
+    }
+}

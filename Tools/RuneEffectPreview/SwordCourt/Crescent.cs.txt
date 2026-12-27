@@ -1,0 +1,83 @@
+using static SwordDance;
+
+sealed partial class GlassInk
+{
+    static Rectangle Wash => new(0,512,1024,160);
+    static Rectangle Edge => new(0,680,1024,160);
+    static Rectangle Glaze => new(0,848,1024,160);
+    static int Facets => 72;
+    static float BladeFace => 72;
+    static float OuterMargin => 12f/160;
+    static float BackGlow => 19;
+    static int Remnant => 3;
+    static float AccentGain => .70f;
+    static float RimShade => .48f;
+    static float Luster => .23f;
+    static float WashGain => .89f;
+    static float GlazeGain => .40f;
+    static float EdgeGain => .91f;
+    static float Scroll => .046f;
+    static float MaxArc => 3.52f;
+    static int ReleaseAt => 2;
+    static int CutEnd => Cross+Remnant;
+    static float CutLife(int age) => Window(-Cross,0,ReleaseAt,CutEnd,age);
+    static int EdgeSparks => 9;
+
+    // 一刀从起手到离刃只走过一个扇面。剑锋决定展开的前沿；切中后，旧刀痕留在世界中。
+    void Crescent(Sweep cut,int age)
+    {
+        if (age<=-Cross || age>=CutEnd) return;
+        float head = Sweep.Angle(age);
+        float release = Ease(ReleaseAt,CutEnd,age);
+        float tail = Max(Sweep.Angle(-Cross),head-MaxArc);
+        tail = MathHelper.Lerp(tail,head,release);
+        float gain = CutLife(age)*(cut.Lead ? 1 : AccentGain);
+        float depth = BladeFace*(cut.Lead ? 1 : .6f)*(1-.68f*release)*Ease(-Cross,-1,age);
+        // 弧长随出刀和收势变化，始终把整张楔形从尖尾铺到剑锋，绝不裁去 U=0 的尾尖。
+        Span<V> rim = stackalloc V[Facets+1];
+        Span<V> inner = stackalloc V[rim.Length];
+        for (int j=0; j<rim.Length; ++j)
+        {
+            float angle = MathHelper.Lerp(tail,head,j/(float)Facets);
+            rim[j] = cut.Point(angle);
+            inner[j] = -cut.Radial(angle)*depth;
+        }
+        Ribbon(rim,Fog,BackGlow,Night*(RimShade*gain),false);
+        Ribbon(rim,Fog,BackGlow,Add(Iris,Luster*gain),false);
+        Brush(rim,inner,Wash,0,C.White*(gain*WashGain));
+        Brush(rim,inner,Glaze,Scroll*Sin(age*.49f+cut.Seed),Add(White,gain*GlazeGain));
+        Brush(rim,inner,Edge,0,Add(White,gain*EdgeGain));
+        if (!cut.Lead) return;
+        // 从已经扫过的外缘剥离，沿该点的切线甩出；不随剑柄回转。
+        for (int j=0; j<EdgeSparks; ++j)
+        {
+            int seed=cut.Seed*113+j*7;
+            float birth = (Hash(seed)-.5f)*Cross;
+            float t = age-birth;
+            if (t<=0 || t>=Cross) continue;
+            float angle=Sweep.Angle(birth);
+            V n=cut.Radial(angle);
+            V v=(cut.Tangent*Cos(angle)-cut.Outward*Sin(angle))*(5+Hash(seed+2)*12)+n*(3+Hash(seed+1)*6);
+            V p=cut.Point(angle)+v*t;
+            Stamp(Needle,p,V.Normalize(v),v.Length()*1.7f,1.73f,Add(Tint(j),Sin(PI*t/Cross)));
+        }
+    }
+
+    // 折光仅在刀面内部滑动，首尾位置和主轮廓不变。
+    void Brush(ReadOnlySpan<V> rim,ReadOnlySpan<V> inner,Rectangle tile,float flow,C tint)
+    {
+        V a=default,b=default;
+        float prevU=0;
+        C prev=default;
+        for (int j=0;j<rim.Length;++j)
+        {
+            float t=j/(float)(rim.Length-1);
+            float u=t+flow*Sin(PI*t);
+            V outer=rim[j]-inner[j]*OuterMargin;
+            V edge=outer+inner[j];
+            C color=tint*Ease(0,.065f,t);
+            if (j>0) Quad(tile,a,outer,edge,b,prev,color,prevU,u);
+            a=outer; b=edge; prevU=u; prev=color;
+        }
+    }
+}

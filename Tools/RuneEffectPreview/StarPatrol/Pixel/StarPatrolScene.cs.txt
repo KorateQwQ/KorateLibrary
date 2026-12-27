@@ -1,0 +1,220 @@
+global using V = Microsoft.Xna.Framework.Vector2;
+global using C = Microsoft.Xna.Framework.Color;
+global using static System.MathF;
+using static KL.Drawing.LayerDrawRequestSystem;
+using static PatrolRig;
+
+// HTML 的片段、移动靶和时间轴只在这里装配。Original 的独立 Host 不参与编译。
+sealed class StarPatrolScene(Scene scene, KL.Drawing.DrawSystem bloom, PatrolRig rig)
+{
+    public static int Length => 660;
+    internal static float Gain => .56f;
+    internal static int Levels => 4;
+    public static V TargetShift => new(86, 0);
+    static V Origin => new(Stage.Width / 2 - 320 - TargetShift.X / 2, Stage.Height / 2 - 155);
+    public static int[] Samples => [0, 44, 57, 76, 80, 86, 96, 110, 127, 148, 160, 177, 181, 195, 204,
+        211, 214, 226, 244, 271, 302, 330, 384, 410, 436, 442, 445, 460, 488, 510, 522, 552, 600, 639, 659];
+    public static object Catalog => new
+    {
+        id = "starPatrol", title = "巡星", group = "棱彩", icon = "棱彩铭牌", targets = false,
+        width = Stage.Width, height = Stage.Height, length = Length, additive = true,
+        shots = new[] {
+            new { name = "主翼", start = 0, end = 110, x = Origin.X + 185, y = Origin.Y + 175 },
+            new { name = "点射", start = 110, end = Scene.Shift, x = Origin.X + TargetShift.X + 366, y = Origin.Y + 168 },
+            new { name = "齐射", start = Scene.Shift, end = 330, x = Origin.X + TargetShift.X + 366, y = Origin.Y + 93 },
+            new { name = "绕顶", start = 330, end = 573, x = Origin.X + TargetShift.X + 441, y = Origin.Y + 78 },
+            new { name = "推进", start = 573, end = Length, x = Origin.X + 230, y = Origin.Y + 185 }
+        }
+    };
+    public void Draw(int tick)
+    {
+        scene.PixelStage(rig, Origin, tick);
+        RequestBloom("StarPatrol", DrawTargetLayer.Projectiles, DrawTiming.After, () => scene.PixelFire(rig, Origin));
+        bloom.Flush(Gain, Levels);
+        scene.Foreground(rig);
+    }
+    public void Check() => scene.CheckPixel(rig, Origin);
+}
+
+// 与旧版共用时间曲线、玩家、靶、导弹轨迹和爆点。外派机并非主翼的替换帧。
+sealed partial class Scene
+{
+    public static int Shift => 193;
+    static int Transition => 16;
+    static int FirstShot => 155;
+    static int Gap => 5;
+    static int FirstVolley => Shift + Transition + 2;
+    static int VolleyGap => 15;
+    static int LockStart => 442;
+    static int LockEnd => 521;
+    static float OrbitRate => .053f;
+    static V OrbitRadius => new(134, 51);
+    static float OrbitTilt => -.13f;
+    static float Altitude => 109;
+    static float Kick => 11;
+    static float Separation => 55;
+    static float VolleyRadius => 181;
+    static float RankGap => 34;
+    static float VolleyTilt => -.78f;
+    static float VolleySpread => .31f;
+    static float RollRate => .113f;
+    static float Bank => .17f;
+    static float WingPort => 9;
+    static float RackDistance => 37;
+    static float IgnitionDelay => 4;
+    static float ReturnBow => 72;
+    static float WingGlow => .66f;
+    static float ReturnStartSpeed => 1;
+    static float ReturnSpeed => 2.8f;
+    static int TrailSamples => 14;
+    readonly Drone[] formation = new Drone[6];
+    readonly Wing[] wings = new Wing[2];
+    readonly List<(V point, float angle)> bodies = new(6);
+
+    public void CheckPixel(PatrolRig rig, V offset)
+    {
+        if (rockets.Count != 12 || rockets.Any(r => V.Distance(r.trail[^1], Target(r.Hit)) > 17))
+            throw new InvalidDataException("巡星：导弹批次或落点错误");
+        float margin = float.MaxValue, gap = float.MaxValue;
+        for (int t = 0; t < StarPatrolScene.Length; ++t)
+        {
+            for (int i = 0; i < formation.Length; ++i)
+            {
+                Drone d = formation[i] = DroneAt(rig, i, t);
+                if (d.Alpha <= 0) continue;
+                V p = d.Center + offset;
+                margin = Min(margin, Min(Min(p.X, Stage.Width-p.X), Min(p.Y, Stage.Height-p.Y)));
+                if (t < FirstShot || t > FirstVolley + 2*VolleyGap + DecayTicks && (t < LockStart || t >= LockEnd)) continue;
+                if (d.Alpha < 1 || V.Dot(d.Axis, V.Normalize(Target(t) - d.Center)) < .999f)
+                    throw new InvalidDataException($"巡星：第 {t} 帧 {i} 号机未锁定");
+                for (int j = 0; j < i; ++j) gap = Min(gap, V.Distance(d.Center, formation[j].Center));
+            }
+        }
+        Console.WriteLine($"巡星：12 枚导弹命中，机心距边缘最小 {margin:F1}，锁定时机间距最小 {gap:F1}");
+        if (margin < 25 || gap < 24) throw new InvalidDataException("巡星：浮游炮出画或重叠");
+    }
+
+    static Wing Assemble(PatrolRig rig, V player, int side, float pitch, float fold, float open, float rush, float warm)
+    {
+        V offset = rig.HubOffset * new V(side, 1);
+        return new(player + offset, side, pitch, fold, open, rush, warm);
+    }
+    public static (V point, float angle) Rack(PatrolRig rig, int side, int row, int tick)
+    {
+        var wing = Assemble(rig, Player(tick), side, 0, Tuck(tick), Eject(tick), Boost(tick), 0);
+        var (upper, lower) = rig.Angles(wing);
+        float a = row == 1 ? lower * .58f : upper * (.55f + .055f * row);
+        V direction = Dir(a) * new V(side, 1);
+        return (wing.Center + direction * RackDistance, Arg(direction));
+    }
+    static float Volley(int i) => FirstVolley + (i % 2) * VolleyGap;
+    static float RecoilAt(float age) => Pulse(age, 0, 2, 2, 10);
+    static float Firing(int i, float t)
+    {
+        float kick = RecoilAt(t - Volley(i)) + RecoilAt(t - FirstVolley - 2 * VolleyGap);
+        for (int shot = FirstShot + i * Gap; shot < Shift; shot += 6 * Gap) kick += RecoilAt(t - shot);
+        return kick;
+    }
+    static (V point, float depth) Flight(V home, V target, float t, int i, float away)
+    {
+        int side = i % 2 * 2 - 1, row = i / 2 - 1;
+        V dest;
+        float depth;
+        if (t < StarPatrolScene.Length / 2)
+        {
+            float mix = S(Shift, Shift + Transition, t);
+            float angle = VolleyTilt + (i / 2) * VolleySpread + side * .046f;
+            V left = new(-161 + side * RankGap + Abs(row) * 14, row * Separation + side * 12);
+            // 由左阵转入斜阵时，外排仍走外圈，避免同一排两机对穿。
+            V diagonal = new V(-Cos(angle), Sin(angle)) * (VolleyRadius - side * RankGap);
+            dest = V.Lerp(left, diagonal, mix) + Dir(t * .105f + i) * 4;
+            depth = side * .67f;
+        }
+        else
+        {
+            float phase = i * Tau / 6 + (t - LockStart) * OrbitRate;
+            depth = Sin(phase);
+            dest = Dir(OrbitTilt) * (OrbitRadius.X * Cos(phase)) + Dir(OrbitTilt + PI/2) * (OrbitRadius.Y * depth);
+            dest.Y -= Altitude;
+        }
+        dest += Dir(Arg(dest)) * (Kick * Firing(i, t));
+        float bow = (row * .63f + side * .6f) * ReturnBow;
+        if (t is > 245 and < 330 or > 521) bow *= -.9f;
+        return (V.Lerp(home, target + dest, away) + new V(side * 46, bow) * Sin(PI * away), depth);
+    }
+    (V point, float depth) At(PatrolRig rig, int i, float t)
+    {
+        V home = Player(t) + new V((i % 2 * 2 - 1) * rig.HubOffset.X, rig.HubOffset.Y + (i / 2 - 1) * 8);
+        return Flight(home, Target(t), t, i, Away(t, i));
+    }
+    Drone DroneAt(PatrolRig rig, int i, float t)
+    {
+        float away = Away(t, i), alpha = S(0, .085f, away);
+        var (p, depth) = At(rig, i, t);
+        V delta = p - At(rig, i, t - 1).point;
+        float angle = Turn(Arg(delta), Arg(Target(t) - p), S(.48f, .94f, away));
+        float roll = (t - FirstShot) * RollRate + i * PI / 3 + (1 - away) * Tau;
+        return new(p, angle, depth, roll, alpha * (.92f + Bank * depth), alpha);
+    }
+
+    void BeginLayer(V offset, SamplerState sampler)
+    {
+        b.End();
+        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, sampler, DepthStencilState.None,
+            RasterizerState.CullNone, null, Matrix.CreateTranslation(offset.X, offset.Y, 0));
+    }
+    public void PixelStage(PatrolRig rig, V offset, int tick)
+    {
+        f = tick;
+        BeginLayer(offset, SamplerState.LinearClamp);
+        V player = Player(f);
+        SpeedLines(player);
+        // Fighter 持枪瞄准目标。撤回起点时没有转身，双翼不能越过枪口。
+        int facing = Target(f).X < player.X ? -1 : 1;
+        float retreat = S(ReturnStartSpeed, ReturnSpeed, (Player(f-1).X - player.X) * facing);
+        float sweep = Max(Boost(f), retreat);
+        for (int k = 0; k < wings.Length; ++k)
+        {
+            int side = 2*k - 1;
+            float warm = 0;
+            foreach (var rocket in rockets)
+                if (rocket.side == side) warm += Pulse(f - rocket.start, -4, 0, 1, 8);
+            Wing w = Assemble(rig, player, side, 0, Tuck(f), Eject(f), Boost(f), Sat(warm));
+            wings[k] = SweepBehind(w, player, facing, sweep);
+            WingJets(rig, wings[k], 1, 1, Lin(side * facing, -1, sweep), Pulse(f, 422, 439, 505, 532));
+        }
+        for (int i = 0; i < formation.Length; ++i)
+        {
+            Drone d = formation[i] = DroneAt(rig, i, f);
+            if (d.Alpha <= 0) continue;
+            V a = d.Center;
+            float speed = V.Distance(a, At(rig, i, f-1).point);
+            for (int j = 1; j <= TrailSamples; ++j)
+            {
+                V z = At(rig, i, f - j).point;
+                float k = (1 - j / (TrailSamples + 1f)) * d.Alpha;
+                float v = Sat((V.Distance(a, z) - .6f) * .24f);
+                Bar(a, z, 12*k, Light(ice, k*v*.53f), streak);
+                Bar(a, z, 1.7f*k, Light(violet, k*v));
+                a = z;
+            }
+            DroneJet(i, d, speed);
+        }
+        BeginLayer(offset, SamplerState.PointClamp);
+        rig.DrawWings(b, wings);
+        Fighter();
+        Array.Sort(formation, (a, z) => a.Depth.CompareTo(z.Depth));
+        foreach (var d in formation) if (d.Alpha > 0 && d.Depth < 0) rig.DrawDrone(b, d);
+        BeginLayer(offset, SamplerState.LinearClamp);
+        Enemy();
+        bodies.Clear();
+        DrawMissiles((p, angle) => bodies.Add((p, angle)), rig.Exhaust, IgnitionDelay);
+        BeginLayer(offset, SamplerState.PointClamp);
+    }
+    // KL 合成后恢复 PointClamp 与场景矩阵，近侧机身挡住远处的光束与光晕。
+    public void Foreground(PatrolRig rig)
+    {
+        foreach (var d in formation) if (d.Alpha > 0 && d.Depth >= 0) rig.DrawDrone(b, d);
+        foreach (var (p, angle) in bodies) rig.DrawMissile(b, p, angle);
+    }
+}

@@ -30,6 +30,9 @@ sealed class Stage
         + 1.82f * MathHelper.SmoothStep(0, 1, (i - 4) / 6f);
     static Color Shade => new(224, 215, 248);
     readonly Texture2D fish, golem, head, left, right, drill, joint, tip, helmet, armor, legs;
+    readonly Texture2D face, whites, eyes;
+    static Color FaceTint => new(244,181,137);
+    static Color EyeTint => new(90,104,136);
     readonly SpriteBatch batch;
 
     public Stage(ContentManager content, SpriteBatch batch)
@@ -47,6 +50,9 @@ sealed class Stage
         helmet = content.Load<Texture2D>("Images/Armor_Head_5");
         armor = content.Load<Texture2D>("Images/Armor/Armor_5");
         legs = content.Load<Texture2D>("Images/Armor_Legs_5");
+        face = content.Load<Texture2D>("Images/Player_0_0");
+        whites = content.Load<Texture2D>("Images/Player_0_1");
+        eyes = content.Load<Texture2D>("Images/Player_0_2");
         Console.WriteLine($"猪鲨 {fish.Bounds}，石巨人 {golem.Bounds}，毁灭者 {drill.Bounds} {joint.Bounds} {tip.Bounds}");
     }
 
@@ -68,13 +74,26 @@ sealed class Stage
     {
         // 暗影套的原版复合帧。仅在吞魔时抬手，角色站在原位。
         int arm = tick < LiftTicks ? 4 : tick < HoldUntil ? 5 : tick < RestAt ? 6 : 2;
-        void Part(Texture2D tex, int x, int y) => batch.Draw(tex, Player, new Rectangle(x * 40, y * 56, 40, 56),
-            Color.White, 0, new Vector2(20, 28), 1, SpriteEffects.None, 0);
+        DrawPlayer(Player, 1, arm, false);
+    }
+
+    public void DrawPlayer(Vector2 center, float scale, int arm, bool airborne, Action? heldItem = null, bool showFace = false)
+    {
+        void Part(Texture2D tex, int x, int y, Color? tint = null) => batch.Draw(tex, center, new Rectangle(x * 40, y * 56, 40, 56),
+            tint ?? Color.White, 0, new Vector2(20, 28), scale, SpriteEffects.None, 0);
         Part(armor, arm, 2);
         Part(armor, 1, 1);
-        Part(legs, 0, 0);
+        Part(legs, 0, airborne ? 5 : 0);
         Part(armor, 0, 0);
+        if (airborne || showFace)
+        {
+            // 飞行展示时光翼从背后通过，头盔开口沿原版顺序绘制脸、眼白和瞳孔。
+            Part(face, 0, 0, FaceTint);
+            Part(whites, 0, 0);
+            Part(eyes, 0, 0, EyeTint);
+        }
         Part(helmet, 0, 0);
+        heldItem?.Invoke();
         Part(armor, arm, 0);
         Part(armor, 0, 1);
     }

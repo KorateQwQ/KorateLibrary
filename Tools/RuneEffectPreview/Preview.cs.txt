@@ -5,7 +5,7 @@ using SDL2;
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 var realtime = args[3] == "live";
 using var preview = new Preview(args[0], args[1], args[2], args[3] == "probe",
-    realtime ? null : args.ElementAtOrDefault(4), realtime ? args[4] : null);
+    realtime ? null : args.ElementAtOrDefault(4), realtime ? args[4] : null, args[3] == "wings");
 preview.RunOneFrame();
 if (!preview.Exported) throw new InvalidOperationException("FNA 未完成导出。");
 
@@ -14,6 +14,7 @@ sealed class Preview : Game
     readonly string root, output;
     readonly GraphicsDeviceManager graphics;
     readonly bool probe;
+    readonly bool wingsOnly;
     readonly string? liveUrl;
     readonly string? maskSource;
     static int[] Presets => [100, 150, 200];
@@ -33,11 +34,12 @@ sealed class Preview : Game
     public bool Exported { get; private set; }
     int hiddenChecks;
 
-    public Preview(string root, string content, string output, bool probe, string? maskSource, string? liveUrl)
+    public Preview(string root, string content, string output, bool probe, string? maskSource, string? liveUrl, bool wingsOnly)
     {
         this.root = root;
         this.output = output;
         this.probe = probe;
+        this.wingsOnly = wingsOnly;
         this.liveUrl = liveUrl;
         this.maskSource = maskSource;
         Content.RootDirectory = content;
@@ -71,6 +73,20 @@ sealed class Preview : Game
         using var batch = new SpriteBatch(GraphicsDevice);
         using var bloom = new KL.Drawing.DrawSystem(this, batch, root);
         string assets = Path.Combine(root, "Tools/RuneEffectPreview");
+        using var patrolAtlas = Load("Tools/RuneEffectPreview/StarPatrol/Pixel/parts.png");
+        using var rig = new PatrolRig(patrolAtlas, Path.Combine(assets, "StarPatrol/Pixel"));
+        using var patrol = new Scene(batch, Content, Path.Combine(assets, "StarPatrol/Original/art"),
+            StarPatrolScene.TargetShift, (side, row, t) => Scene.Rack(rig, side, row, t));
+        var sequence = new StarPatrolScene(patrol, bloom, rig);
+        sequence.Check();
+        var flight = new PatrolFlight(patrol, bloom, rig);
+        if (wingsOnly)
+        {
+            WingStudy.Export(batch, output, CheckHidden, rig, sequence, flight);
+            CheckHidden();
+            Exported = true;
+            return;
+        }
         using var shaders = new Microsoft.Xna.Framework.Content.ContentManager(Services, assets);
         var waveEffect = shaders.Load<Effect>("BiteWave");
         string mask = Path.Combine(assets, "BiteWaveMask.png");
@@ -100,13 +116,14 @@ sealed class Preview : Game
             using var png = File.Create(Path.Combine(output, target.Id + ".png"));
             portrait.SaveAsPng(png, portrait.Width, portrait.Height);
         }
-        void Resize(int width)
+        void Resize(int width, int height)
         {
-            if (graphics.PreferredBackBufferWidth == width) return;
+            if (graphics.PreferredBackBufferWidth == width && graphics.PreferredBackBufferHeight == height) return;
             // KL 按后缓冲尺寸分配 Bloom；先解绑引用，再释放和切换。
             GraphicsDevice.Textures[0] = GraphicsDevice.Textures[1] = null;
             KL.Drawing.RenderHelper.Release();
             graphics.PreferredBackBufferWidth = width;
+            graphics.PreferredBackBufferHeight = height;
             graphics.ApplyChanges();
             CheckHidden();
         }
@@ -117,7 +134,7 @@ sealed class Preview : Game
             if (live != null) live.Add(key, width, height, frames, draw, crop);
             else
             {
-                Resize(Math.Max(Stage.Width, width));
+                Resize(Math.Max(Stage.Width, width), Math.Max(Stage.Height, height));
                 writer.Export(key, width, height, frames, draw, probes, additive, pageColumns, crop);
             }
         }
@@ -142,6 +159,22 @@ sealed class Preview : Game
             new Vector2(w, h) / 2, (float)t / Stage.Fps, 0, PlaqueScale, Color.White, w, h), [1, 80, 150], additive: true);
         Register("blackSun/idle", BlackSun.Width, Stage.Height, BlackSun.Length, sun.Draw, BlackSun.Samples,
             additive: true, pageColumns: BlackSun.Columns, crop: BlackSun.Crop);
+        Register("starPatrol/idle", Stage.Width, Stage.Height, StarPatrolScene.Length,
+            sequence.Draw, StarPatrolScene.Samples, additive: true);
+        Register("starPatrolFlight/idle", Stage.Width, Stage.Height, PatrolFlight.Length,
+            flight.Draw, PatrolFlight.Samples, additive: true);
+        using var optics = Load("Tools/RuneEffectPreview/PrismCrown/Optics.png");
+        using var light = new PrismLight(optics);
+        var crown = new CrownScene(batch, stage, bloom, light, Content);
+        CrownScene.Check();
+        Register("prismCrown/idle", CrownScene.Width, CrownScene.Height, CrownScene.Length,
+            crown.Draw, CrownScene.Samples, additive: true, pageColumns: CrownScene.Columns);
+        using var glass = Load("Tools/RuneEffectPreview/SwordCourt/Glass.png");
+        using var ink = CourtScene.Prepare(glass);
+        var court = new CourtScene(batch, stage, bloom, ink, Content);
+        CourtScene.Check();
+        Register("swordCourt/idle", CourtScene.Width, CourtScene.Height, CourtScene.Length,
+            court.Draw, CourtScene.Samples, additive: true, pageColumns: 1);
         writer.Complete();
         CheckHidden();
         if (!probe)
@@ -165,7 +198,8 @@ sealed class Preview : Game
                         offsetX = BlackSun.OffsetX, columns = BlackSun.Columns, preload = true,
                         focusX = BlackSun.Focus.X, focusY = BlackSun.Focus.Y },
                     new { id = "plaque", title = "铭牌悬浮", group = "腐化", icon = "腐化铭牌", targets = false,
-                        width = w, height = h, length, additive = true }
+                        width = w, height = h, length, additive = true },
+                    StarPatrolScene.Catalog, PatrolFlight.Catalog, CrownScene.Catalog, CourtScene.Catalog
                 }
             };
             File.WriteAllText(Path.Combine(output, "catalog.js"), "window.previewCatalog = " + JsonSerializer.Serialize(catalog) + ";\n");

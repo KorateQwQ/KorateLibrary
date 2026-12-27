@@ -1,0 +1,146 @@
+using System.Text.Json;
+
+// 只处理像素部件、装配和炮口坐标。角度为弧度，所有锚点均为世界像素。
+sealed partial class PatrolRig : IDisposable
+{
+    readonly record struct Tile(Rectangle Rect, V Origin);
+    enum Slot { Upper, Middle, Lower, Hub }
+    readonly record struct Blade(Slot Slot, Tile Tile, V Offset, float Scale, float Rest, float Fold, float Open, float Rush)
+    {
+        // 常态倾角已画进翼甲。贴图、立体外壳和翼尖只转动相对常态的差角。
+        public float Rotation(Wing w) => (Fold - Rest) * w.Fold + (Open - Rest) * w.Open + (Rush - Rest) * w.Rush;
+        public Matrix Transform(Wing w) => Matrix.CreateScale(Scale) * Matrix.CreateRotationZ(Rotation(w))
+            * Matrix.CreateTranslation(Offset.X, Offset.Y, 0) * Joint(w, Slot);
+    }
+
+    // 沿过肩弧线错峰，而不是累加帧数。反向制动、倒序拖动和历史尾迹都能直接重建。
+    static (float depth, float lead, float cant) Hinge(Slot slot) => slot switch {
+        Slot.Upper => (-7, 17, -12), Slot.Middle => (6, -4, 4), Slot.Lower => (3, -16, 14),
+        _ => throw new ArgumentOutOfRangeException(nameof(slot))
+    };
+    static float FanAngle => 6;
+    static Matrix Joint(Wing w, Slot slot)
+    {
+        // 星徽随翼根俯仰，但始终以同一个十字面朝镜头，不随翼片翻成侧边或背面。
+        if (slot == Slot.Hub) return Matrix.CreateRotationZ(w.Pitch);
+        var (depth, lead, cant) = Hinge(slot);
+        float turn = Sin(w.Yaw), side = Abs(turn);
+        float flare = slot == Slot.Upper ? -FanAngle : slot == Slot.Lower ? FanAngle : 0;
+        return Matrix.CreateRotationZ(MathHelper.ToRadians(flare) * side)
+            * Matrix.CreateRotationX(MathHelper.ToRadians(cant) * side)
+            * Matrix.CreateRotationY(MathHelper.ToRadians(lead) * turn)
+            * Matrix.CreateTranslation(0, 0, depth * side) * w.Basis;
+    }
+    readonly Texture2D atlas;
+    readonly Blade[] parts;
+    readonly (Blade Part, V Tip) upper, lower;
+    readonly Tile[] drones;
+    readonly Tile missile;
+    public V HubOffset { get; }
+    public float Barrel { get; }
+    public float Exhaust { get; }
+
+    public PatrolRig(Texture2D texture, string directory)
+    {
+        atlas = texture;
+        using var sheet = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "parts.json")));
+        using var rig = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "poses.json")));
+        var frames = sheet.RootElement.GetProperty("frames");
+        var layout = rig.RootElement;
+        static V Point(JsonElement p) => new(p[0].GetSingle(), p[1].GetSingle());
+        Tile Read(string name)
+        {
+            var frame = frames.GetProperty(name);
+            var r = frame.GetProperty("rect");
+            var rect = new Rectangle(r[0].GetInt32(), r[1].GetInt32(), r[2].GetInt32(), r[3].GetInt32());
+            if (!atlas.Bounds.Contains(rect)) throw new InvalidDataException(name + " 超出巡星图集");
+            return new(rect, Point(frame.GetProperty("origin")));
+        }
+        HubOffset = Point(layout.GetProperty("rightHubFromPlayer"));
+        var blades = layout.GetProperty("drawOrder").EnumerateArray().ToDictionary(key => key.GetString()!, key => {
+            string name = key.GetString()!;
+            var part = layout.GetProperty("parts").GetProperty(name);
+            float Angle(string pose) => name == "hub" ? 0 : MathHelper.ToRadians(
+                layout.GetProperty("poses").GetProperty(pose).GetProperty(name).GetSingle());
+            return new Blade(Enum.Parse<Slot>(name, true), Read(part.GetProperty("frame").GetString()!), Point(part.GetProperty("offset")),
+                part.GetProperty("scale").GetSingle(), Angle("normal"), Angle("fold"), Angle("open"), Angle("boost"));
+        });
+        (Blade, V) ReadEnd(string key)
+        {
+            var part = blades[key];
+            var name = layout.GetProperty("parts").GetProperty(key).GetProperty("frame").GetString()!;
+            V tip = Point(frames.GetProperty(name).GetProperty("tip"));
+            return (part, tip - part.Tile.Origin);
+        }
+        upper = ReadEnd("upper");
+        lower = ReadEnd("lower");
+        parts = layout.GetProperty("drawOrder").EnumerateArray().Select(k => blades[k.GetString()!]).ToArray();
+        drones = Enumerable.Range(0, 8).Select(i => Read("drone" + i * 45)).ToArray();
+        missile = Read("missile");
+        Barrel = Point(frames.GetProperty("drone0").GetProperty("muzzle")).X - drones[0].Origin.X;
+        Exhaust = missile.Origin.X - Point(frames.GetProperty("missile").GetProperty("exhaust")).X;
+        volume = new WingVolume(atlas, parts, sheet.RootElement.GetProperty("texelScale").GetInt32());
+    }
+
+    public readonly record struct Wing(V Center, int Side, float Pitch, float Fold, float Open, float Rush, float Warm)
+    {
+        public float Far { get; init; }
+        public float Depth { get; init; }
+        public float Yaw { get; init; }
+        public float Bank { get; init; }
+        public Matrix Basis => Matrix.CreateRotationZ(Pitch) * Matrix.CreateRotationX(Bank) * Matrix.CreateRotationY(Yaw);
+        public V Mount(V offset) => Center + Project(Vector3.Transform(new Vector3(offset, 0), Basis));
+        public V Project(Vector3 rotated) => new V(rotated.X * Side, rotated.Y) * (Lens / (Lens - Depth - rotated.Z));
+        public V Axis(V local) => Project(Vector3.Transform(new Vector3(local, 0), Basis));
+    }
+    public readonly record struct Drone(V Center, float Angle, float Depth, float Roll, float Scale, float Alpha)
+    {
+        public V Axis => new(Cos(Angle), Sin(Angle));
+    }
+    // 喷焰方向及导弹出舱仍使用绝对角。
+    public (float upper, float lower) Angles(Wing w) =>
+        (upper.Part.Rest + upper.Part.Rotation(w), lower.Part.Rest + lower.Part.Rotation(w));
+    public V Tip(Wing w, bool top)
+    {
+        var (part, tip) = top ? upper : lower;
+        return w.Center + w.Project(Vector3.Transform(new Vector3(tip, 0), part.Transform(w)));
+    }
+    public static (V port, V axis) Nozzle(Wing w, int row, V offset, V direction)
+    {
+        if (w.Yaw == 0) return (w.Mount(offset), w.Axis(direction));
+        Matrix joint = Joint(w, row < 0 ? Slot.Upper : row > 0 ? Slot.Lower : Slot.Middle);
+        V Project(V p) => w.Project(Vector3.Transform(new Vector3(p, 0), joint));
+        V start = Project(offset);
+        return (w.Center + start, Project(offset + direction) - start);
+    }
+    readonly WingVolume volume;
+    public void Dispose() => volume.Dispose();
+    public void DrawWings(SpriteBatch batch, Wing[] wings)
+    {
+        if (wings[0].Yaw != 0 || wings[^1].Yaw != 0)
+        {
+            volume.Draw(batch, wings);
+            return;
+        }
+        foreach (var w in wings) DrawWing(batch, w);
+    }
+    void DrawWing(SpriteBatch batch, Wing w)
+    {
+        foreach (var part in parts)
+        {
+            var t = part.Tile;
+            float angle = part.Rotation(w) + w.Pitch;
+            var origin = t.Origin;
+            if (w.Side < 0) origin.X = t.Rect.Width - origin.X;
+            batch.Draw(atlas, w.Mount(part.Offset), t.Rect, C.White,
+                angle * w.Side, origin, part.Scale, w.Side < 0 ? SpriteEffects.FlipHorizontally : SpriteEffects.None, 0);
+        }
+    }
+    public void DrawDrone(SpriteBatch batch, Drone d)
+    {
+        var t = drones[(int)Round(d.Roll / MathHelper.PiOver4) & 7];
+        batch.Draw(atlas, d.Center, t.Rect, C.White * d.Alpha, d.Angle, t.Origin, d.Scale, SpriteEffects.None, 0);
+    }
+    public void DrawMissile(SpriteBatch batch, V p, float angle) =>
+        batch.Draw(atlas, p, missile.Rect, C.White, angle, missile.Origin, 1, SpriteEffects.None, 0);
+}

@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 using SDL2;
 
 // 只有 FNA 主线程接触图形设备。每个连接按请求顺序逐个绘制，复用发送缓冲。
-sealed class Live(GraphicsDevice device, SpriteBatch batch, Action<int> resize, Action checkHidden)
+sealed class Live(GraphicsDevice device, SpriteBatch batch, Action<int, int> resize, Action checkHidden)
 {
     sealed record Clip(int Width, int Height, int Length, Rectangle Crop, Action<int> Draw);
     sealed record Request(Clip Clip, int Tick, byte[] Packet, TaskCompletionSource<int> Done);
@@ -33,10 +33,14 @@ sealed class Live(GraphicsDevice device, SpriteBatch batch, Action<int> resize, 
         if (origin.Host != "127.0.0.1" || origin.Scheme != "http") throw new ArgumentException(url);
         builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, origin.Port));
         var app = builder.Build();
+        // 返回本进程构建时的版本，而不是请求发生时磁盘上的版本。
+        string? inputs = Environment.GetEnvironmentVariable("KL_RUNE_PREVIEW_INPUTS");
         app.Use(async (context, next) => {
             if (context.Request.Host.Value != origin.Authority) { context.Response.StatusCode = 403; return; }
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers["X-Frame-Options"] = "DENY";
+            if (inputs != null && context.Request.Path == "/catalog.js")
+                context.Response.Headers["X-KL-Preview-Inputs"] = inputs;
             await next(context);
         });
         app.UseWebSockets();
@@ -68,12 +72,12 @@ sealed class Live(GraphicsDevice device, SpriteBatch batch, Action<int> resize, 
     public void Run(string url, string assets, string output)
     {
         var surfaces = clips.Values.Select(c => (c.Width, c.Height)).Distinct().ToDictionary(size => size,
-            size => new RenderTarget2D(device, size.Width, size.Height));
+            size => Frames.SceneTarget(device, size.Width, size.Height));
         var pixels = new uint[Capacity];
         void Paint(Clip clip, int tick)
         {
             checkHidden();
-            resize(Math.Max(Stage.Width, clip.Width));
+            resize(Math.Max(Stage.Width, clip.Width), Math.Max(Stage.Height, clip.Height));
             var scene = surfaces[(clip.Width, clip.Height)];
             device.SetRenderTarget(scene);
             device.Clear(Color.Transparent);

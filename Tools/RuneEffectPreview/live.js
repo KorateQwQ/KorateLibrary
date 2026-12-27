@@ -73,12 +73,10 @@ function createRenderer() {
     }
 
     const cw=canvas.width, ch=canvas.height;
-    x=Math.max(cw/(2*zoom),Math.min(cw-cw/(2*zoom),x));
-    y=Math.max(ch/(2*zoom),Math.min(ch-ch/(2*zoom),y));
     ctx.save();
-    ctx.imageSmoothingEnabled=false;
-    ctx.setTransform(zoom,0,0,zoom,Math.round(cw/2-x*zoom),Math.round(ch/2-y*zoom));
-    if (!previousFrame) backdrop(ctx,0,0,cw,ch);
+    ctx.imageSmoothingEnabled=!!effect.smooth;
+    applyCamera(current.tick);
+    if (!previousFrame || zoom>2 && effect.track) backdrop(ctx,0,0,cw,ch);
     if (zoom===1) ctx.putImageData(output,dx,dy);
     else {
       paint.putImageData(output,0,0);

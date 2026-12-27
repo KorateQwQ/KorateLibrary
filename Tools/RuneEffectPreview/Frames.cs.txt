@@ -8,12 +8,17 @@ sealed class Frames(GraphicsDevice device, SpriteBatch batch, string root, Actio
     readonly Queue<Task> pending = new();
     static int Workers => Math.Clamp(Environment.ProcessorCount / 2, 2, 6);
 
+    // 巡星会在绘制途中切换到独立的翼甲深度目标，回到场景时保留先画的喷焰。
+    internal static RenderTarget2D SceneTarget(GraphicsDevice device, int width, int height) =>
+        new(device, width, height, false, SurfaceFormat.Color, DepthFormat.None, 0,
+            width == Stage.Width && height == Stage.Height ? RenderTargetUsage.PreserveContents : RenderTargetUsage.DiscardContents);
+
     public void Export(string key, int sceneWidth, int sceneHeight, int length, Action<int> draw, int[] samples,
         bool additive = false, int? pageColumns = null, Rectangle? crop = null)
     {
         var dir = Path.Combine(root, key);
         Directory.CreateDirectory(dir);
-        using var scene = new RenderTarget2D(device, sceneWidth, sceneHeight);
+        using var scene = SceneTarget(device, sceneWidth, sceneHeight);
         int width = crop?.Width ?? sceneWidth, height = crop?.Height ?? sceneHeight;
         var data = new Color[width * height];
         int columns = pageColumns ?? Columns;

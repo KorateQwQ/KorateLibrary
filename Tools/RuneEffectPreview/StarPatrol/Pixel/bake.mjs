@@ -5,14 +5,41 @@ import { crc32, deflateSync } from 'node:zlib';
 
 const file = name => new URL(name, import.meta.url);
 const { palette, texelScale: scale, entries } = JSON.parse(readFileSync(file('parts.source.json'), 'utf8'));
-const width = 264, height = 112;
+const rig = JSON.parse(readFileSync(file('poses.json'), 'utf8'));
+const width = 264, height = 128;
 const stride = 1 + 4 * width;
 const raw = Buffer.alloc(stride * height); // PNG filter byte 0 before each row.
 const colors = new Map(Object.entries(palette).map(([key, value]) => [key,
   value === 'transparent' ? 0 : parseInt(value.slice(1) + 'ff', 16)]));
-const layout = { long: [2, 4], short: [76, 4], hub: [130, 4], missile: [158, 4], wingGuide: [196, 4] };
+
+// 常态角已经画进各自的像素稿。按实际遮挡顺序拼出对照图，避免维护第二份主翼。
+function restWing() {
+  const pixels = [];
+  for (const name of rig.drawOrder) {
+    const part = rig.parts[name];
+    assert(part.frame in entries, name);
+    if (name !== 'hub') for (const pose of Object.values(rig.poses)) assert(Number.isFinite(pose[name]));
+    const { rows, origin, tip } = entries[part.frame];
+    const [x, y] = part.offset.map((v, i) => v / scale - origin[i]);
+    assert(part.scale === 1 && Number.isInteger(x) && Number.isInteger(y), name + ' must align to the pixel grid');
+    if (name === 'upper' || name === 'lower') {
+      assert(tip && colors.get(rows[tip[1]]?.[tip[0]]), name + ' tip must be on the blade');
+    }
+    rows.forEach((row, j) => [...row].forEach((ink, i) => {
+      if (ink !== '.') pixels.push({ x: x + i, y: y + j, ink });
+    }));
+  }
+  const xs = pixels.map(p => p.x), ys = pixels.map(p => p.y);
+  const left = Math.min(...xs), top = Math.min(...ys);
+  const w = Math.max(...xs) - left + 1, h = Math.max(...ys) - top + 1;
+  const rows = Array.from({ length: h }, () => Array(w).fill('.'));
+  for (const { x, y, ink } of pixels) rows[y - top][x - left] = ink;
+  return { origin: [-left, -top], rows: rows.map(row => row.join('')) };
+}
+entries.wingGuide = restWing();
+const layout = { upper: [2, 4], lower: [62, 4], middle: [62, 42], hub: [122, 4], missile: [156, 4], wingGuide: [192, 4] };
 const manifest = { image: 'parts.png', width, height, texelScale: scale, frames: {} };
-for (let i = 0; i < 8; ++i) layout['drone' + i * 45] = [2 + (i % 4) * 48, 36 + Math.floor(i / 4) * 38];
+for (let i = 0; i < 8; ++i) layout['drone' + i * 45] = [2 + (i % 4) * 48, 60 + Math.floor(i / 4) * 36];
 assert.deepEqual(Object.keys(entries).sort(), Object.keys(layout).sort());
 for (const [name, [x, y]] of Object.entries(layout)) {
   const { rows, roll, ...anchors } = entries[name];
@@ -41,13 +68,6 @@ for (const [name, [x, y]] of Object.entries(layout)) {
       }
     }
   }
-}
-
-const rig = JSON.parse(readFileSync(file('poses.json'), 'utf8'));
-for (const name of rig.drawOrder) {
-  const part = rig.parts[name];
-  assert(part.frame in manifest.frames && part.scale > 0, name);
-  if (name !== 'hub') for (const pose of Object.values(rig.poses)) assert(Number.isFinite(pose[name]));
 }
 
 function u32(value) {

@@ -1,9 +1,17 @@
 sealed partial class Scene
 {
-    // Seeded, advected noise. The six exhaust strips always start at the moving nozzle.
+    // 仅独立旧版需要噪声火流。像素版直接使用预制的光斑和锥形遮罩。
     const int FW = 256, FH = 80;
-    Texture2D sheet; readonly C[] pixels = new C[FW * FH * 6]; readonly float[] noise = new float[256 * 256];
-    void InitFlames() { sheet = new Texture2D(b.GraphicsDevice, FW, FH * 6); for (int i = 0; i < noise.Length; i++) noise[i] = Rand(i + 12321) * 2 - 1; }
+    Texture2D sheet = null!;
+    C[] pixels = null!;
+    float[] noise = null!;
+    void InitFlames()
+    {
+        sheet = new Texture2D(b.GraphicsDevice, FW, FH * 6);
+        pixels = new C[FW * FH * 6];
+        noise = new float[256 * 256];
+        for (int i = 0; i < noise.Length; i++) noise[i] = Rand(i + 12321) * 2 - 1;
+    }
     float N(float x, float y)
     {
         int a = (int)Floor(x), d = (int)Floor(y); x -= a; y -= d; x *= x * (3 - 2 * x); y *= y * (3 - 2 * y);
@@ -12,7 +20,8 @@ sealed partial class Scene
     }
     void Burn()
     {
-        for (int id = 0; id < 6; id++)
+        // 六条火流只写各自的行区间。主线程等待全部完成后仅上传一次。
+        Parallel.For(0, 6, id =>
         {
             float time = f * .26f + id * 17.7f;
             for (int x = 0; x < FW; x++)
@@ -39,7 +48,7 @@ sealed partial class Scene
                     pixels[(id * FH + y) * FW + x] = new C(red, green, blue, Sat(a * .45f + heat * .38f));
                 }
             }
-        }
+        });
         sheet.SetData(pixels);
     }
     void Flame(int id, V p, float angle, float length, float width, float power)
@@ -53,16 +62,21 @@ sealed partial class Scene
     // port is in world pixels. s = -1 (left) or 1 (right). yaw and fan are in radians.
     void DrawExhaust(V port, int s, float yaw, float fan, float deploy, float lift,
         float rush, float flare, float warm)
+        => DrawExhaust(port, s, yaw, fan, deploy, lift, rush, flare, warm, 1, s, Pulse(f, 422, 439, 505, 532), new V(s,0), V.UnitY);
+
+    void DrawExhaust(V port, int s, float yaw, float fan, float deploy, float lift,
+        float rush, float flare, float warm, float stretch, float leading, float bank, V forward, V vertical)
     {
-        float bank = Pulse(f, 422, 439, 505, 532); float thrust = Sat(.85f * rush + .77f * warm + .4f * bank);
-        float ax(float a) => s == 1 ? a : PI - a;
+        float thrust = Sat(.85f * rush + .77f * warm + .4f * bank);
         for (int j = 0; j < 3; j++)
         {
             int id = j * 2 + (s + 1) / 2;
-            float spread = Lin(.94f, yaw + fan * (j - 1) * .64f - .07f * rush * s, deploy); float a = ax(spread);
+            float spread = Lin(.94f, yaw + fan * (j - 1) * .64f - .07f * rush * leading, deploy);
+            V ray = forward * Cos(spread) + vertical * Sin(spread);
+            float a = Arg(ray);
             float w = (j == 1 ? 37 : 45) * (.65f + fan * .59f) + rush * 15;
-            var start = port + new V(0, (j - 1) * 3);
-            float len = (j == 1 ? 65 : 77) + rush * (s < 0 ? 59 : 22) + flare * 6;
+            var start = port + vertical * ((j - 1) * 3);
+            float len = ((j == 1 ? 65 : 77) + rush * Lin(59, 22, (leading + 1) / 2) + flare * 6) * stretch * ray.Length();
             Flame(id, start, a, len, w, lift * (j == 1 ? .66f : .91f));
             if (thrust > .02f)
             {

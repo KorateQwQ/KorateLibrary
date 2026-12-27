@@ -1,0 +1,59 @@
+using Terraria.ID;
+using static PrismLight;
+
+// 雪崩和串联的演示靶。巡游和冲刺共用连续位置，追踪弹只能读取当前帧的猪鲨。
+sealed partial class CrownScene
+{
+    readonly Texture2D fishron=content.Load<Texture2D>($"Images/NPC_{NPCID.DukeFishron}");
+    static V CruiseRadius => new(52,40);
+    static V DashRadius => new(114,155);
+    static int CruisePeriod => 156;
+    static int DivePeriod => 54;
+    static int LeadTicks => 9;
+    static int ExitTicks => 20;
+    static float FishHitRadius => 44;
+    static float FishPitch => .44f;
+    static float TiltSpeed => 5;
+    static float WakeStart => 6;
+    static float WakeFull => 18;
+    static int EnterTicks => 16;
+    static int SwimFrames => 6;
+    static int SwimTicks => 5;
+    static float WakeOpacity => .18f;
+    static int WakeSamples => 3;
+
+    static V FishPosition(int tick)
+    {
+        float a=Tau*(tick-Snow)/CruisePeriod;
+        V cruise=Aim+CruiseRadius*new V(Sin(a),Sin(2*a));
+        int burst=tick<Both ? SnowBurst : LinkedBurst;
+        bool linked=burst==LinkedBurst;
+        int first=CrownPath.FirstAt(burst,linked ? CrownBeam.Pair(burst,Aim,CrossAngle) : null);
+        int last=first+CrownPath.TrainLength(linked)-1;
+        float u=Tau*(tick-first)/DivePeriod;
+        float chase=Window(tick,first-LeadTicks,first+LeadTicks,last+LeadTicks,last+LeadTicks+ExitTicks);
+        V dive=new(Cos(u*.5f),Sin(u)*(burst==SnowBurst ? -1 : 1));
+        return V.Lerp(cruise,Aim+DashRadius*dive,chase);
+    }
+
+    void DrawFish(int tick)
+    {
+        float opacity=Window(tick,Snow,Snow+EnterTicks,Retreat-2,Retreat+24);
+        if (opacity<=0) return;
+        int h=fishron.Height/8;
+        var frame=new Rectangle(0,tick/SwimTicks%SwimFrames*h,fishron.Width,h);
+        V center=FishPosition(tick),velocity=center-FishPosition(tick-1);
+        float speed=velocity.Length();
+        bool left=velocity.X<0;
+        float tilt=FishPitch*velocity.Y/Max(speed,TiltSpeed)*(left ? -1 : 1);
+        for (int j=WakeSamples;j>=0;j--)
+        {
+            V p=j==0 ? center : FishPosition(tick-j);
+            float alpha=j==0 ? opacity : opacity*WakeOpacity*Ease(WakeStart,WakeFull,speed)*(1-j/(WakeSamples+1f));
+            if (alpha<=0) continue;
+            batch.Draw(fishron,new V(Round(p.X),Round(p.Y)),frame,(j==0 ? Starlight : IceTint)*alpha,
+                tilt,new V(fishron.Width/2,h/2),1,left ? SpriteEffects.FlipHorizontally : SpriteEffects.None,0);
+        }
+    }
+    static C IceTint => new(111,218,255);
+}

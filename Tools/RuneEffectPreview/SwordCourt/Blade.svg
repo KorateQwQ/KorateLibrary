@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="128" viewBox="0 0 512 128">
+  <defs>
+    <linearGradient id="steel" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#455080"/><stop offset=".13" stop-color="#bde2ff"/>
+      <stop offset=".24" stop-color="#5476aa"/><stop offset=".41" stop-color="#d4f9ff"/>
+      <stop offset=".5" stop-color="#feffff"/><stop offset=".56" stop-color="#adb9f9"/>
+      <stop offset=".72" stop-color="#6685c1"/><stop offset=".91" stop-color="#bbf4ff"/><stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <linearGradient id="mirror" x1="0" y1="0" x2=".83" y2=".1">
+      <stop stop-color="#385380"/><stop offset=".14" stop-color="#1b2c55"/>
+      <stop offset=".34" stop-color="#6684be"/><stop offset=".4" stop-color="#c8bbef"/>
+      <stop offset=".43" stop-color="#ffdbcf"/><stop offset=".49" stop-color="#e5faff"/>
+      <stop offset=".58" stop-color="#72dfff"/><stop offset=".66" stop-color="#799ad8"/>
+      <stop offset=".72" stop-color="#233763"/><stop offset="1" stop-color="#b0e5ff"/>
+    </linearGradient>
+    <linearGradient id="silver" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".31" stop-color="#a5cbff"/><stop offset=".34" stop-color="#455886"/>
+      <stop offset=".62" stop-color="#2b3f65"/><stop offset=".83" stop-color="#799dce"/><stop offset="1" stop-color="#f6fffe"/>
+    </linearGradient>
+    <linearGradient id="opal" x2="1" y2=".24">
+      <stop stop-color="#85ecff"/><stop offset=".42" stop-color="#fff"/><stop offset=".67" stop-color="#ffc6c6"/>
+      <stop offset=".88" stop-color="#c5b5ff"/><stop offset="1" stop-color="#82ceff"/>
+    </linearGradient>
+    <g id="guard">
+      <path fill="#2e4777" stroke="#e0efff" stroke-width="3.4" d="M82 65 94 52 89 33 103 42 112 33 147 11 134 37 113 54 153 65Z"/>
+      <path fill="url(#steel)" d="M90 62 100 54 109 38 147 11 128 34 116 37 112 49 136 56 147 64Z"/>
+      <path fill="#fff" d="M96 53 108 35 150 9 125 32 113 35ZM101 46 88 30 94 50Z"/>
+      <path fill="#91f9ff" d="M115 43 132 34 113 53Z"/>
+    </g>
+  </defs>
+  <path fill="url(#silver)" stroke="#c8e3ff" stroke-width="2" d="M15 64 36 55 73 57 94 52 94 76 73 71 36 73Z"/>
+  <path fill="url(#opal)" d="M4 64 23 51 38 64 23 77Z"/>
+  <path fill="#40548a" d="M9 64 23 62 33 64 23 74Z"/>
+  <path stroke="#efffff" stroke-width="3" d="M37 55 43 72M74 56 79 72"/>
+  <path fill="url(#steel)" stroke="#effbff" stroke-width="4.4" stroke-linejoin="round" d="M112 64 139 43 159 50 177 46 437 51 506 64 437 77 177 82 159 78 139 85Z"/>
+  <path fill="url(#mirror)" d="M112 64 148 50 174 56 439 54 504 64 437 70 181 78 152 71Z"/>
+  <path fill="#fff" d="M143 49 162 55 183 48 434 52 504 64 434 58 177 57Z" opacity=".87"/>
+  <path fill="url(#opal)" d="M162 78 238 71 216 79 264 70 351 70 312 73 431 69 506 64 432 77 178 81Z"/>
+  <path fill="#426198" opacity=".82" d="M240 65 423 64 344 69 368 74 273 70 249 73 264 69Z"/>
+  <path fill="#f5ffff" d="M132 64 211 61 192 64 335 63 430 57 505 64 439 61 328 65 170 68Z"/>
+  <path fill="#efffff" opacity=".68" d="M231 46 214 67 245 46ZM276 47 264 61 299 47ZM353 79 379 65 366 79Z"/>
+  <path fill="none" stroke="#fff" stroke-width="2.1" d="M141 65 187 53 238 65 290 56 344 65 396 56 446 65"/>
+  <path fill="#d7ffff" d="M132 62 176 55 195 64 176 73 132 66Z"/>
+  <path fill="#426397" d="M129 64 175 60 188 64 175 68Z"/>
+  <use xlink:href="#guard"/><use xlink:href="#guard" transform="translate(0 128) scale(1 -1)"/>
+  <path fill="url(#silver)" stroke="url(#opal)" stroke-width="3.5" d="M74 64 108 43 162 64 108 85Z"/>
+  <path fill="#26355c" d="M92 64 109 46 135 64 109 82Z"/>
+  <path fill="url(#opal)" d="M94 64 109 50 129 64 109 78Z"/>
+  <path fill="#fff" d="M74 64 105 61 109 44 113 61 154 64 113 67 109 84 105 67Z"/>
+</svg>

@@ -1,0 +1,171 @@
+using static PrismLight;
+
+// 施放时取一次单挂背镜的光轴。三角镜与门后的光锥绕这条光轴一起转。
+readonly record struct RefractionFan(CrownBeam Input)
+{
+    internal static int Count => 6;
+    internal static int Launch => 17;
+    internal static int Pass => Launch+3;
+    internal static int Split => Pass+11;
+    internal static int Wide => Split+59;
+    internal static int Cut => Wide+62;
+    internal static int End => Cut+LightFracture.BreakTicks+LightFracture.DustTicks;
+    static float HalfAngle => MathHelper.ToRadians(34);
+    static float TurnPeriod => 104;
+    static float Perspective => .19f;
+    public V Gate => Input.Sink;
+    public float Range => CrownBeam.OutgoingRange;
+    public float Reach(int age) => age<Pass ? 0 : Range;
+    public static float Spread(int age) => Ease(Split,Wide,age);
+    public static float Roll(int age) => Tau*(age-Split)/TurnPeriod;
+    public static float Phase(int age,int i) => Roll(age)+Tau*(i+.25f)/Count;
+    public V Axis(int age,int i)
+    {
+        // 前后束投影的角速度不同，避免每隔半个分度六束同时重合成三束。
+        float phase=Phase(age,i);
+        float offset=Tan(HalfAngle*Spread(age))*Sin(phase)*Sqrt(1-Perspective*Perspective)/(1-Perspective*Cos(phase));
+        return V.Normalize(Input.Axis+new V(-Input.Axis.Y,Input.Axis.X)*offset);
+    }
+}
+
+sealed partial class PrismLight
+{
+    static float FanRadius => 66;
+    static float FanAspect => .55f;
+    static float SpokeRadius => 6.4f;
+    static int FanShut => 9;
+    static int MirrorFade => 19;
+    static int SplitBlend => 15;
+    static float AirGlow => .48f;
+    static float FanKick => .12f;
+    static float FanNeck => 64;
+    static float FanRootLight => .26f;
+    static float DepthWidth => .21f;
+    static float FarLight => .64f;
+    static C SpokeColor(int i) => i switch {
+        0 => new(83,226,255), 1 => new(124,148,255), 2 => new(204,125,255),
+        3 => new(255,146,222), 4 => new(255,210,138), 5 => new(107,255,206),
+        _ => throw new ArgumentOutOfRangeException(nameof(i))
+    };
+
+    // 入射圆镜与短束共用同一条光轴；门心距离由调用方给出。
+    void FeedLens(CrownBeam input,int age,float open,float travel,float radius,float strength)
+    {
+        float power=travel*strength;
+        Mouth(input,age,input.Source,input.Axis,open,power);
+        if (power<=0) return;
+        float length=input.Reach*travel;
+        FlowLine(input.Source,input.Axis,length,radius,Blue,strength,age,-1);
+        if (travel<1) Flash(input.Source+input.Axis*length,radius*2,Atan2(input.Axis.Y,input.Axis.X),Pearl,power);
+    }
+
+    public void Refract(RefractionFan fan,int age)
+    {
+        if (age<0 || age>=RefractionFan.End) return;
+        CrownBeam b=fan.Input;
+        V axis=b.Axis, p=fan.Gate;
+        float angle=Atan2(axis.Y,axis.X);
+        int arrival=age-RefractionFan.Pass, cut=age-RefractionFan.Cut;
+        float rise=Ease(0,CrownBeam.GateRise,age), open=rise*(1-Ease(0,MirrorFade,cut));
+        float power=1-Ease(-FanShut,0,cut);
+        float kick=arrival<0 ? 0 : 1-Ease(0,RecoilTicks,arrival);
+        float split=Ease(RefractionFan.Split,RefractionFan.Split+SplitBlend,age);
+        float radius=ThreadRadius+b.Radius*power;
+        if (open>0)
+        {
+            int sinceLaunch=age-RefractionFan.Launch;
+            FeedLens(b,sinceLaunch,open,
+                Sat((sinceLaunch+1f)/(RefractionFan.Pass-RefractionFan.Launch+1)),radius,power);
+            if (sinceLaunch>=0 && sinceLaunch<ShockTicks) Eject(b,b.Source,axis,sinceLaunch);
+            var gate=new LightLens(p,FanRadius*open*(1+FanKick*kick),FanAspect*rise,angle,RefractionFan.Roll(age)) { Sides=3 };
+            GateOrbits(gate,open);
+            Lens(gate,open,kick,1-kick);
+        }
+        if (arrival<0) return;
+        if (cut>=0)
+        {
+            // 截止帧冻结所有断口，不让散落的碎光跟着光锥继续转动。
+            Remnants(b,b.Snap+cut);
+            for (int i=0;i<RefractionFan.Count;i++)
+            {
+                var ray=b with {Source=p,Axis=fan.Axis(RefractionFan.Cut,i),Reach=fan.Range,Birth=b.Birth+i+1};
+                Remnants(ray,ray.Snap+cut);
+            }
+            return;
+        }
+        float reach=fan.Reach(age);
+        // 重合时只画一次完整白束，分开后再交给各色光带，避免六束叠白吞没门心。
+        if (split<1) FlowLine(p,axis,reach,radius,Blue,1-split,arrival,-1);
+        if (split>0)
+        {
+            for (int side=0;side<2;side++)
+            for (int i=0;i<RefractionFan.Count;i++)
+            {
+                float depth=Cos(RefractionFan.Phase(age,i));
+                if ((depth>0)!=(side==1)) continue;
+                float width=MathHelper.Lerp(ThreadRadius,SpokeRadius,power)*(1+DepthWidth*depth);
+                V dir=fan.Axis(age,i);
+                FlowLine(p,dir,reach,width,SpokeColor(i),split*MathHelper.Lerp(FarLight,1,(depth+1)*.5f),age-RefractionFan.Split,i);
+            }
+        }
+        if (arrival<ShockTicks) Eject(b,p,axis,arrival);
+        Glow(p,FanRadius*(.43f+kick),Iris,.45f*power);
+        Flash(p,FanRadius*(.42f+kick),angle+PI/2,Pearl,power);
+    }
+
+    static float FlowSpeed => 16;
+    static float FlowPitch => 184;
+    static float FlowStep => 8;
+    static float FlowLift => .36f;
+    static float FlowFloor => .65f;
+    static float WakeLength => 68;
+    static float WakeLight => .89f;
+    static float WakeWidth => 2.6f;
+    static float HaloWidth => 2.42f;
+    static float ColorWidth => 1.3f;
+    static float WhiteWidth => .48f;
+    static float CoreMix => .83f;
+
+    // 每束按世界距离推送波峰，不随屏幕移动。主光与六道出射光保持连续的白芯。
+    void FlowLine(V p,V dir,float reach,float radius,C tint,float power,int age,int key)
+    {
+        bool primary=key<0;
+        V normal=Normal(dir),prev=default,prevWidth=default;
+        C lastGlow=default,lastTint=default,lastCore=default;
+        C white=primary ? C.White : C.Lerp(tint,C.White,CoreMix);
+        int steps=(int)Ceiling(reach/FlowStep);
+        float front=age*FlowSpeed-(primary ? 0 : Rand(key+37)*FlowPitch);
+        for (int j=0;j<=steps;j++)
+        {
+            float x=reach*j/steps;
+            float crest=Pow(.5f+.5f*Cos(Tau*(x-front)/FlowPitch),6);
+            float neck=primary ? 1 : MathHelper.Lerp(FanRootLight,1,Sat(x/FanNeck));
+            float energy=power*neck*MathHelper.Lerp(FlowFloor,1,crest);
+            V at=p+dir*x, w=normal*(radius*(1+FlowLift*(crest-.28f)));
+            C glow=Shine(tint,energy*AirGlow),color=Shine(tint,energy),core=white*(power*neck);
+            if (j>0)
+            {
+                void Band(Rectangle tile,float scale,C left,C right) =>
+                    Strip(tile,prev-prevWidth*scale,at-w*scale,at+w*scale,prev+prevWidth*scale,left,right,0,1);
+                Band(Profile,HaloWidth,lastGlow,glow);
+                if (!primary) Band(Profile,ColorWidth,lastTint,color);
+                Band(primary ? Spectrum : Profile,primary ? 1 : WhiteWidth,lastCore,core);
+            }
+            prev=at;prevWidth=w;lastGlow=glow;lastTint=color;lastCore=core;
+        }
+        // 束边细丝随着波峰出镜，初生时从端口长出，不穿回镜后。
+        for (int j=0;front-j*FlowPitch>0;j++)
+        {
+            int seed=key*511+j*13;
+            float travel=front-j*FlowPitch;
+            float length=WakeLength*(.68f+.57f*Rand(seed));
+            if (travel>=reach) continue;
+            float side=(j%2==0 ? 1 : -1)*(1+.45f*Rand(seed+1));
+            float light=power*WakeLight*Ease(0,FanNeck,travel)*(1-Ease(reach-length,reach,travel));
+            float half=Min(length,travel)*.5f;
+            V center=p+dir*(travel-half)+normal*(radius*side);
+            Stamp(Needle,center,dir*half,normal*WakeWidth,Shine(C.Lerp(tint,Pearl,.56f),light));
+            Glow(center+dir*(half*.6f),radius,tint,light*.35f);
+        }
+    }
+}

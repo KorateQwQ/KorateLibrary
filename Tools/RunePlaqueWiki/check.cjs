@@ -340,7 +340,9 @@ async function main() {
   const textures = require('../RunePlaqueReveal/Textures/index.json');
   assert.deepEqual([...ids].sort(),Object.keys(textures).sort(),'离线图鉴应逐一收录所有铭牌贴图');
   assert.match(await page.textContent('#offlineCards [data-art=goldenScatter] > p'),/7 枚流沙弹/);
-  assert.match(await page.textContent('#offlineCards [data-art=starPatrol] > p'),/6 枚浮游兵装/);
+  const patrol = await page.textContent('#offlineCards [data-art=starPatrol] > p');
+  assert.match(patrol,/飞行.*远程伤害时.*6 枚浮游兵装.*星之雨.*潮雷.*流沙弹.*转化/);
+  assert.doesNotMatch(patrol,/半伤|各追加一轮/);
   assert.match(await page.textContent('#offlineCards [data-art=spiritCall] > p'),/仆从栏上限提高 1。.*4 只幽魂.*10 点召唤伤害/);
   assert.equal(textures.powerPact.theme,'Dungeon');
   for (const [id,theme] of Object.entries({closeQuarters:'Sandstorm',goldenScatter:'Sandstorm',spiritCall:'Dungeon',starPatrol:'Prismatic'})) {

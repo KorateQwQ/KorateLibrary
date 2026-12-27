@@ -73,6 +73,17 @@ function setView(value) {
   $('viewport').classList.toggle('draggable', zoom > 1);
   redraw();
 }
+// 4× 跟随实际显示帧，而非请求中的帧。拖动保留相对于飞行员的偏移。
+function applyCamera(tick) {
+  const w = canvas.width, h = canvas.height;
+  const target = zoom > 2 && effect.track?.[tick];
+  const dx = target ? target[0] - effect.width/2 : 0;
+  const dy = target ? target[1] - effect.height/2 : 0;
+  const cx = Math.max(w/(2*zoom), Math.min(w-w/(2*zoom), x+dx));
+  const cy = Math.max(h/(2*zoom), Math.min(h-h/(2*zoom), y+dy));
+  x = cx-dx; y = cy-dy;
+  ctx.setTransform(zoom,0,0,zoom,Math.round(w/2-cx*zoom),Math.round(h/2-cy*zoom));
+}
 function selectVariant(value) {
   variant = value;
   if (value) {
@@ -100,6 +111,7 @@ function selectShot(value) {
 function selectEffect(index) {
   releaseBuffer();
   effect = catalog.effects[index];
+  canvas.style.imageRendering = effect.smooth ? 'auto' : '';
   $('effect').selectedIndex = index;
   $('title').textContent = effect.title;
   $('group').textContent = effect.group;
@@ -125,7 +137,7 @@ function reset(index = 0) {
   setLoop(true);
   selectEnemy(catalog.targets[0]);
   selectEffect(index);
-  setBackground(backgrounds[0]);
+  setBackground(backgrounds[effect.backdrop ?? 0]);
 }
 function start() { return shot?.start ?? 0; }
 function end() { return shot?.end ?? effect.length; }
@@ -277,11 +289,9 @@ function draw(tick) {
   const additive = !effect.preload && effect.additive;
   const sx = tick % columns * sw * (additive ? 2 : 1);
   const sy = Math.floor(tick % capacity / columns) * sh;
-  x = Math.max(w/(2*zoom), Math.min(w-w/(2*zoom), x));
-  y = Math.max(h/(2*zoom), Math.min(h-h/(2*zoom), y));
   ctx.save();
-  ctx.imageSmoothingEnabled = false;
-  ctx.setTransform(zoom,0,0,zoom,Math.round(w/2-x*zoom),Math.round(h/2-y*zoom));
+  ctx.imageSmoothingEnabled = !!effect.smooth;
+  applyCamera(tick);
   if (moved || !effect.preload) backdrop(ctx,0,0,w,h);
   ctx.drawImage(effect.preload ? page.pages[index] : page.image, sx, sy, sw, sh, dx, dy, sw, sh);
   if (additive) {
@@ -363,8 +373,16 @@ function configure() {
   };
   canvas.onpointerup = () => { if (drag && !drag.moved) toggle(); drag = null; };
   canvas.onpointercancel = () => { drag = null; };
-  const selected = catalog.effects.findIndex(item => item.id === location.hash.slice(1));
+  // 兼容以前分享的折射链接，仍进入同一个虹冕时间轴。
+  const legacyFan = location.hash === '#prismFan';
+  const selected = catalog.effects.findIndex(item => item.id === (legacyFan ? 'prismCrown' : location.hash.slice(1)));
   reset(Math.max(0,selected));
+  if (legacyFan && selected>=0) selectShot(effect.shots.find(s=>s.name==='折射'));
+  // 片段直达先看完整取景；一般演出链接保留各自的初始镜头。
+  const requestedShot = new URLSearchParams(location.search).get('shot');
+  const clip = selected>=0 && effect.shots?.find(s=>s.name===requestedShot);
+  if (clip) selectShot(clip);
+  else if (effect.initialZoom) setView(effect.initialZoom);
   if (live) live.connect();
   requestAnimationFrame(animate);
 }

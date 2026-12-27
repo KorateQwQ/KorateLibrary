@@ -1,0 +1,107 @@
+sealed partial class PatrolRig
+{
+    sealed partial class WingVolume
+    {
+        // 美术截面与 parts.png 共用翼根坐标。上翼的尖端向上弯，中翼短厚，下面留出副鳍。
+        readonly record struct Section(float X, float Y, float Radius, float Depth);
+        static Section[] Spine(Slot slot) => slot switch {
+            Slot.Upper => [new(0, 0, 1, 3), new(13,-11,5,7), new(22,-17,7,8),
+                new(36,-25,6,6), new(46,-34,4,4), new(53,-49,.6f,.8f)],
+            Slot.Middle => [new(0,0,1,3), new(13,0,3,5), new(24,1,5,7),
+                new(35,0,4,6), new(46,-2,2,3), new(54,-4,.6f,1)],
+            Slot.Lower => [new(0,0,1,3), new(14,9,5,7), new(23,12,7,8),
+                new(33,16,5,6), new(43,21,3,4), new(51,22,.6f,.8f)],
+            _ => throw new ArgumentOutOfRangeException(nameof(slot))
+        };
+        static void Panel(List<Quad> faces, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Paint paint, C ink = default)
+        {
+            var normal = Vector3.Normalize(Vector3.Cross(c-a, d-b));
+            faces.Add(new(a,b,c,d,normal,paint,ink));
+        }
+
+        static Quad[] Build(Blade part, C[] pixels, int stride, int step)
+        {
+            var faces = new List<Quad>();
+            if (part.Slot == Slot.Hub) Star(faces, part.Tile, pixels, stride, step);
+            else
+            {
+                var spine = Spine(part.Slot);
+                Keel(faces, spine);
+                Plate(faces, spine, part.Tile, pixels, stride, step);
+            }
+            return faces.ToArray();
+        }
+
+        // 绕 X 轴连接各站的 YZ 环。背脊偏心，两侧有收进装甲下方的细蓝槽，尖端封口。
+        static void Keel(List<Quad> faces, Section[] spine)
+        {
+            V[] loop = [new(-1,0), new(-.88f,-.32f), new(-.76f,-.33f), new(-.73f,-.53f),
+                new(-.84f,-.56f), new(-.51f,-.86f), new(-.19f,-1), new(.47f,-.8f),
+                new(.86f,-.51f), new(.77f,-.49f), new(.8f,-.29f), new(.93f,-.26f), new(1,0)];
+            Paint[] colors = [Paint.Shadow, Paint.Border, Paint.Trim, Paint.Border, Paint.Silver, Paint.Steel,
+                Paint.Violet, Paint.Shadow, Paint.Border, Paint.Trim, Paint.Border, Paint.Shadow, Paint.Border];
+            Vector3 At(Section s, int i) => new(s.X, s.Y + loop[i].X*s.Radius, loop[i].Y*s.Depth);
+            for (int i = 0; i < loop.Length; ++i)
+            {
+                int j = (i+1) % loop.Length;
+                for (int k = 1; k < spine.Length; ++k)
+                {
+                    Section a = spine[k-1], b = spine[k];
+                    bool socket = k == 1 || (colors[i] == Paint.Trim && k == spine.Length-1);
+                    Panel(faces, At(a,i), At(a,j), At(b,j), At(b,i), socket ? Paint.Shadow : colors[i]);
+                }
+                Section start = spine[0], end = spine[^1];
+                Panel(faces, At(start,j), At(start,i), new(start.X,start.Y,-1), new(start.X,start.Y,-1), Paint.Border);
+                Panel(faces, At(end,i), At(end,j), new(end.X,end.Y,-.25f), new(end.X,end.Y,-.25f), Paint.Border);
+            }
+        }
+
+        // 保留原画的断口和小鳍。共享角点沿截面折出偏心棱线，不再把整张贴图平移复制成背甲。
+        static void Plate(List<Quad> faces, Section[] spine, Tile tile, C[] pixels, int stride, int step)
+        {
+            var rect = tile.Rect;
+            C Pixel(int x, int y) => x < 0 || x >= rect.Width || y < 0 || y >= rect.Height
+                ? C.Transparent : pixels[(rect.Y+y) * stride + rect.X+x];
+            Vector3 Peak(V p)
+            {
+                int i = 1;
+                while (i < spine.Length-1 && p.X > spine[i].X) ++i;
+                Section a = spine[i-1], b = spine[i];
+                float u = Sat((p.X-a.X)/(b.X-a.X));
+                float y = Lin(a.Y,b.Y,u), r = Lin(a.Radius,b.Radius,u), depth = Lin(a.Depth,b.Depth,u);
+                float ridge = Sat(1 - Abs((p.Y-y)/r + .22f) * .76f);
+                return new(p, 1 + depth * (.14f + .8f*ridge));
+            }
+            for (int y = 0; y < rect.Height; y += step)
+            for (int x = 0; x < rect.Width; x += step)
+            {
+                C ink = Pixel(x,y);
+                if (ink.A == 0) continue;
+                V a = new V(x,y)-tile.Origin, b = a+new V(step,0), c = a+new V(step), d = a+new V(0,step);
+                Panel(faces, Peak(a), Peak(b), Peak(c), Peak(d), Paint.Atlas, ink);
+                Paint under = ink.R < 80 ? Paint.Border : ink.R > 215 ? Paint.Steel : Paint.Shadow;
+                Panel(faces, new(d,0), new(c,0), new(b,0), new(a,0), under);
+                if (Pixel(x,y-step).A == 0) Edge(a,b);
+                if (Pixel(x+step,y).A == 0) Edge(b,c);
+                if (Pixel(x,y+step).A == 0) Edge(c,d);
+                if (Pixel(x-step,y).A == 0) Edge(d,a);
+                void Edge(V u, V v) => Panel(faces, new(u,0), new(v,0), Peak(v), Peak(u), Paint.Border);
+            }
+        }
+
+        // 和正面 SpriteBatch 共用 hub 原图。只提交有墨色的像素，让镂空处和前后翼继续参与深度测试。
+        static void Star(List<Quad> faces, Tile tile, C[] pixels, int stride, int step)
+        {
+            var rect = tile.Rect;
+            for (int y = 0; y < rect.Height; y += step)
+            for (int x = 0; x < rect.Width; x += step)
+            {
+                C ink = pixels[(rect.Y+y)*stride+rect.X+x];
+                if (ink.A == 0) continue;
+                V a = new V(x,y)-tile.Origin;
+                Panel(faces, new(a,0), new(a+new V(step,0),0), new(a+new V(step),0),
+                    new(a+new V(0,step),0), Paint.Atlas, ink);
+            }
+        }
+    }
+}

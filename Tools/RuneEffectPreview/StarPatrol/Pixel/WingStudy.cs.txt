@@ -1,0 +1,83 @@
+// 只供 --wings 离线对照。使用与网页相同的绘制入口，单翼转台去掉了喷焰、角色和镜头运动。
+static class WingStudy
+{
+    static C Background => new(25, 26, 36);
+    public static void Export(SpriteBatch batch, string output, Action checkHidden, PatrolRig rig,
+        StarPatrolScene battle, PatrolFlight flight)
+    {
+        var device = batch.GraphicsDevice;
+        using var target = Frames.SceneTarget(device, Stage.Width, Stage.Height);
+        C[] Capture(string name, Action draw, Rectangle region)
+        {
+            checkHidden();
+            device.SetRenderTarget(target);
+            device.Clear(Background);
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
+                DepthStencilState.None, RasterizerState.CullNone);
+            draw();
+            batch.End();
+            device.SetRenderTarget(null);
+            var pixels = new C[region.Width * region.Height];
+            target.GetData(0, region, pixels, 0, pixels.Length);
+            using var crop = new Texture2D(device, region.Width, region.Height);
+            crop.SetData(pixels);
+            using var png = File.Create(Path.Combine(output, name + ".png"));
+            crop.SaveAsPng(png, region.Width, region.Height);
+            return pixels;
+        }
+        Rectangle turntable = new(88, 32, 144, 112);
+        Point hub = new(160, 96);
+        // 亮点数量无法区分十字星与圆珠；逐点检查原图非透明区，留空处允许看见后方翼片。
+        var star = rig.HubPixels();
+        for (int deg = 0; deg <= 180; deg += 3)
+        {
+            var wing = new PatrolRig.Wing(new V(hub.X, hub.Y), 1, 0, 0, 0, 0, 0)
+                { Yaw = MathHelper.ToRadians(deg), Far = deg / 180f };
+            var pixels = Capture($"yaw-{deg:000}", () => rig.DrawWings(batch, [wing]), turntable);
+            foreach (var (offset, ink) in star)
+            {
+                int x = hub.X + offset.X - turntable.X, y = hub.Y + offset.Y - turntable.Y;
+                if (pixels[y*turntable.Width+x] != ink)
+                    throw new InvalidDataException($"巡星 {deg}°：星轴与原画不符，偏移 {offset}");
+            }
+            if (deg < 75 || deg > 105) continue;
+            int left = turntable.Width, right = -1, core = 0;
+            for (int i = 0; i < pixels.Length; ++i)
+            {
+                if (pixels[i] == Background) continue;
+                int x = i % turntable.Width, y = i / turntable.Width;
+                left = Math.Min(left,x);
+                right = Math.Max(right,x);
+                C c = pixels[i];
+                if (Math.Abs(x+turntable.X-hub.X) <= 10 && Math.Abs(y+turntable.Y-hub.Y) <= 10 &&
+                    c.R > 200 && c.G > 200 && c.B > 200) ++core;
+            }
+            int width = right-left+1;
+            if (width < 30 || core < 10)
+                throw new InvalidDataException($"巡星 {deg}°：侧面过窄或星芯丢失，宽 {width}，亮芯 {core}");
+            if (deg == 90) Console.WriteLine($"巡星 90°：单翼宽 {width}，亮芯 {core} 像素");
+        }
+        Console.WriteLine($"巡星：61 个角度均保留十字星原图的 {star.Length} 个非透明像素");
+        for (int t = 0; t < PatrolFlight.Length; ++t)
+        {
+            var p = PatrolFlight.Position(t);
+            Capture($"flight-{t:000}", () => flight.Draw(t), new((int)Round(p.X)-180, (int)Round(p.Y)-96, 360, 192));
+        }
+        foreach (int t in StarPatrolScene.Samples)
+            Capture($"battle-{t:000}", () => battle.Draw(t), target.Bounds);
+        Console.WriteLine($"巡星转台、飞行与战斗帧：{output}");
+    }
+}
+
+sealed partial class PatrolRig
+{
+    internal (Point offset, C ink)[] HubPixels()
+    {
+        Tile star = parts.Single(p => p.Slot == Slot.Hub).Tile;
+        int width = star.Rect.Width;
+        var data = new C[width * star.Rect.Height];
+        atlas.GetData(0, star.Rect, data, 0, data.Length);
+        return data.Select((ink, i) => (new Point(i%width-(int)star.Origin.X, i/width-(int)star.Origin.Y), ink))
+            .Where(p => p.ink.A != 0).ToArray();
+    }
+}

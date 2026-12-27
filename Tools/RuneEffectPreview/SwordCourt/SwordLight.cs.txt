@@ -1,0 +1,167 @@
+using static SwordDance;
+
+sealed partial class GlassInk
+{
+    static float WingSweep => .079f;
+    static int WingMotes => 18;
+    static float LiftStreak => 192;
+    static float Gust => 4.6f;
+    static float FlashTime => 6;
+    static float Glance => .18f;
+    static int Sparks => 10;
+    static float SilkReach => .84f;
+    static float SilkBow => 15;
+    static float FeatherGlow => .09f;
+    static float ThreadGain => .32f;
+    static float MistGain => .18f;
+    static float RayLength => 592;
+    static float RayWidth => 6.4f;
+    static int RaySegments => 24;
+    static float RayCore => 1.85f;
+    static float RayPower => .91f;
+    static float RiseArc => 17;
+
+    // 脚下的剑与背后十剑分开。两条游丝从剑柄沿实际走过的位置剥落，驻空时也有一点逆风。
+    void Ride(SwordTrail board, float time)
+    {
+        SwordPose pose = board[0];
+        if (pose.Opacity <= 0) return;
+        Span<V> points = stackalloc V[board.Count];
+        if (points.Length > 1)
+        for (int side=-1; side<=1; side+=2)
+        {
+            for (int j=0; j<points.Length; ++j)
+            {
+                SwordPose old = board[j];
+                points[j] = old.Center-old.Axis*(old.Length*.27f) - V.UnitX*(j*Gust) +
+                    V.UnitY*(side*(1+j*.66f)+j*.31f*Sin(time*.21f-j*.26f));
+            }
+            Ribbon(points,Fringe,6,Add(White,.38f*pose.Opacity),true);
+            Ribbon(points,Core,1.36f,Add(White,.9f*pose.Opacity),true);
+            for (int j=1; j<points.Length; ++j)
+            {
+                float life = 1-j/(float)points.Length;
+                int seed = (int)time-j+side*51;
+                if (Hash(seed) < .67f) continue;
+                V p = points[j] + new V(-j*Hash(seed+1), side*j*Hash(seed+2));
+                Stamp(Chip,p,pose.Axis,6,1.4f,Add(Frost,pose.Opacity*life));
+            }
+        }
+        Stamp(Silk,pose.Center,pose.Axis,pose.Length*1.38f,13,Add(White,pose.Opacity*.29f));
+        Sword(pose,time*WingSweep,1);
+        Flare(pose.Tip,10,Frost,.75f*pose.Opacity,0);
+    }
+
+    void Feathers(SwordDance dance, float strength)
+    {
+        int t = dance.Tick;
+        int side = dance.Back;
+        Span<V> silk = stackalloc V[20];
+        V center = dance.Player + new V(side*11,-2);
+        Glow(center,67,Iris,MistGain*strength);
+        for (int row=0; row<Count/2; ++row)
+        {
+            var feather = dance.Wing(row*2);
+            V outer = V.Lerp(center,feather.Tip,SilkReach);
+            V bow = Normal(feather.Axis)*(-side*SilkBow);
+            for (int k=0; k<silk.Length; ++k)
+            {
+                float u = (float)k/(silk.Length-1);
+                silk[k] = V.Lerp(center,outer,u)+bow*Sin(PI*u);
+            }
+            Ribbon(silk,Fringe,12,Add(Tint(row),strength*FeatherGlow),false);
+            Ribbon(silk,Core,1.3f,Add(Frost,strength*ThreadGain),false);
+        }
+        for (int j=0; j<WingMotes; ++j)
+        {
+            int key = j+side*101;
+            float u = (Hash(key)+t*.013f)%1;
+            V dir = Unit(-1.24f+1.68f*Hash(key+21))*new V(side,1);
+            V p = center + dir*(26+Hash(key-54)*88+u*35) - V.UnitY*(u*u*27);
+            float power = Sin(u*PI)*strength;
+            Stamp(Chip,p,dir,2+Hash(key-3)*6,1.61f,Add(White,power));
+            if (j%5==0) Flare(p,9,Tint(j),.86f*power,0);
+        }
+    }
+
+    void RainLight(SwordDance dance, int i, SwordPose pose)
+    {
+        int t = dance.RainAge(i);
+        if (t < 0) return;
+        if (t < Fall)
+        {
+            var path = dance.Blades[i];
+            V start = path[Math.Min(t,path.Count-1)].Center;
+            Flare(start,20,Cyan,Window(0,2,4,Rise,t),0);
+            float u = Ease(1,5,t);
+            Stamp(Silk,pose.Center,V.UnitY,pose.Length*1.55f,13,Add(White,u*.58f));
+            float streak = Min(LiftStreak,V.Distance(start,pose.Center));
+            V swirl = pose.Center-pose.Axis*(streak*.5f);
+            Stamp(Needle,swirl,pose.Axis,streak,5,Add(White,u*.82f));
+            V side = V.UnitX*(RiseArc*Ease(0,Rise,t));
+            V lift = V.UnitY*(pose.Length*.34f);
+            Arc(swirl,side,lift,t*.49f,1.61f*PI,1.5f,Add(White,u*.83f));
+            Splinters(start,i,t,6,4,Rise,u);
+        }
+        if (t < Fall || t >= Rejoin) return;
+        // 横截面从护手向上单调收窄。四层分别收笔，不能有对称光梭或齐头的截口。
+        V root=pose.Center-pose.Axis*(pose.Length*.24f);
+        V axis=pose.Axis, n=Normal(axis);
+        void NeedleTail(Rectangle profile,float length,float width,float skew,C tint)
+        {
+            V last=root+n*skew, edge=n*width;
+            C prev=tint;
+            for (int k=1;k<=RaySegments;++k)
+            {
+                float u=k/(float)RaySegments, taper=1-u;
+                float w=width*taper;
+                V p=root-axis*(length*u)+n*(skew*taper);
+                V side=n*Max(1,w);
+                C color=tint*(Min(w,1)*Sqrt(taper));
+                Quad(profile,last-edge,p-side,p+side,last+edge,prev,color);
+                last=p; edge=side; prev=color;
+            }
+        }
+        NeedleTail(Fog,RayLength,RayWidth*2,0,Night*.35f);
+        NeedleTail(Fringe,RayLength,RayWidth,0,Add(White,RayPower*.59f));
+        NeedleTail(Core,RayLength,RayCore,0,Add(White,RayPower));
+        NeedleTail(Core,RayLength*.78f,1.12f,RayWidth*.8f,Add(Frost,RayPower*.59f));
+        Flare(pose.Tip,17,Frost,pose.Opacity,0);
+    }
+
+    void Encounter(SwordImpact hit, int age)
+    {
+        bool rain = hit.Form == SwordForm.Rain;
+        V d = hit.Axis, p = hit.Point;
+        float u = age/(float)EchoLife, flash = 1-Ease(0,FlashTime,age);
+        if (rain)
+        {
+            float r = 13+56*Ease(0,.75f,u);
+            Arc(p,V.UnitX*r,V.UnitY*(r*.23f),age*.31f,Tau,1.5f,Add(Frost,1-u));
+            Stamp(Spectrum,p,V.UnitX,r*2,19,Add(White,flash*.73f));
+            Stamp(Needle,p,d,194*(1-u),3.5f,Add(White,(1-u)*(1-u)));
+        }
+        Flare(p,rain ? 44 : 32,hit.Seed%2==0 ? Rose : Cyan,flash,rain ? 0 : Glance);
+        Splinters(p,hit.Seed,age,rain ? Sparks : Sparks/2,rain ? 13 : 10,EchoLife,1);
+    }
+
+    public void Front(SwordDance dance)
+    {
+        Ride(dance.Board,dance.Tick);
+        if (dance.Form == SwordForm.Court) Court(dance,true);
+        else
+        {
+            bool rain = dance.Form == SwordForm.Rain;
+            if (dance.Form == SwordForm.Wings || rain) Feathers(dance,rain ? .15f : 1);
+            if (rain) for (int i=0; i<Count; ++i) RainLight(dance,i,dance.Blades[i][0]);
+            foreach (SwordImpact hit in dance.Hits)
+                if (hit.Form==SwordForm.Weave) Crescent(new(hit.Point,hit.Axis,hit.Seed),dance.Tick-hit.Birth);
+            if (dance.Form==SwordForm.Weave)
+                for (int i=0; i<Count; ++i)
+                    if (dance.Windup(i,out var cut,out var age)) Crescent(cut,age);
+            for (int i=0; i<Count; ++i)
+                Sword(dance.Blades[i][0],dance.Tick*WingSweep-i*.88f,1);
+        }
+        foreach (SwordImpact hit in dance.Hits) Encounter(hit,dance.Tick-hit.Birth);
+    }
+}

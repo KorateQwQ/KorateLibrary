@@ -1,0 +1,134 @@
+using static PatrolRig;
+
+sealed partial class Scene
+{
+    static int FlightTicks => 14;
+    static float BoltSize => 43;
+    static float RimWidth => 5.1f;
+    static float CoreWidth => 2.1f;
+    static float ColorRate => .034f;
+    static float BandLength => 126;
+    static int DecayTicks => 10;
+    static C Spectrum(float u)
+    {
+        float x = 4 * (u - Floor(u));
+        return x < 1 ? C.Lerp(CyanRim, PurpleRim, x) : x < 2 ? C.Lerp(PurpleRim, RoseRim, x - 1)
+            : x < 3 ? C.Lerp(RoseRim, gold, x - 2) : C.Lerp(gold, CyanRim, x - 3);
+    }
+    static C RoseRim => new(255, 47, 134, 215);
+    static C PurpleRim => new(112, 73, 255, 215);
+    static C CyanRim => new(31, 216, 255, 215);
+
+    // 端点由发射时快照或当前锁定炮口给出。白芯连续覆盖接缝，虹彩只在两侧流动。
+    void PrismaticBeam(V start, V end, float phase, float power)
+    {
+        if (power <= 0) return;
+        V span = end - start;
+        float length = span.Length();
+        if (length < 1) return;
+        V axis = span / length;
+        Bar(start, end, RimWidth * 3, Light(violet, power * .35f), streak);
+        int steps = (int)Ceiling(length / 6);
+        for (int j = 0; j < steps; ++j)
+        {
+            V from = start + span * (j / (float)steps);
+            V to = start + span * ((j + 1f) / steps);
+            C tint = Spectrum(j * length / steps / BandLength - phase);
+            Bar(from, to, RimWidth * S(0, .65f, power), tint * power);
+        }
+        Bar(start, end, CoreWidth, Light(C.White, power));
+        Glow(start, 16, ice, power * .75f);
+        Shine(end, 9, snow, power, Arg(axis));
+    }
+    static V Barrel(PatrolRig rig, Drone d) => d.Center + d.Axis * (rig.Barrel * d.Scale);
+    void Bolt(V start, V end, float age, int seed)
+    {
+        if (age < 0 || age > FlightTicks + 22) return;
+        float angle = Arg(end - start);
+        V axis = Dir(angle);
+        float time = Sat(age / FlightTicks);
+        if (age <= FlightTicks)
+        {
+            V head = V.Lerp(start, end, time);
+            V tail = head - axis * Min(BoltSize, V.Distance(start, head));
+            PrismaticBeam(tail, head, age * ColorRate + seed, 1);
+            Shine(start, 18, ice, Sat(1 - age / 5), angle);
+        }
+        HitFlash(end, angle, age - FlightTicks, seed, .58f, ice);
+    }
+    void Lock(PatrolRig rig, int i, float power, float charge)
+    {
+        Drone d = DroneAt(rig, i, f);
+        V origin = Barrel(rig, d);
+        if (charge > 0) Shine(origin, 16, violet, charge, d.Angle);
+        if (power <= 0) return;
+        V end = Target(f) - d.Axis * 13;
+        PrismaticBeam(origin, end, f * ColorRate + i * .23f, power);
+        Glow(origin, 29, ice, power);
+        Shine(origin, 12 * power, snow, power, d.Angle);
+    }
+    void WingLights(PatrolRig rig)
+    {
+        foreach (Wing w in wings)
+        {
+            float gain = Lin(1, FarPower, w.Far);
+            // 远侧星轴经过玩家背后时，不把轴心亮斑叠到角色身上。
+            Glow(w.Center, 22, violet, WingGlow * gain * S(.3f, .85f, Abs(Cos(PI * w.Far))));
+            Glow(w.Mount(V.UnitX * WingPort), 38, gold, w.Warm);
+            var (upper, lower) = rig.Angles(w);
+            Tip(upper, true);
+            Tip(lower, false);
+            void Tip(float angle, bool top)
+            {
+                var (_, axis) = PatrolRig.Nozzle(w, top ? -1 : 1, V.Zero, Dir(angle));
+                V point = rig.Tip(w, top);
+                Glow(point, 9, ice, WingGlow * gain);
+                if (w.Rush <= 0) return;
+                Bar(point + axis * (25 + 11 * Sin(f*.47f + (top ? 0 : 2))), point, 10, Light(gold, w.Rush * gain), plume);
+                Glow(point, 31, gold, w.Rush * WingGlow, .4f, Arg(axis));
+            }
+        }
+    }
+    public void PixelFire(PatrolRig rig, V offset)
+    {
+        BeginLayer(offset, SamplerState.LinearClamp);
+        WingLights(rig);
+        foreach (var d in formation) if (d.Alpha > 0) Glow(Barrel(rig, d), 11, ice, d.Alpha * WingGlow);
+        foreach (int hit in Hits())
+        {
+            float age = f - hit + 10;
+            if (age < 0 || age > 32) continue;
+            V player = Player(hit - 10), target = Target(hit);
+            V aim = Dir(Arg(target - player));
+            Projectile(player + aim * 33 + new V(0, -4), target - aim * 12, age, hit, gold, true);
+        }
+        foreach (var (at, id) in Shots())
+        {
+            float age = f - at;
+            if (age < 0 || age > FlightTicks + 22 || Away(at, id) > 0) continue;
+            int side = id%2 * 2 - 1;
+            V start = Player(at) + rig.HubOffset * new V(side, 1) + new V(side * 9, -16 + id/2 * 9);
+            Bolt(start, Target(at), age, at);
+        }
+        for (int at = FirstShot, n = 0; at < Shift; at += Gap, ++n)
+        {
+            if (f < at || f > at + FlightTicks + 22) continue;
+            V muzzle = Barrel(rig, DroneAt(rig, n % 6, at));
+            Bolt(muzzle, Target(at), f - at, at);
+        }
+        for (int i = 0; i < 6; ++i)
+        {
+            PulseShot(Volley(i));
+            PulseShot(FirstVolley + 2*VolleyGap);
+            void PulseShot(float at)
+            {
+                float age = f - at;
+                if (age < -6 || age >= DecayTicks) return;
+                Lock(rig, i, Sat(1 - age / DecayTicks) * S(-1, 0, age), Pulse(age, -6, -1, 0, 4));
+            }
+            if (f >= LockStart - 9 && f < LockEnd)
+                Lock(rig, i, Pulse(f, LockStart-1, LockStart, LockEnd-8, LockEnd), Pulse(f, LockStart-9, LockStart, LockStart, LockStart+5));
+        }
+        b.End();
+    }
+}

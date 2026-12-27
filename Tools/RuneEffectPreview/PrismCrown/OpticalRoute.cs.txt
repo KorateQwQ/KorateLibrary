@@ -1,0 +1,62 @@
+sealed partial class PrismLight
+{
+    static float SocketSize => 5.4f;
+    static C SnowEdge => new(13,45,111,245);
+    static C Frozen => new(95,238,255);
+    static float RingWidth => 1.95f;
+    static float OrbitalRate => .009f;
+    static float FoldTime => 8;
+    static float SnowFlash => 12;
+    static float TrainPulse => .24f;
+    static int PulseSpacing => 5;
+    static float SnowBeamRadius => 10;
+
+    public void Reservoir(CrownHalo halo,CrownResponse state,int tick)
+    {
+        V c=halo.Ring, x=halo.RingX, y=halo.RingY;
+        float t=tick;
+        // 环上只保留八枚积雪刻度。追击启动时环周闪一下，不再牵一根线到战场。
+        int last=Math.Max(state.EchoAt,Math.Max(state.LastCrit,state.AvalancheAt));
+        float power=last<0 ? 0 : 1-Ease(0,SnowFlash,t-last);
+        Arc(c,x,y,0,Tau,RingWidth,Shine(Ice,.78f));
+        if (power>0) Arc(c,x*(1.3f-.3f*power),y*(1.3f-.3f*power),0,Tau,2.8f,Shine(Pearl,power));
+        for (int j=0;j<3;j++)
+        {
+            float a=t*OrbitalRate+Tau*j/3;
+            Arc(c,x*1.13f,y*1.13f,a,1.55f,RingWidth,Shine(Ice,.62f));
+        }
+        float spill=state.AvalancheAt>=0 ? 1-Ease(2,SnowFlash,tick-state.AvalancheAt) : 0;
+        for (int j=0;j<CrownResponse.SnowLimit;j++)
+        {
+            float a=-PI/2-(j+.5f)*Tau/CrownResponse.SnowLimit;
+            V d=x*Cos(a)+y*Sin(a);
+            float fill=j<state.Snow ? 1 : spill;
+            float pop=j==state.Snow-1 ? 1-Ease(0,FoldTime,t-state.LastSnow) : 0;
+            V at=c+d*(1+.17f*fill*(1-pop));
+            V axis=V.Normalize(d)*SocketSize*(.48f+.65f*fill+.5f*pop);
+            if (fill>0)
+            {
+                Glow(at,13+pop*6,Blue,fill*.63f);
+                Arc(c,x,y,a-.35f,.7f,3.4f,Shine(Frozen,fill*.76f));
+                Stamp(Haze,at,11,SnowEdge*fill);
+                Flash(at,17,.3f,Pearl,pop);
+            }
+            Stamp(Facet,at,Normal(axis)*.73f,axis,C.White*(.48f+.52f*fill));
+        }
+    }
+
+    public void Route(CrownPath path)
+    {
+        foreach (var beam in path.Response.Beams) Pulse(beam,path.Tick);
+        float open=path.Power;
+        if (open<=0) return;
+        var lens=path.Lens;
+        int age=path.Tick-path.First;
+        float pulse=age<0 ? 0 : (1-TrainPulse*(1-Cos(Tau*age/PulseSpacing)))*open;
+        FeedLens(path.Input,path.Tick-path.Feed,open,path.Transmission,SnowBeamRadius,open);
+        GateOrbits(lens,open);
+        Lens(lens,open,pulse,1-pulse*.54f);
+        if (age>=0 && age<ShockTicks) Eject(path.Input,lens.Center,path.Input.Axis,age);
+        Flash(lens.Center,lens.Radius*(.36f+.48f*pulse),lens.Tilt+PI/2,path.Response.Linked ? Lilac : Pearl,open);
+    }
+}

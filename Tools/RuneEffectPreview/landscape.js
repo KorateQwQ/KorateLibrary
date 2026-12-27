@@ -1,6 +1,5 @@
 // 只画一次静态布景，留出中央空域。FNA 导出的所有活动层由播放器原样合成。
-function corruptionValley(grounded,worldWidth,worldHeight) {
-  const canvas = document.createElement('canvas');
+function corruptionValley(grounded,worldWidth,worldHeight,canvas=document.createElement('canvas')) {
   const w = canvas.width = worldWidth/2, h = canvas.height = worldHeight/2;
   const c = canvas.getContext('2d', {alpha:false});
   // 布景一格占两个世界像素。保留中央战斗区的落脚点，向四周延伸峡谷。
@@ -194,3 +193,4 @@ function corruptionValley(grounded,worldWidth,worldHeight) {
   }
   return canvas;
 }
+if (typeof module !== 'undefined') module.exports = corruptionValley;

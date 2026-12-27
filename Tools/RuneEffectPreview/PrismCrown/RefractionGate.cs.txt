@@ -1,0 +1,108 @@
+// 双门的转速、透光度和直径分开。出光后仍在原位旋转，不跟光柱一起缩成点。
+sealed partial class PrismLight
+{
+    static float IdleSpin => .042f;
+    static float LaunchSpin => .208f;
+    static float SpinDrag => 21;
+    static float Setback => 33;
+    static float Overtake => .14f;
+    static float OuterRatio => 1.18f;
+    static float Spur => .15f;
+    static float FocusDepth => 24;
+    static float IrisRadius => 41;
+    static float CoreSize => 14;
+    static float Converge => .86f;
+    static float RecoilTicks => 16;
+    static int InwardCount => 34;
+    static float InwardRadius => 134;
+    static float InwardTravel => 15;
+    static float OrbitWidth => 2.25f;
+    static C GateViolet => new(161,129,255);
+
+    // 对线性提速与指数减速积分。跳帧、暂停、倒放均能得到同一相位。
+    internal static float GateSpin(CrownBeam b,int tick)
+    {
+        float t=Math.Clamp(tick-b.Birth,0,b.Open), coast=Max(0,tick-b.Fire);
+        float extra=LaunchSpin-IdleSpin;
+        return IdleSpin*(t+coast)+extra*(.5f*t*t/b.Open+SpinDrag*(1-Exp(-coast/SpinDrag)));
+    }
+
+    void Gate(CrownBeam b,int tick,V at,V axis,float hand,float alpha,float power)
+    {
+        float age=tick-b.Birth, after=tick-b.Fire;
+        float rise=Ease(0,CrownBeam.GateRise,age);
+        float draw=Ease(CrownBeam.GateRise*.54f,b.Open*Converge,age);
+        float recoil=after<0 ? 0 : 1-Ease(1,RecoilTicks,after);
+        float spin=hand*GateSpin(b,tick), angle=Atan2(axis.Y,axis.X);
+        float overshoot=Sin(PI*Ease(0,CrownBeam.GateRise*1.58f,age));
+        float radius=b.LensRadius*(.26f+.74f*rise+Overtake*overshoot+Spur*recoil);
+        float aspect=.16f+rise*(.43f-.19f*draw+.085f*Ease(0,RecoilTicks,after));
+        V center=at-axis*Setback*(1-rise);
+        var lens=new LightLens(center,radius,aspect,angle,spin);
+        V n=Normal(axis);
+        GateOrbits(lens,alpha);
+        Lens(lens,alpha,power,(1-.74f*power)*(1-.49f*draw*(1-Ease(0,RecoilTicks,after))));
+        if (after<0)
+        {
+            // 三枚光瞳从不同方向把光收进门心。最后一瞬收掉外围亮度，保留两点白芯。
+            float lockIn=Ease(b.Open*Converge,b.Open,age);
+            float energy=alpha*draw;
+            V core=center+axis*(FocusDepth*(1-draw));
+            Inward(core,axis,n,hand,age,b);
+            float r=IrisRadius*rise*(1-.85f*draw);
+            Arc(core,axis*r*.54f,n*r,0,Tau,OrbitWidth,Shine(Ice,alpha*(1-lockIn)));
+            for (int j=0;j<3;j++)
+            {
+                V port=lens.Port(j), q=V.Lerp(port,core,draw);
+                Ray(port,q,4,Shine(Iris,energy*.57f));
+                Ray(port,q,1.62f,Shine(Pearl,energy*.73f));
+                Glow(q,CoreSize,Blue,alpha*.6f);
+                Flash(q,CoreSize,spin+angle,Pearl,alpha);
+            }
+            Glow(core,radius*(1-.65f*lockIn),GateViolet,energy*.64f);
+            Glow(core,CoreSize*2,Ice,energy);
+            Flash(core,radius*(.29f+.59f*draw-.61f*lockIn),angle+PI/2,Pearl,energy);
+            return;
+        }
+        if (recoil<=0) return;
+        V x=lens.X*OuterRatio,y=lens.Y*OuterRatio;
+        Glow(at,radius,Blue,power*.63f);
+        Flash(at,radius*(.54f+1.1f*power),angle+PI/2,Pearl,recoil);
+        V displaced=at-axis*(FocusDepth*(1-recoil));
+        Arc(displaced,x*(1.43f-.43f*recoil),y*(1.29f-.29f*recoil),0,Tau,OrbitWidth,Shine(Ice,recoil));
+    }
+
+    // 三种门沿同一套相位和亮度运动，外弧数量跟随光瞳数量。
+    void GateOrbits(LightLens lens,float alpha)
+    {
+        for (int j=0;j<lens.Ports;j++)
+        {
+            float a=-lens.Spin*.63f+j*Tau/lens.Ports;
+            float sweep=(j==0 ? 1.67f : 1.04f)*3/lens.Ports;
+            LensArc(lens,OuterRatio,a,sweep,OrbitWidth,Shine(j==0 ? Pearl : Ice,alpha*.77f));
+            LensArc(lens,OuterRatio*1.06f,a+.21f,sweep*.64f,OrbitWidth*.78f,Shine(GateViolet,alpha*.86f));
+            V tip=lens.Center+(lens.Sides>0 ? PolygonEdge(lens,a) : lens.At(a))*OuterRatio;
+            Glow(tip,lens.Radius*.14f,Iris,alpha*.73f);
+            Flash(tip,lens.Radius*.17f,lens.Tilt+a,Pearl,alpha);
+        }
+    }
+
+    void Inward(V core,V axis,V normal,float hand,float age,CrownBeam b)
+    {
+        for (int i=0;i<InwardCount;i++)
+        {
+            int key=b.Birth*97+i*31+(hand>0 ? 0 : 23);
+            float life=InwardTravel*(.56f+.44f*Rand(key+2));
+            float arrive=MathHelper.Lerp(CrownBeam.GateRise+2,b.Open*Converge,Sqrt(Rand(key+1)));
+            float u=1-(arrive-age)/life;
+            if (u<=0 || u>=1) continue;
+            float a=Rand(key)*Tau+u*hand*.51f;
+            V dir=V.Normalize(axis*Cos(a)*.72f+normal*Sin(a));
+            float dist=InwardRadius*(.49f+.51f*Rand(key+3))*(1-u*u);
+            V p=core+dir*dist;
+            float strength=Sin(PI*u)*Ease(0,CrownBeam.GateRise,age);
+            Stamp(Needle,p,-dir*(3+13*u),Normal(dir)*2.3f,Shine(i%3==0 ? Lilac : Ice,strength));
+            Glow(p,6,Blue,.53f*strength);
+        }
+    }
+}

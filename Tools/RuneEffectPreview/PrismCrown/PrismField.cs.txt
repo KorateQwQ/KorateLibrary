@@ -1,0 +1,46 @@
+using static PrismLight;
+
+// 八层积雪只生成一条光路。串联等双门断光再喷射，不在目标周围补镜。
+readonly record struct CrownPath(int Tick,CrownResponse Response)
+{
+    static float Size => 83;
+    static float Aspect => .64f;
+    static float SpinSpeed => .039f;
+    static int Unfold => 12;
+    static int Travel => 4;
+    static int Fold => 11;
+    static int Duration => 55;
+    static int LinkedDuration => 66;
+    static int Rate => 3;
+    static int LinkedRate => 4;
+    static int ThinEvery => 10;
+    internal static float Aperture => MathHelper.ToRadians(68);
+    public CrownBeam Input => Response.SnowInput;
+    public V Center => Input.Sink;
+    public int Start => Response.AvalancheAt;
+    internal static int FirstAt(int start,CrownBeam? relay) => Math.Max(start+Unfold+Travel,relay?.Snap ?? start);
+    internal static int TrainLength(bool linked) => linked ? LinkedDuration : Duration;
+    public int First => FirstAt(Start,Response.Relay);
+    public int Feed => First-Travel;
+    public int Open => Feed-Unfold;
+    public int PerTick => Response.Linked ? LinkedRate : Rate;
+    // 每十枚匀去一枚，保留喷射时长和每一帧的出弹，不整批跳过。
+    int Total(int ticks) => ticks*PerTick-ticks*PerTick/ThinEvery;
+    public int ShotCount => Total(Last-First+1);
+    public int ShotsAt(int birth) => Total(birth-First+1)-Total(birth-First);
+    public int Last => First+TrainLength(Response.Linked)-1;
+    public int Close => Last+Fold;
+    public bool Releasing => Start>=0 && Tick>=Start && Tick<Close;
+    public float Power => !Releasing ? 0 : Ease(Open,Feed,Tick)*(1-Ease(Last,Close,Tick));
+    public float Transmission => Sat((Tick-Feed+1f)/(First-Feed+1));
+    public LightLens Lens => new(Center,Size*Power,Aspect,Atan2(Input.Axis.Y,Input.Axis.X),
+        (Tick-First)*SpinSpeed) { Sides=5 };
+
+    public LightDart Launch(int birth,int shot)
+    {
+        int seed=unchecked((birth*31+shot)*37);
+        // 各发在同一扇面分区抖动，避免连续数帧挤在一侧；所有弹头仍从镜心出发。
+        float angle=Atan2(Input.Axis.Y,Input.Axis.X)+Aperture*((shot+Rand(seed))/ShotsAt(birth)-.5f);
+        return new LightDart(Center,seed,new V(Cos(angle),Sin(angle)));
+    }
+}

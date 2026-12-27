@@ -1,0 +1,87 @@
+using static SwordDance;
+
+sealed partial class GlassInk
+{
+    // 在演示靶当前帧上做折射错层。只偏移画出的三角形，阵心和命中坐标不动。
+    readonly record struct FacetPoint(V Pos, V UV);
+    static float SlipDistance => 10;
+    static int SpringBack => 23;
+    static float SlamCompression => .16f;
+    static int SlamRecovery => Burst-Plant+3;
+    static int ContactFlash => 3;
+    static C GlassShade => new(143,150,200);
+    static ReadOnlySpan<int> Planes => [1,5,8,13];
+
+    public void Refract(Texture2D texture, Rectangle frame, V center, float rotation, C tint, int age, Matrix world)
+    {
+        V d = Unit(rotation), n = Normal(d);
+        // 压扁只影响这一帧的靶面，脚下支点不动。锁定坐标、阵脚和命中不受影响。
+        int impact=age-Plant;
+        float press=impact<0 ? 0 : SlamCompression*(1-Ease(1,SlamRecovery,impact));
+        int since=impact;
+        for (int j=0;j<=Seams;++j)
+        {
+            int hit=age-Slice-Cut(j).Beat-Contact;
+            if (hit<0) break;
+            since=hit;
+        }
+        float flash=since<0 ? 0 : 1-Ease(0,ContactFlash,since);
+        Span<FacetPoint> corners = stackalloc FacetPoint[4];
+        for (int i=0; i<4; ++i)
+        {
+            V uv = new(i is 0 or 3 ? 0 : 1, i<2 ? 0 : 1);
+            V local = (uv-new V(.5f))*new V(frame.Width,frame.Height);
+            local.X*=1+press*.5f;
+            local.Y+=(frame.Height*.5f-local.Y)*press;
+            // 预览靶面朝左，和普通帧保持同一源帧与水平翻转。
+            V sample = new((frame.Right-uv.X*frame.Width)/texture.Width,(frame.Top+uv.Y*frame.Height)/texture.Height);
+            corners[i] = new(d*local.X+n*local.Y,sample);
+        }
+        float freeze = Window(Slice,Slice+12,FinishHit-1,FinishHit+3,age);
+        float split = Window(FinishHit,FinishHit+6,FinishHit+9,FinishHit+SpringBack,age);
+        Fracture(corners,0,center,V.Zero,C.Lerp(C.Lerp(tint,GlassShade,freeze),C.White,flash),split);
+        Paint(world,texture);
+    }
+
+    // 每条刃线对当前凸多边形裁两次，共用交点 UV；终斩的平面先切，再用四道已出现的裂痕分片。
+    void Fracture(ReadOnlySpan<FacetPoint> polygon, int layer, V center, V travel, C tint, float split)
+    {
+        if (layer > Planes.Length || split<=0)
+        {
+            V place = center+travel*split;
+            for (int i=1; i<polygon.Length-1; ++i)
+            {
+                Append(polygon[0],place,tint);
+                Append(polygon[i],place,tint);
+                Append(polygon[i+1],place,tint);
+            }
+            return;
+        }
+        int index = layer==0 ? Seams : Planes[layer-1];
+        Seam cut = Cut(index);
+        V axis = Along(cut,index), normal = Normal(axis);
+        Span<FacetPoint> slice = stackalloc FacetPoint[polygon.Length+1];
+        for (int side=-1; side<=1; side+=2)
+        {
+            int count = 0;
+            FacetPoint a = polygon[^1];
+            float da = side*(V.Dot(a.Pos,normal)-cut.Offset);
+            foreach (var b in polygon)
+            {
+                float db = side*(V.Dot(b.Pos,normal)-cut.Offset);
+                if (da*db<0)
+                {
+                    float u = da/(da-db);
+                    slice[count++] = new(V.Lerp(a.Pos,b.Pos,u),V.Lerp(a.UV,b.UV,u));
+                }
+                if (db>=0) slice[count++] = b;
+                a=b; da=db;
+            }
+            if (count<3) continue;
+            V drift = (normal*(layer==0 ? .62f : .32f) + axis*(layer==0 ? 1 : .14f))*side*SlipDistance;
+            Fracture(slice[..count],layer+1,center,travel+drift,tint,split);
+        }
+    }
+
+    void Append(FacetPoint point, V center, C tint) => vertices[used++] = new(new(center+point.Pos,0),tint,point.UV);
+}

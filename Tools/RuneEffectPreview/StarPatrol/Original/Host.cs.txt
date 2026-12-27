@@ -17,10 +17,19 @@ sealed class Host : Game
     public Host(string[] a)
     {
         args = a; manager = new(this) { PreferredBackBufferWidth = a.Length == 0 ? 1280 : W, PreferredBackBufferHeight = a.Length == 0 ? 720 : H, GraphicsProfile = GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace = a.Length == 0 };
-        if (a.Length != 0) SDL.SDL_HideWindow(Window.Handle); IsFixedTimeStep = false; IsMouseVisible = true;
+        if (a.Length != 0) SDL.SDL_HideWindow(Window.Handle);
+        CheckHidden(); IsFixedTimeStep = false; IsMouseVisible = true;
         Window.Title = "巡星    |    Space 暂停    ← → 逐帧    S 慢放    R 重播    1 导弹    2 星之雨    0 循环    Esc 退出";
     }
-    protected override void LoadContent() { batch = new(GraphicsDevice); Content.RootDirectory = Environment.GetEnvironmentVariable("TERRARIA_CONTENT") ?? "D:/Steam/steamapps/common/Terraria/Content"; scene = new(batch, Content); screen = new(GraphicsDevice, W, H, false, SurfaceFormat.Color, DepthFormat.None); }
+    void CheckHidden()
+    {
+        if (args.Length == 0) return;
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException($"巡星导出窗口意外显示 {flags}");
+    }
+    protected override void LoadContent() { CheckHidden(); batch = new(GraphicsDevice); Content.RootDirectory = Environment.GetEnvironmentVariable("TERRARIA_CONTENT") ?? "D:/Steam/steamapps/common/Terraria/Content"; scene = new(batch, Content); screen = new(GraphicsDevice, W, H, false, SurfaceFormat.Color, DepthFormat.None); }
+    protected override void UnloadContent() { scene.Dispose(); screen.Dispose(); batch.Dispose(); }
     protected override void Update(GameTime time)
     {
         if (args.Length != 0) return;
@@ -32,9 +41,10 @@ sealed class Host : Game
         if (Hit(Keys.Left) || Hit(Keys.Right)) { pause = true; t = Round(t) + (Hit(Keys.Left) ? -1 : 1); }
         if (!pause) t += (float)time.ElapsedGameTime.TotalSeconds * 60 * speed; t = start + ((t - start) % span + span) % span; last = k;
     }
-    void Render(float f) { GraphicsDevice.SetRenderTarget(screen); GraphicsDevice.Clear(C.Black); scene.Paint(f); GraphicsDevice.SetRenderTarget(null); }
+    void Render(float f) { CheckHidden(); GraphicsDevice.SetRenderTarget(screen); GraphicsDevice.Clear(C.Black); scene.Paint(f); GraphicsDevice.SetRenderTarget(null); }
     protected override void Draw(GameTime time)
     {
+        CheckHidden();
         if (args.Length == 0) { Render(t); batch.Begin(); batch.Draw(screen, GraphicsDevice.Viewport.Bounds, C.White); batch.End(); return; }
         if (args[0] == "check") { scene.Check(); return; }
         if (args[0] == "movie")

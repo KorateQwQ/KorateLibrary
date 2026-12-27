@@ -1,0 +1,124 @@
+// 这里接收武器命中事件，不需要知道玩家持有什么武器、演示走到哪个片段。
+[Flags]
+enum CrownPartner { None=0, Refraction=1, Avalanche=2 }
+
+sealed class CrownResponse
+{
+    internal static int SnowLimit => 8;
+    static int SnowInterval => 15;
+    internal static int CritInterval => 15;
+    static int EchoInterval => 30;
+
+    // 不续射。蓄光时双门一起平移，出光后固定光轴，后续暴击不挪动旧的断口。
+    public readonly List<CrownBeam> Beams = new();
+    public int EchoAt { get; private set; } = -1;
+    public CrownBeam? LatestPair { get; private set; }
+    public CrownBeam? Relay { get; private set; }
+    public int LastCrit => LatestPair?.Birth ?? -1;
+    public int Snow { get; private set; }
+    public int LastSnow { get; private set; } = -1;
+    public int AvalancheAt { get; private set; } = -1;
+    public CrownBeam SnowInput { get; private set; }
+    public bool Linked => Relay.HasValue;
+    bool PairPresent(int tick) => LatestPair is {} pair && tick < pair.Close;
+
+    public void AimPair(int tick,V target)
+    {
+        if (LatestPair is not {} pair || tick<pair.Birth || tick>pair.Fire) return;
+        var aimed=pair with {Source=target-pair.Axis*(pair.Reach*.5f)};
+        Beams[Beams.IndexOf(pair)]=aimed;
+        LatestPair=aimed;
+        if (Relay==pair) Relay=aimed;
+    }
+
+    public void WeaponHit(int tick, V player, V hit, bool critical, CrownPartner equipped, float fieldAngle)
+    {
+        Beams.RemoveAll(b => tick >= b.End);
+        if ((equipped & CrownPartner.Refraction)!=0 && critical &&
+            (LastCrit<0 || tick-LastCrit>=CritInterval))
+        {
+            var pair=CrownBeam.Pair(tick,hit,fieldAngle);
+            Beams.Add(pair);
+            LatestPair=pair;
+        }
+        if ((equipped & CrownPartner.Avalanche)!=0 && (LastSnow<0 || tick-LastSnow>=SnowInterval))
+        {
+            LastSnow=tick;
+            if (++Snow==SnowLimit)
+            {
+                Snow=0;
+                Relay=PairPresent(tick) ? LatestPair : null;
+                AvalancheAt=tick;
+                SnowInput=CrownBeam.Portal(tick,player,hit);
+            }
+        }
+        // 有镜时由镜面接管本次追击，不额外叠一次原光。
+        if (!PairPresent(tick) && !new CrownPath(tick,this).Releasing && (EchoAt<0 || tick-EchoAt>=EchoInterval))
+        {
+            EchoAt=tick;
+            Beams.Add(CrownBeam.Pierce(tick,player,hit));
+        }
+    }
+}
+
+// 单挂只在开镜时取一次玩家位置。背环不牵线，镜阵与弹道都留在世界坐标。
+readonly record struct CrownHalo(V Player)
+{
+    static float OrbitRadius => 36;
+    static float OrbitTilt => -.16f;
+    static V RingOffset => new(-13,-9);
+    public V Ring => Player + RingOffset;
+    public V RingX => new V(Cos(OrbitTilt),Sin(OrbitTilt))*(OrbitRadius*.86f);
+    public V RingY => new V(-Sin(OrbitTilt),Cos(OrbitTilt))*OrbitRadius;
+}
+
+readonly record struct CrownBeam(int Birth, bool Paired, V Source, V Axis, float Reach)
+{
+    static V RearOffset => new(94,-86);
+    static float PierceRange => 1680;
+    static float GateStation => 194;
+    internal static float MirrorGap => 82;
+    static float PierceSpeed => 638;
+    static float HalfSpan => 217;
+    internal static int ChargeTicks => 32;
+    internal static int GateRise => 11;
+    internal static int CoastTicks => 46;
+    static float SpentOpacity => .76f;
+    public int Open => Paired ? ChargeTicks : 5;
+    public int Fire => Birth+Open;
+    public int Snap => Fire+(Paired ? 13 : 7);
+    // 光柱断尽后不再参与联动。余烬、光门各按自己的寿命消失。
+    public int Close => Snap+LightFracture.BreakTicks;
+    public int DustEnd => Close+LightFracture.DustTicks;
+    public int GateEnd => Paired ? Close+CoastTicks : Close;
+    public int End => Math.Max(DustEnd,GateEnd);
+    public float Radius => Paired ? 67 : 16;
+    public float LensRadius => Paired ? 82 : 37;
+    public V Sink => Source+Axis*Reach;
+    public float DistanceAt(int tick) => tick<Fire ? 0 : Paired ? Reach : Min(Reach,(tick-Fire+1)*PierceSpeed);
+    public float Strength(int tick) => tick<Fire ? 0 : (1-PrismLight.Ease(Fire+1,Snap,tick))*
+        (tick==Fire ? .82f : 1);
+    public float Aperture(int tick) => Paired
+        ? PrismLight.Ease(Birth,Birth+GateRise,tick)*MathHelper.Lerp(1,SpentOpacity,PrismLight.Ease(Snap-2,Close,tick))*
+          (1-PrismLight.Ease(Close,GateEnd,tick))
+        : PrismLight.Ease(Birth,Fire-1,tick)*(1-PrismLight.Ease(Snap-2,Close,tick));
+
+    public static CrownBeam Pierce(int birth,V player,V target)
+    {
+        V source=player+new V(target.X>=player.X ? -RearOffset.X : RearOffset.X,RearOffset.Y);
+        return new(birth,false,source,V.Normalize(target-source),PierceRange);
+    }
+    // 保留主门的位置和光轴，只把圆镜移近。折光两侧沿相反方向向内入射。
+    public static CrownBeam Feed(int birth,V gate,V axis) => new(birth,false,gate-axis*MirrorGap,axis,MirrorGap);
+    public static CrownBeam Portal(int birth,V player,V target)
+    {
+        var line=Pierce(birth,player,target);
+        return Feed(birth,line.Source+line.Axis*GateStation,line.Axis);
+    }
+    public static float OutgoingRange => PierceRange-GateStation;
+    public static CrownBeam Pair(int birth,V center,float bearing)
+    {
+        V axis=new(Cos(bearing),Sin(bearing));
+        return new(birth,true,center-axis*HalfSpan,axis,2*HalfSpan);
+    }
+}

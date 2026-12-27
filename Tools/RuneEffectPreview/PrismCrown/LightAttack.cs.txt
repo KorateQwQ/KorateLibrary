@@ -1,0 +1,220 @@
+// 扇面只限制出镜。先沿初速直飞，随后每帧直接指向活目标，包括目标绕到背后的情况。
+// 环形缓冲只记真实经过的世界位置；击中时冻结，保留尖角和末段来向交给断裂绘制。
+sealed class LightDart(V origin,int seed,V launchAxis)
+{
+    internal static int Lifetime => 48;
+    internal static int Afterglow => 1+LightFracture.TrailTicks+LightFracture.TrailDust;
+    internal static int TrailFill => 6;
+    static float KickSpeed => 29;
+    static float SprayVariation => .18f;
+    static int MinStraight => 5;
+    static int MaxStraight => 7;
+    static float SeekSpeed => 39;
+    static float HitRadius => 6;
+    public int Turn => MinStraight+(int)((MaxStraight-MinStraight+1)*PrismLight.Rand(seed+2));
+    public int Seed => seed;
+    public int Age { get; private set; }
+    public int Impact { get; private set; }
+    public V Position { get; private set; } = origin;
+    public V Axis { get; private set; } = launchAxis;
+    readonly V[] history=new V[TrailFill+1];
+    public int Steps => Math.Min(Age,history.Length-1);
+    public V Past(int back) => back==0 ? Position : history[(Age-back)%history.Length];
+
+    public void Advance(V target)
+    {
+        if (Impact>0) { ++Impact; return; }
+        history[Age%history.Length]=Position;
+        if (Age++<Turn)
+        {
+            Position+=Axis*(KickSpeed*(1+SprayVariation*(PrismLight.Rand(seed+1)*2-1)));
+            return;
+        }
+        V delta=target-Position;
+        float range=delta.Length();
+        if (range>0) Axis=delta/range;
+        float step=SeekSpeed*(.91f+.18f*PrismLight.Rand(seed+3));
+        if (range<=step+HitRadius)
+        {
+            Position=target;
+            Impact=1;
+        }
+        else Position+=Axis*step;
+    }
+}
+
+sealed partial class PrismLight
+{
+    static float TailWidth => 2.15f;
+    static float TailAura => .47f;
+    static float DartHalfLength => 13;
+    static float DartHalfWidth => 3.3f;
+    static float DartAuraWidth => 5.6f;
+    static float DartAuraPower => .78f;
+    static float DartSetback => .23f;
+    static float TurnGlow => .26f;
+    static int ImpactAccent => 3;
+    static float GlintLife => 5;
+    static float BeamStep => 4;
+    static float ContactRadius => 37;
+    static float ShockTicks => 15;
+    internal static int ContactTicks => (int)Ceiling(ShockTicks);
+    static float ShellSpeed => 9;
+    static int SprayCount => 29;
+    static C Corona => new(179,76,255);
+
+    public void Dart(LightDart dart)
+    {
+        if (dart.Age==0) return;
+        int key=dart.Seed;
+        V p=dart.Position;
+        float m=.84f+.31f*Rand(key+9);
+        for (int i=0;i<dart.Steps;i++)
+        {
+            V a=dart.Past(i+1), b=dart.Past(i);
+            // 前几帧从镜心连贯喷出，尾部按经过时间变细，不把短程新弹拉成孤立亮点。
+            float l=1-(i+1)/(float)LightDart.TrailFill, r=1-i/(float)LightDart.TrailFill;
+            if (dart.Impact>0)
+            {
+                Fracture(a,b,new(key+i*11,true),dart.Impact-1,(l+r)*.44f,false);
+                continue;
+            }
+            V normal=Normal(V.Normalize(b-a))*TailWidth*m;
+            void Stroke(float w,C left,C right)
+            {
+                V x=normal*(w*(.39f+.61f*l)),y=normal*(w*(.39f+.61f*r));
+                Strip(Profile,a-x,b-y,b+y,a+x,left,right,0,1);
+            }
+            Stroke(3.7f,Shine(Blue,l*TailAura),Shine(Blue,r*TailAura));
+            Stroke(1.56f,Shine(Ice,l*.61f),Shine(Ice,r*.61f));
+            Stroke(1,C.White*Sqrt(l),C.White*Sqrt(r));
+            if (dart.Age-i==dart.Turn+1) Glow(a,TailWidth*m,Ice,r*TurnGlow);
+        }
+        if (dart.Impact==0)
+        {
+            // 蓝晕向来路偏移，白芯贴着轨迹端点沿当前速度方向出锋。
+            V along=dart.Axis*(DartHalfLength*m), across=Normal(dart.Axis)*m;
+            Stamp(Haze,p-along*DartSetback,along,across*DartAuraWidth,Shine(Blue,DartAuraPower));
+            Stamp(Haze,p,along,across*DartHalfWidth,Shine(Pearl,1));
+            return;
+        }
+        float fade=1-Ease(1,GlintLife,dart.Impact);
+        Glow(p,15*m,Blue,.46f*fade);
+        if (key%ImpactAccent!=0 || fade<=0) return;
+        Flash(p,23*m*fade,.38f*key,Pearl,fade);
+        for (int j=0;j<4;j++)
+        {
+            V dir=Dir(key+j*Tau/4);
+            V head=p+dir*(6+21*Rand(key+j))*(1-fade*fade);
+            Stamp(Needle,head,dir*4,Normal(dir)*1.65f,Shine(Ice,fade));
+        }
+    }
+
+    static float FocusFeedRadius => 8;
+    static int FocusLead => 3;
+    static int FocusRise => 8;
+
+    // 左右外镜同时向内照射，两段细束各止于就近的主门。
+    void FocusFeed(CrownBeam beam,int tick)
+    {
+        int age=tick-beam.Fire;
+        float open=Ease(-FocusLead-FocusRise,-FocusLead,age)*(1-Ease(beam.Snap,beam.Close,tick));
+        if (open<=0) return;
+        float travel=Sat((age+FocusLead+1f)/(FocusLead+1)),strength=age<0 ? 1 : beam.Strength(tick);
+        FeedLens(CrownBeam.Feed(beam.Birth,beam.Source,beam.Axis),age+FocusLead,open,travel,FocusFeedRadius,strength);
+        FeedLens(CrownBeam.Feed(beam.Birth,beam.Sink,-beam.Axis),age+FocusLead,open,travel,FocusFeedRadius,strength);
+    }
+
+    void Pulse(CrownBeam beam,int tick)
+    {
+        int age=tick-beam.Fire;
+        float power=beam.Strength(tick), aperture=beam.Aperture(tick);
+        V p=beam.Source, axis=beam.Axis, n=Normal(axis);
+        if (aperture>0)
+        {
+            if (beam.Paired)
+            {
+                FocusFeed(beam,tick);
+                Gate(beam,tick,p,axis,1,aperture,power);
+                Gate(beam,tick,beam.Sink,-axis,-1,aperture,power);
+            }
+            else Mouth(beam,tick,p,axis,aperture,power);
+        }
+        if (age<0 || tick>=beam.DustEnd) return;
+        if (power>0)
+        {
+            float reach=beam.DistanceAt(tick), radius=ThreadRadius+beam.Radius*power;
+            V q=p+axis*reach;
+            C edge=beam.Paired ? Corona : Blue;
+            Ray(p,q,radius*2.17f,Shine(edge,.45f*power));
+            for (int s=-1;s<=1;s+=2)
+            {
+                V side=n*radius*.66f*s;
+                Ray(p+side,q+side,radius*.51f,Shine(s<0 ? Iris : edge,.59f*power));
+            }
+            int steps=(int)Ceiling(reach/BeamStep);
+            V a=default,b=default;
+            C last=default;
+            for (int i=0;i<=steps;i++)
+            {
+                float x=reach*i/steps;
+                float neck=Sat((beam.Paired ? Min(x,reach-x) : x)/(beam.Radius*.46f));
+                float ripple=.019f*Sin(x*.052f-age*.71f)+.013f*Sin(x*.018f-age*.84f);
+                V w=n*radius*(.69f+Sqrt(neck*(2-neck))*(.31f+ripple));
+                V at=p+axis*x;
+                float opacity=beam.Paired ? MathHelper.Lerp(.47f,1,Ease(4,ContactRadius,Abs(x-reach/2))) : 1;
+                C color=C.White*opacity;
+                if (i>0) Strip(Spectrum,a,at-w,at+w,b,last,color,0,1);
+                last=color;
+                a=at-w; b=at+w;
+            }
+            if (reach<beam.Reach) Flash(q,radius*2.8f,Atan2(axis.Y,axis.X),Ice,1);
+        }
+        if (tick>=beam.Snap) Remnants(beam,tick);
+        if (age>=ShockTicks) return;
+        Eject(beam,p,axis,age);
+        if (beam.Paired) Eject(beam,beam.Sink,-axis,age);
+    }
+
+    void Mouth(CrownBeam beam,int tick,V at,V axis,float open,float power)
+    {
+        float radius=beam.LensRadius*(.38f+.62f*open+.11f*power);
+        float angle=Atan2(axis.Y,axis.X);
+        var lens=new LightLens(at-axis*(1-open)*19,radius,.75f-.35f*open,angle,tick*.039f);
+        Lens(lens,open,power,1-.77f*power);
+        Glow(at,radius,Blue,power*.71f);
+        Flash(at,radius*(.52f+1.24f*power),angle+PI/2,Pearl,open);
+        if (power<=0) return;
+        Arc(at+axis*(radius*.27f),axis*radius*.29f,lens.Y*.93f,0,Tau,2,Shine(Lilac,power*.78f));
+        Arc(at,axis*radius*.32f,lens.Y*.91f,-1.34f,2.68f,2.8f,Shine(Pearl,power));
+    }
+
+    void Eject(CrownBeam beam,V at,V axis,float age)
+    {
+        float scale=beam.Paired ? 1 : .52f;
+        V n=Normal(axis);
+        for (int i=0;i<2;i++)
+        {
+            float t=age-i*2;
+            if (t<0) continue;
+            float u=t/ShockTicks, r=beam.LensRadius*(.49f+u*.93f);
+            V center=at+axis*(t*ShellSpeed*(1-.3f*i));
+            Arc(center,axis*r*.29f,n*r,-PI/2,PI,3.9f*(1-u),Shine(Pearl,(1-u)*(1-u)));
+        }
+        for (int i=0;i<SprayCount*scale;i++)
+        {
+            int key=beam.Birth*53+i*11;
+            float u=Sat(age/(ShockTicks*(.52f+.48f*Rand(key))));
+            V dir=Rotate(axis,(Rand(key+3)-.5f)*1.93f);
+            float offset=(1-(1-u)*(1-u))*(34+Rand(key+6)*138)*scale;
+            Stamp(Needle,at+dir*offset,dir*(5+9*Rand(key+9)),Normal(dir)*2.4f,Shine(Ice,1-u));
+        }
+    }
+
+    public void Contact(V p,V axis,int age)
+    {
+        float fade=1-Ease(0,ShockTicks,age);
+        Flash(p,39*fade,Atan2(axis.Y,axis.X)+PI/2,Pearl,fade);
+        Arc(p,axis*(5+age),Normal(axis)*(12+age*2.15f),0,Tau,2.65f,Shine(Ice,fade));
+    }
+}

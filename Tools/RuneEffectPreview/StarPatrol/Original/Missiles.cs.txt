@@ -2,12 +2,13 @@ sealed partial class Scene
 {
     sealed record Missile(int start, int side, List<V> trail) { public int Hit => start + trail.Count - 1; }
     readonly List<Missile> rockets = new();
-    void BuildMissiles()
+    void BuildMissiles(Func<int,int,int,(V point, float angle)> rack)
     {
         foreach (int start in new[] { 76, 374 }) for (int n = 0; n < 6; n++)
         {
             int s = n % 2 * 2 - 1, j = n / 2, t = start + n * (start < 100 ? 4 : 3); V p = Mount(s, t) + new V(s * 19, j == 1 ? 4 : -9);
             float angle = s < 0 ? -2.49f + j * .285f : -1.33f + j * .34f; float turn = .091f + .017f * j;
+            if (rack != null) (p, angle) = rack(s, j, t);
             var points = new List<V> { p }; for (int a = 1; a <= 105; a++)
             {
                 var dest = Target(t + a); var displacement = dest - p;
@@ -21,7 +22,8 @@ sealed partial class Scene
             rockets.Add(new(t, s, points));
         }
     }
-    void DrawMissiles()
+    void DrawMissiles() => DrawMissiles((p, a) => Sprite(missile, p, a, .47f, C.White), 7, 0);
+    void DrawMissiles(Action<V,float> drawBody, float exhaustOffset, float ignition)
     {
         int idx = 0; foreach (var r in rockets)
         {
@@ -32,7 +34,7 @@ sealed partial class Scene
             Glow(start, 61, gold, burst * .74f); Shine(start, 21 * burst, gold, burst); if (age < 0) continue;
             for (int j = 1; j <= 29; j++)
             {
-                float t = age - j * .94f; if (t <= 0 || t > last) continue; V p = At(t), q = At(t + .97f); float m = 1 - j / 30f;
+                float t = age - j * .94f; if (t <= ignition || t > last) continue; V p = At(t), q = At(t + .97f); float m = 1 - j / 30f;
                 var color = C.Lerp(new C(96, 131, 207), new C(255, 117, 47), m);
                 Bar(p, q, 11 * m + 1, Light(color, m * .49f), streak); Bar(p, q, 1.74f * m, Light(C.Lerp(ice, gold, m), m * .92f));
                 if (j % 3 == 0) Glow(p, 9, color, m * .19f);
@@ -40,9 +42,10 @@ sealed partial class Scene
             V pt = At(age); float a = Arg(At(age + .55f) - At(age - 1));
             if (age < last)
             {
-                V dir = Dir(a); V end = pt - dir * 7; float l = 17 + 6 * Sin(age * 1.31f); Glow(end, 32, gold, .8f);
+                if (age < ignition) { drawBody(pt, a); continue; }
+                V dir = Dir(a); V end = pt - dir * exhaustOffset; float l = 17 + 6 * Sin(age * 1.31f); Glow(end, 32, gold, .8f);
                 Bar(end - dir * l, end, 12, Light(new C(255, 108, 22), 1), plume); Bar(end - dir * l * .84f, end, 6, Light(snow, 1), plume);
-                Sprite(missile, pt, a, .47f, C.White); Glow(pt, 15, gold, .44f); Shine(end, 5, snow, .96f, a);
+                drawBody(pt, a); Glow(pt, 15, gold, .44f); Shine(end, 5, snow, .96f, a);
             }
             else
             {

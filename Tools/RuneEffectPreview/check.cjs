@@ -480,6 +480,89 @@ async function verifyFrames(browser) {
   console.log('完整解码',total,'页');
   await page.close();
 }
+async function checkFan(browser) {
+  const page=await browser.newPage({viewport:{width:1920,height:1080},reducedMotion:'reduce'});
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(web+'#prismFan');
+  const wait=t=>page.waitForFunction(t=>typeof previousFrame!=='undefined' && previousFrame==='prismCrown/idle/'+(start()+t),t);
+  await wait(0);
+  assert.equal(await page.locator('#effect').inputValue(),'prismCrown');
+  assert.equal(await page.locator('#effect option[value=prismFan]').count(),0);
+  assert.equal(await page.evaluate(()=>shot.name),'折射');
+  await page.evaluate(()=>{setView(1);setBackground('深色');seek(start()+85);});
+  await wait(85);
+  // 检查网页真正呈现的外沿，而不是光束在世界坐标中的理论长度。
+  const edge=await page.evaluate(()=>{
+    const w=canvas.width,h=canvas.height,p=ctx.getImageData(0,0,w,h).data;
+    const lit=i=>Math.max(p[i*4],p[i*4+1],p[i*4+2])>125;
+    const path=[];
+    for(let x=0;x<w;x++) path.push(lit(x));
+    for(let y=1;y<h-1;y++) path.push(lit(y*w+w-1));
+    for(let x=w-1;x>=0;x--) path.push(lit((h-1)*w+x));
+    return path.filter((v,i)=>v&&!path[i-1]).length;
+  });
+  assert.equal(edge,6,'虹冕折射 1× 第 85 帧应有六束光穿过画面外沿');
+  await page.evaluate(()=>setBackground('腐化'));await wait(85);
+  const image=await page.evaluate(()=>canvas.toDataURL());
+  fs.writeFileSync(path.join(output,'fan-85.png'),Buffer.from(image.split(',')[1],'base64'));
+  const playback=()=>page.evaluate(async()=>{
+    setLoop(false);restart();
+    const length=shot.end-shot.start,start=performance.now(),duration=1000*length/catalog.fps;
+    const shown=new Set();
+    let last=previousFrame,before=start,gap=0;
+    while(playing || previousFrame!==sceneKey()+(shot.end-1)) {
+      await new Promise(requestAnimationFrame);
+      const now=performance.now();
+      if(previousFrame!==last) {shown.add(previousFrame);gap=Math.max(gap,now-before);last=previousFrame;before=now;}
+      if(now-start>duration+1500) throw Error(shot.name+'播放超时');
+    }
+    return {shown:shown.size,length,gap,ms:performance.now()-start,duration};
+  });
+  const motion=await playback();
+  console.log('实时折射',motion,'第 85 帧出屏光束',edge);
+  assert.ok(Math.abs(motion.ms-motion.duration)<250 && motion.shown>=motion.length*.7 && motion.gap<180);
+  for(const [name,tick] of [['折光',57],['雪崩',209],['串联',237],['折射',85]]) {
+    await page.getByRole('button',{name,exact:true}).click();
+    await page.evaluate(t=>seek(start()+t),tick);await wait(tick);
+    assert.equal(await page.evaluate(()=>shot.name),name);
+  }
+  assert.ok(image===await page.evaluate(()=>canvas.toDataURL()),'折射回看不应改变镜面或流光相位');
+  // 暗底 1×，只取角色和背环上方。旧版在两个方向过肩时都会把远翼淡至全透明。
+  await page.evaluate(()=>{setView(1);setBackground('深色');});
+  for(const [name,first,x] of [['展翼',71,797],['串联',1264,683]]) {
+    await page.getByRole('button',{name,exact:true}).click();
+    await wait(0);
+    if(name==='展翼') {
+      const flight=await playback();
+      console.log('实时虹冕展翼',flight);
+      assert.ok(Math.abs(flight.ms-flight.duration)<250 && flight.shown>=flight.length*.7 && flight.gap<180);
+    }
+    let initial;
+    for(const t of [first,first+1,first+2,first+3,first]) {
+      await page.evaluate(t=>seek(t),t);
+      await page.waitForFunction(t=>previousFrame==='prismCrown/idle/'+t,t);
+      const plume=await page.evaluate(x=>{
+        const p=ctx.getImageData(x,356,120,69).data;
+        let area=0, rows=0;
+        for(let y=0;y<69;y++) {
+          let width=0;
+          for(let j=y*480;j<(y+1)*480;j+=4)
+            if(p[j+2]>115 && p[j+1]>74 && p[j+2]>p[j]+20) ++width;
+          area+=width;
+          if(width>=3) ++rows;
+        }
+        return {area,rows};
+      },x);
+      assert.ok(plume.area>=150 && plume.rows>=18,`虹冕 F${t} 远翼过薄或消失 ${JSON.stringify(plume)}`);
+      if(initial && t===first) assert.deepEqual(plume,initial,'虹冕反向定位后羽面不一致');
+      initial ??= plume;
+    }
+  }
+  assert.deepEqual(errors,[]);
+  await page.close();
+}
+
 async function checkLive(browser) {
   const page=await browser.newPage({viewport:{width:1366,height:768}, reducedMotion:'reduce'});
   const errors=[], sent=[];
@@ -533,7 +616,7 @@ async function checkLive(browser) {
   await checkSunMotion(page);
   const switches=await page.evaluate(async()=>{
     const times=[];
-    for (const index of [0,1,2,0,1]) {
+    for (const index of [0,1,2,3,0,1]) {
       const t0=performance.now();
       selectEffect(index);
       while (previousFrame!==sceneKey()+0) await new Promise(requestAnimationFrame);
@@ -551,6 +634,113 @@ async function checkLive(browser) {
   await page.waitForTimeout(120);
   assert.equal(await page.evaluate(()=>previousFrame),'blackSun/idle/12');
   await page.screenshot({path:path.join(output,'live-sun.png')});
+  await page.locator('#effect').selectOption('starPatrol');
+  await wait(0);
+  await page.evaluate(()=>{setView(2); setBackground('腐化');});
+  const playPatrol=()=>page.evaluate(async()=>{
+    let before=performance.now(), t0=before, gap=0, lastFrame='', shown=0;
+    const expected=effect.length*1000/catalog.fps;
+    setLoop(false); restart();
+    while (playing || previousFrame!==sceneKey()+(effect.length-1)) {
+      await new Promise(requestAnimationFrame);
+      const now=performance.now();
+      if (previousFrame!==lastFrame) {
+        ++shown; gap=Math.max(gap,now-before); before=now; lastFrame=previousFrame;
+      }
+      if (now-t0>expected+1500) throw Error('巡星未能播完');
+    }
+    return {ms:performance.now()-t0,shown,gap,expected,length:effect.length};
+  });
+  async function checkPlay(label) {
+    const result=await playPatrol();
+    console.log(label,result);
+    assert.ok(Math.abs(result.ms-result.expected)<250 && result.shown>=result.length*.7 && result.gap<180);
+  }
+  await checkPlay('实时巡星');
+  await page.evaluate(()=>setBackground('深色'));
+  for (const tick of [0,330,659]) {
+    await page.evaluate(t=>seek(t),tick); await wait(tick);
+    // 两轮交界和循环边界也应保留完整白色翼尖与蓝焰。2× 下玩家中心约 (602,578)。
+    const visible=await page.evaluate(()=>[-1,1].map(side=>{
+      const data=ctx.getImageData(602+(side<0?-242:144),480,98,172).data;
+      let hull=0, fire=0;
+      for(let j=0;j<data.length;j+=4) {
+        if(data[j]>220 && data[j+1]>220 && data[j+2]>230) ++hull;
+        if(data[j+2]-data[j]>90 && data[j+1]>120) ++fire;
+      }
+      return {hull,fire};
+    }));
+    for(const wing of visible) assert.ok(wing.hull>90 && wing.fire>60,`常驻主翼 F${tick} ${JSON.stringify(wing)}`);
+  }
+  // 推进与后撤都向右持枪。2× 时两帧玩家中心均在 x=684 附近，排除角色和枪管。
+  for (const tick of [600,639]) {
+    await page.evaluate(t=>seek(t),tick); await wait(tick);
+    const [back,front]=await page.evaluate(()=>[370,750].map(x=>{
+      const rgba=ctx.getImageData(x,378,260,352).data;
+      let white=0;
+      for (let i=0;i<rgba.length;i+=4) if (rgba[i]>200 && rgba[i+1]>200 && rgba[i+2]>224) ++white;
+      return white;
+    }));
+    assert.ok(back>400 && front<100,`巡星 F${tick} 收翼应在持枪者身后：后 ${back}，前 ${front}`);
+  }
+  await page.evaluate(()=>setBackground('腐化'));
+  const snapshot=()=>page.evaluate(()=>canvas.toDataURL());
+  await page.evaluate(()=>seek(445)); await wait(445);
+  const orbit=await snapshot();
+  await page.screenshot({path:path.join(output,'live-patrol.png')});
+  for (const [cut,t] of [['主翼',96],['点射',181],['齐射',244],['推进',600],['绕顶',445]]) {
+    await page.getByRole('button',{name:cut,exact:true}).click();
+    await page.evaluate(t=>seek(t),t); await wait(t);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    if(cut==='绕顶') assert.ok(orbit===await snapshot(),'巡星倒序跳转须复现同一帧');
+    await page.evaluate(()=>setView(4)); await wait(t);
+    await page.screenshot({path:path.join(output,`patrol-${t}.png`)});
+    await page.evaluate(()=>setView(2)); await wait(t);
+  }
+  await page.locator('#effect').selectOption('starPatrolFlight');
+  await wait(0);
+  await page.evaluate(()=>setView(4)); await wait(0);
+  await checkPlay('实时巡星飞行 · 4× 跟随');
+  // 观察翼甲从正面到侧壁再绕到背后的过程。同一帧从两个方向进入应完全相同。
+  await page.evaluate(()=>setBackground('深色'));
+  const sweep=await page.evaluate(async()=>{
+    const sheet=document.createElement('canvas');
+    sheet.width=1440; sheet.height=1044;
+    const g=sheet.getContext('2d'); g.imageSmoothingEnabled=false;
+    const ticks=[100,105,108,110,133,242];
+    for(const [i,t] of ticks.entries()) {
+      seek(t);
+      const deadline=performance.now()+2000;
+      while(previousFrame!==sceneKey()+t) {
+        if(performance.now()>deadline) throw Error('巡星换翼帧未显示 '+t);
+        await new Promise(requestAnimationFrame);
+      }
+      g.drawImage(canvas,240,56,1440,696,i%2*720,Math.floor(i/2)*348,720,348);
+    }
+    return sheet.toDataURL();
+  });
+  fs.writeFileSync(path.join(output,'flight-sweep.png'),Buffer.from(sweep.split(',')[1],'base64'));
+  const reverse=await snapshot();
+  for(const t of [108,242]) { await page.evaluate(t=>seek(t),t); await wait(t); }
+  assert.ok(reverse===await snapshot(),'翼甲深度目标必须按帧清空');
+  await page.evaluate(()=>setBackground('腐化'));
+  for (const [cut,t] of [['起飞',58],['前冲',133],['制动',166],['折返',242],['降落',332]]) {
+    await page.getByRole('button',{name:cut,exact:true}).click();
+    await page.evaluate(t=>seek(t),t); await wait(t);
+    await page.screenshot({path:path.join(output,`flight-${t}.png`)});
+    if (cut==='前冲' || cut==='折返' || cut==='起飞') {
+      await page.evaluate(()=>setBackground('深色')); await wait(t);
+      // 4× 跟拍时玩家在水平正中。排除角色本体，检查两侧的白紫装甲与喷焰。
+      const sides=await page.evaluate(()=>[-1,1].map(s=>{
+        const pixels=ctx.getImageData(canvas.width/2+(s<0?-640:80),0,560,canvas.height).data;
+        let lit=0;
+        for(let i=0;i<pixels.length;i+=4) if(pixels[i+2]>150 && pixels[i+1]>80) ++lit;
+        return lit>400;
+      }));
+      assert.deepEqual(sides,[cut!=='折返',cut!=='前冲'],`${cut}：主翼与蓝焰方位`);
+      await page.evaluate(()=>setBackground('腐化')); await wait(t);
+    }
+  }
   assert.deepEqual(errors,[]);
   await page.close();
 }
@@ -559,6 +749,8 @@ async function checkLive(browser) {
   fs.mkdirSync(output,{recursive:true});
   const browser = await chromium.launch({channel:'chrome',headless:true});
   if (realtime) {
+    await checkFan(browser);
+    if (process.argv.includes('--fan')) {await browser.close();return;}
     await checkLive(browser);
     await checkPage(browser,web);
     await screens(browser);

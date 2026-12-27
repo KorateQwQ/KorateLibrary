@@ -4,10 +4,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Socket } from 'node:net';
+import { liveInputs } from './liveInputs.mjs';
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const work = resolve(dir,'../../.vissandbox/rune-effect-live');
 const url = 'http://127.0.0.1:53174/';
+const inputs = liveInputs(dir);
 const listening = () => new Promise(resolve => {
   const socket = new Socket();
   socket.once('error', error => {
@@ -20,9 +22,10 @@ async function verify() {
   const response=await fetch(url+'catalog.js',{signal:AbortSignal.timeout(3000)});
   if (!response.ok || !(await response.text()).startsWith('window.previewCatalog = '))
     throw new Error('端口已被其他程序使用 '+url);
+  return response.headers.get('X-KL-Preview-Inputs');
 }
-if (process.argv.includes('--restart') && await listening()) {
-  await verify();
+if (await listening() && (await verify() !== inputs || process.argv.includes('--restart'))) {
+  console.log('正在重新构建实时预览…');
   writeFileSync(resolve(work,'live/stop'),'');
   const deadline=Date.now()+5000;
   while (await listening()) {
@@ -48,5 +51,5 @@ if (!await listening()) {
     await delay(150);
   }
 }
-await verify();
+if (await verify() !== inputs) throw new Error('启动期间预览输入发生变化，请重新运行启动实时预览。');
 console.log(url);

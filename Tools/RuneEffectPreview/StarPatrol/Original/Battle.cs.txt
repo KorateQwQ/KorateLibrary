@@ -74,14 +74,18 @@ sealed partial class Scene
         b.End(); var mat = Matrix.CreateTranslation(-eye.X, -eye.Y, 0) * Matrix.CreateScale(zoom * 3) * Matrix.CreateTranslation(960, 540, 0);
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, null, null, mat);
         for (int i = 0; i < 110; i++) { float a = Rand(i) * 670; float h = Tau * f / 660; V p = new V(a + 8 * Sin(h + i), Rand(552 + i) * 360 + Sin(h * 2 + i) * 8); float q = Pow(.5f + .5f * Sin(5 * h + 53 * i), 3); Shine(p, 1 + 3 * q, i % 3 == 0 ? gold : ice, q * .8f); }
+        SpeedLines(eye);
+        Enemy(); Trails(); Fighter(); Salvo(); DrawMissiles(); b.End();
+    }
+    void SpeedLines(V center)
+    {
         float rush = Boost(f); if (rush > 0)
         {
             for (int n = 0; n < 88; n++)
             {
                 float z = (Rand(n + 181) + f * (.032f + .029f * Rand(n + 249))) % 1;
-                V pos = eye + new V(247 - z * 512, (Rand(n + 12) - .5f) * 242); float a = rush * Sin(z * PI); Bar(pos, pos + new V(18 + Rand(n) * 61, 1), 1.38f * a, Light(n % 5 == 0 ? gold : ice, a * .57f), plume);
+                V pos = center + new V(247 - z * 512, (Rand(n + 12) - .5f) * 242); float a = rush * Sin(z * PI); Bar(pos, pos + new V(18 + Rand(n) * 61, 1), 1.38f * a, Light(n % 5 == 0 ? gold : ice, a * .57f), plume);
             }
         }
-        Enemy(); Trails(); Fighter(); Salvo(); DrawMissiles(); b.End();
     }
 }

@@ -100,7 +100,8 @@ function blackSunRate(hits,seconds,lensRate,snowRate) {
   return count/seconds;
 }
 
-// 一次远程武器伤害只检查各牌自己的冷却。六枚兵装共享光弹额度；夹击按轮响应，不按弹数响应。
+export const patrolModelNote='巡星沿用旧版夹击试算，未计入兵装升级与飞行收益。';
+// 一次远程武器伤害只检查各牌自己的冷却。六枚兵装共享光弹额度；双翼支援仅供旧版对照。
 const pursuitWeapons = {
   tideTorpedo: {cooldown:2.5, count:1},
   starRain: {cooldown:3, count:6, interval:.12},

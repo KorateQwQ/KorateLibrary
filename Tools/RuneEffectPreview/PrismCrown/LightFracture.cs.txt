@@ -1,0 +1,91 @@
+using static PrismLight;
+
+// 黑日的断口时序：分段和断点固定在世界光轴上。粒子按断口扫过自身的时刻离轴，
+// 而不是等整根线淡没以后，沿直线一次性补一批粒子。飞弹的每一段尾迹也用这套时序。
+readonly record struct LightFracture(int Seed,bool Trail)
+{
+    static int Spread => 3;
+    static int Erode => 6;
+    internal static int BreakTicks => Spread+Erode;
+    internal static int DustTicks => 19;
+    internal static int TrailTicks => 4;
+    internal static int TrailDust => 6;
+    internal static float Cell(int seed) => 16+52*Rand(seed+13);
+    public float Pivot => .24f+.52f*Rand(Seed+11);
+    float Start => (Trail ? 1 : Spread)*Rand(Seed+3);
+    float Duration => (Trail ? TrailTicks-1 : Erode)*(.52f+.48f*Rand(Seed+5));
+    public float Lost(float age) => Sat((age-Start)/Duration);
+    public float Birth(float u) => Start+Duration*(u<Pivot ? u/Pivot : (1-u)/(1-Pivot));
+}
+
+sealed partial class PrismLight
+{
+    static float GrainSpacing => 5.2f;
+    static float SparkRise => 2.4f;
+    static float ShardDrag => 5.8f;
+    static float DustPush => 4.4f;
+    static float DustCarry => 2.1f;
+    static float ThreadRadius => 2.2f;
+    static C Lilac => new(203,159,255);
+
+    void Remnants(CrownBeam beam,int tick)
+    {
+        int seed=beam.Birth*571;
+        for (float start=0;start<beam.Reach;seed+=131)
+        {
+            float span=Min(beam.Reach-start,LightFracture.Cell(seed));
+            V a=beam.Source+beam.Axis*start;
+            Fracture(a,a+beam.Axis*span,new(seed,false),tick-beam.Snap,1,beam.Paired);
+            start+=span;
+        }
+    }
+
+    void Fracture(V a,V b,LightFracture cell,float age,float light,bool paired)
+    {
+        float loss=cell.Lost(age), span=V.Distance(a,b);
+        if (span<.01f || light<=0) return;
+        V axis=(b-a)/span, n=Normal(axis);
+        bool trail=cell.Trail;
+        if (loss<1)
+        {
+            V pivot=V.Lerp(a,b,cell.Pivot);
+            V l=V.Lerp(a,pivot,loss), r=V.Lerp(b,pivot,loss);
+            float strength=light*(1-.31f*loss);
+            float w=ThreadRadius*(trail ? .68f : 1)*(1-.35f*loss);
+            Ray(l,r,w*3.9f,Shine(paired ? Iris : Blue,strength*.53f));
+            Ray(l,r,w,Pearl*strength);
+            if (!trail && loss>0)
+            {
+                Glow(l,6,Ice,strength*.64f);
+                Glow(r,6,Lilac,strength*.68f);
+            }
+        }
+        int count=trail ? 2 : (int)Ceiling(span/GrainSpacing);
+        for (int j=0;j<count;j++)
+        {
+            int key=cell.Seed+j*37;
+            float u=(j+Rand(key+9))/count, t=age-cell.Birth(u);
+            float life=(trail ? LightFracture.TrailDust : LightFracture.DustTicks)*(.46f+.54f*Rand(key+8));
+            if (t<0 || t>=life) continue;
+            float fade=(1-Ease(.12f,1,t/life))*light*(trail ? 1 : .18f+.82f*Ease(0,SparkRise,t));
+            float strength=(trail ? .34f : paired ? 1.23f : .84f);
+            float drag=ShardDrag*(.42f+.67f*Rand(key+31));
+            float push=DustPush*(.18f+.82f*Rand(key+18))*(Rand(key+2)<.5f ? -1 : 1);
+            float carry=DustCarry*(Rand(key+26)-.28f)*(paired && Rand(key+6)<.5f ? -1 : 1);
+            float phase=Rand(key+17)*Tau;
+            V Drift(float dt)
+            {
+                float v=drag*(1-Exp(-dt/drag));
+                float sway=Cos(phase)-Cos(phase+dt*.33f);
+                return (n*(push*(v+.15f*dt))+axis*(carry*v+2.4f*sway))*strength;
+            }
+            V offset=Drift(t), pos=V.Lerp(a,b,u)+offset;
+            V heading=V.Normalize(Drift(t+.25f)-offset);
+            float scale=(.6f+.63f*Rand(key+23))*(trail ? .7f : 1)*Sqrt(fade);
+            C tint=Rand(key+29)<.24f ? Lilac : Ice;
+            Glow(pos,scale*5,tint,fade*.48f);
+            Stamp(Needle,pos,heading*((2+4*Rand(key+42))*scale),Normal(heading)*(2.3f*scale),Shine(Pearl,fade));
+            if (!trail && j%6==0) Stamp(Facet,pos,Normal(heading)*scale*1.6f,heading*scale*2.8f,C.White*fade);
+        }
+    }
+}

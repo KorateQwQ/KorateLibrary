@@ -1,0 +1,108 @@
+using static PatrolRig;
+
+sealed partial class Scene
+{
+    static float PortSpacing => 3;
+    static float JetSpread => .59f;
+    static float JetTrim => .18f;
+    static float OuterJetLength => 83;
+    static float MiddleJetLength => 71;
+    static float OuterJetWidth => 40;
+    static float MiddleJetWidth => 29;
+    static float MiddleJetPower => .67f;
+    static float BrakeExtension => 22;
+    static float BoostExtension => 59;
+    static float OpenExtension => 6;
+    static float BoostWidth => 13;
+    static float BankHeat => .4f;
+    static float DronePort => 11;
+    static float DroneLength => 12;
+    static float DroneExtension => 29;
+    static float DroneSpeedScale => 2;
+    static float DroneWidth => 14;
+    static float JetRate => .048f;
+    static float JetPulse => .035f;
+    static C JetCasing => new(5, 52, 239, 255);
+    static C JetBlue => new(7, 83, 255);
+    static C JetHot => new(255, 116, 39);
+    static (float Reach, float Width) JetShell => (1.06f, .86f);
+    static (float Reach, float Width) JetMantle => (.98f, .45f);
+    static (float Reach, float Width) JetCore => (.86f, .21f);
+    static (float Center, float Power) JetAura => (.4f, .7f);
+    static (float Length, float Aspect) JetWave => (.42f, .16f);
+    static float NozzleAspect => .55f;
+    static int JetParticles => 6;
+    static float JetSparkSpread => 18;
+    static (float Reach, float Width, float Glow) ColdSpark => (.04f, 2, 5);
+    static (float Reach, float Width, float Glow) HotSpark => (.25f, 7, 22);
+    static (float Power, float Aspect) SparkHalo => (.7f, .34f);
+
+    void WingJets(PatrolRig rig, Wing w, float power, float stretch, float leading, float bank)
+    {
+        var (upper, lower) = rig.Angles(w);
+        float extension = w.Rush * Lin(BoostExtension, BrakeExtension, (leading + 1) / 2) + w.Open * OpenExtension;
+        float heat = Sat(w.Rush + w.Warm + BankHeat * bank);
+        power *= Lin(1, FarPower, w.Far);
+        stretch *= 1 - JetTrim * w.Far;
+        for (int row = -1; row <= 1; ++row)
+        {
+            bool middle = row == 0;
+            int id = 2 * (row + 1) + (w.Side + 1) / 2;
+            // 外喷口对准翼缝，中央喷口与中炮同轴。机翼翻转时先投影再沿直线拉伸。
+            float angle = middle ? 0 : (row < 0 ? upper : lower) * JetSpread;
+            var (port, axis) = PatrolRig.Nozzle(w, row, new V(WingPort, row * PortSpacing), Dir(angle));
+            float length = (middle ? MiddleJetLength : OuterJetLength) + extension;
+            float width = (middle ? MiddleJetWidth : OuterJetWidth) + w.Rush * BoostWidth;
+            V span = axis * (length * stretch);
+            DrawJet(port, span, width, power * (middle ? MiddleJetPower : 1), id);
+            JetSparks(port, span, power, heat, id);
+        }
+    }
+
+    void DroneJet(int id, Drone d, float speed)
+    {
+        V port = d.Center - d.Axis * (DronePort * d.Scale);
+        float length = DroneLength + Min(DroneExtension, speed * DroneSpeedScale);
+        DrawJet(port, -d.Axis * length, DroneWidth, d.Alpha, id);
+    }
+
+    // plume 的亮端在右边。锥体都从尾端画回同一个喷口，脉冲只沿轴线向外移动。
+    void DrawJet(V port, V span, float width, float power, int id)
+    {
+        float phase = f * JetRate + Rand(id);
+        span *= 1 + JetPulse * Sin(Tau * phase);
+        float length = span.Length();
+        if (length < 1) return;
+        float angle = Arg(span);
+        Glow(port + span * JetAura.Center, length, JetBlue, power * JetAura.Power, width / length, angle);
+        // 先压住亮背景，再叠加冰蓝内焰和白芯，避免浅色天空下只剩一片白。
+        Bar(port + span * JetShell.Reach, port, width * JetShell.Width, JetCasing * power, plume);
+        Bar(port + span, port, width * JetMantle.Width, JetCasing * power, plume);
+        Bar(port + span * JetMantle.Reach, port, width * JetMantle.Width, Light(ice, power), plume);
+        Bar(port + span * JetCore.Reach, port, width * JetCore.Width, Light(snow, power), plume);
+        float u = phase - Floor(phase);
+        Glow(port + span * u, length * JetWave.Length, ice, power * Sin(PI * u), JetWave.Aspect, angle);
+        Glow(port, width, ice, power, NozzleAspect, angle);
+    }
+
+    void JetSparks(V port, V span, float power, float heat, int id)
+    {
+        if (span.LengthSquared() < 1) return;
+        V normal = V.Normalize(new V(-span.Y, span.X));
+        float angle = Arg(span);
+        C tint = C.Lerp(ice, JetHot, heat);
+        float reach = Lin(ColdSpark.Reach, HotSpark.Reach, heat);
+        float width = Lin(ColdSpark.Width, HotSpark.Width, heat);
+        float size = Lin(ColdSpark.Glow, HotSpark.Glow, heat);
+        for (int i = 0; i < JetParticles; ++i)
+        {
+            int seed = id * JetParticles + i;
+            float u = (Rand(seed) + f * JetRate) % 1;
+            // 每粒火星使用固定的平行轨道，不随时间摆动离轴角。
+            V p = port + span * u + normal * ((Rand(seed + 71) - .5f) * JetSparkSpread);
+            float alpha = power * Sin(PI * u);
+            Bar(p - span * Min(u, reach), p, width, Light(tint, alpha), plume);
+            Glow(p, size, tint, alpha * SparkHalo.Power, SparkHalo.Aspect, angle);
+        }
+    }
+}

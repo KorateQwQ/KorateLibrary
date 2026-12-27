@@ -1,0 +1,589 @@
+using Microsoft.Xna.Framework.Content;
+using Terraria.ID;
+using static KL.Drawing.LayerDrawRequestSystem;
+using static SwordDance;
+
+// 仅预览器知道舞台、靶的运动及网页片段。倒放重演已经过去的游戏拍，不索取未来的敌人位置。
+sealed class CourtScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bloom, GlassInk ink, ContentManager content)
+{
+    // 按 1× 的完整画布取景，给终斩冲出裂口后的侧向转弯留出空间。
+    public static int Width => Stage.Width*2;
+    public static int Height => Stage.Height*2;
+    public static int Length => Land+42;
+    static int Lift => 60;
+    static int Start => 150;
+    static int Pass => Start+WeavePeriod;
+    static int ArrayAt => Start+CourtPeriod;
+    static int ThirdWave => Math.Max(Start+WeavePeriod*3,ArrayAt+CourtLength+PairLength);
+    static int Stop => ThirdWave+WeaveLength;
+    static int Land => Stop+38;
+    static int DirectTicks => 16;
+    static int SweepTicks => 23;
+    static int CommandTicks => Burst;
+    static int CommandFinish => 12;
+    static V Ground => new(Width*.5f-277,Height*.5f+72);
+    static V Hover => new(Width*.5f-215,Height*.5f-14);
+    static V Aim => new(Width*.5f+164,Height*.5f-8);
+    static C EnemyTint => new(205,216,248);
+    static float Gain => .55f;
+    static int Levels => 5;
+    static V Takeoff => new(-54,-51);
+    static V Travel => new(88,-14);
+    static V Drift => new(29,12);
+    static V Surge => new(64,37);
+    static V Cast => new(-54,-28);
+    static V Far => new(210,-80);
+    static V Sidestep => new(-163,65);
+    static V Dash => new(107,-36);
+    static V Reverse => new(-131,27);
+    static float TurnHalfTicks => 5.5f;
+    static V AimOffset => new(34,26);
+    public static int[] Samples => [0,Lift-1,Lift+8,108,Start+7,Start+Pierce,Start+76,Pass+15,Pass+39,Pass+69,
+        ArrayAt+Gather,ArrayAt+Release,ArrayAt+Plant,ArrayAt+Plant+3,ArrayAt+Burst,ArrayAt+Burst+3,ArrayAt+(Burst+Settle)/2,ArrayAt+Settle,ArrayAt+DrawStart-1,
+        ArrayAt+Slice-PullTicks,ArrayAt+Slice,ArrayAt+Slice+Contact,..Enumerable.Range(ArrayAt+Slice+OpenCut,4),
+        ArrayAt+Slice+TurnStart,ArrayAt+Slice+TurnStart+1,ArrayAt+Slice+Cut(7).Beat+OpenCut,
+        ArrayAt+Slice+Cut(Seams-1).Beat+Contact,ArrayAt+Sever-1,ArrayAt+FinishHit,ArrayAt+FinishHit+3,ArrayAt+FinishHit+9,ArrayAt+FinishHit+15,
+        ArrayAt+CourtHome,ArrayAt+CourtHome+ReturnTicks/2,ArrayAt+CourtLength-1,ArrayAt+CourtLength,Stop+24,Length-1];
+    public static object Catalog => new {
+        id="swordCourt",title="万仞",group="棱彩",icon="棱彩铭牌",targets=false,
+        width=Width,height=Height,length=Length,columns=1,additive=true,smooth=true,
+        initialZoom=2, track=Enumerable.Range(0,Length).Select(Camera), samples=Samples,
+        courtDrop=ArrayAt+Drop, courtPlant=ArrayAt+Plant,
+        courtCut=ArrayAt+Slice+Cut(7).Beat+OpenCut, courtFinish=ArrayAt+FinishHit,
+        shots=new[] {
+            new {name="剑翼",start=0,end=Lift}, new {name="御剑",start=Lift,end=Start},
+            new {name="天坠",start=Start,end=Pass}, new {name="穿斩",start=Pass,end=Pass+WeaveLength},
+            new {name="剑阵",start=ArrayAt,end=ArrayAt+CourtLength}
+        }
+    };
+    readonly Texture2D enemy = content.Load<Texture2D>($"Images/NPC_{NPCID.DukeFishron}");
+    SwordDance dance = new(Height);
+
+    public static GlassInk Prepare(Texture2D png)
+    {
+        var data = new C[png.Width*png.Height];
+        png.GetData(data);
+        var sample = data[309*png.Width+255];
+        if (sample.A is 0 or 255 || (sample.R != sample.A && sample.R != 255))
+            throw new InvalidDataException($"万仞：线芯透明度异常 {sample}");
+        if (sample.R == 255)
+        {
+            for (int i=0; i<data.Length; ++i)
+            {
+                C c = data[i];
+                data[i] = C.FromNonPremultiplied(c.R,c.G,c.B,c.A);
+            }
+            png.SetData(data);
+        }
+        return new GlassInk(png);
+    }
+
+    static V Pilot(int t)
+    {
+        float move = Window(Lift,Lift+48,Stop+15,Land,t);
+        V p = V.Lerp(Ground,Hover,move);
+        p += Takeoff*Window(Lift,Lift+28,Lift+29,Lift+54,t);
+        p += Travel*Window(Lift+28,Lift+56,Lift+59,Start+16,t);
+        p += Drift*new V(Sin(t*.028f),Sin(t*.057f))*move;
+        p += Surge*Window(Pass-41,Pass+10,Pass+51,Pass+93,t);
+        p += Cast*Window(ArrayAt-27,ArrayAt+Plant,ArrayAt+Slice+Cut(7).Beat,ArrayAt+CourtLength+8,t);
+        return p;
+    }
+    static float[] Camera(int t)
+    {
+        float focus = Window(Start,Start+Pierce,Stop-18,Stop+12,t);
+        V p = V.Lerp(Pilot(t)-V.UnitY*46,Enemy(t)-V.UnitY*30,focus);
+        return [p.X,p.Y];
+    }
+    static bool Flying(int t) => t>=Lift && t<Land;
+    // 示意用的抬手按独立短动作播放。即使演示靶或剑群停住，角色也按排程收手。
+    static int Arm(int t)
+    {
+        int command = t-ArrayAt;
+        if (command>=0 && command<CommandTicks) return command<Release ? 4 : 5;
+        if (command>=Sever && command<Sever+CommandFinish) return 6;
+        if (t>=Start && t<Start+DirectTicks) return 4;
+        if (t>=Pass && t<Pass+SweepTicks || t>=ArrayAt+CourtLength && t<ArrayAt+CourtLength+SweepTicks ||
+            t>=Stop-WeaveLength && t<Stop-WeaveLength+SweepTicks) return 5;
+        return 2;
+    }
+    static V Enemy(int t)
+    {
+        V p = Aim + AimOffset*new V(Sin(t*.035f),Cos(t*.051f));
+        p += Far*(1-Window(Start-46,Start,Stop,Stop+47,t));
+        int age = t-ArrayAt;
+        // 在落剑、切割和最后一刀之间高速折返，故意不向特效发速度或预告。
+        p += Sidestep*Window(Drop-3,Gather+4,Settle+4,DrawStart-4,age);
+        int turn=Slice+Cut(6).Beat;
+        float turnAmount=Ease(turn-TurnHalfTicks,turn+TurnHalfTicks,age);
+        p += Dash*Ease(Slice+Contact+4,Slice+Contact+15,age)*(1-turnAmount);
+        p += Reverse*turnAmount*(1-Ease(Sever-12,Sever-2,age));
+        return p;
+    }
+    static void Step(SwordDance state)
+    {
+        int t = state.Tick+1;
+        state.Advance(Pilot(t),1,Flying(t),t>=Start && t<Stop ? Enemy(t) : null);
+    }
+    void Seek(int tick)
+    {
+        if (dance.Tick>tick) dance = new(Height);
+        while (dance.Tick<tick) Step(dance);
+    }
+    void Target(int tick)
+    {
+        float visible = Window(Start-46,Start-17,Stop+6,Stop+47,tick);
+        if (visible<=0) return;
+        V p = Enemy(tick);
+        p = new(Round(p.X),Round(p.Y));
+        int h = enemy.Height/8;
+        Rectangle source = new(0,tick/6%6*h,enemy.Width,h);
+        float tilt = .08f*Sin(tick*.052f);
+        float contact = dance.Hits.Count>0 ? 1-Ease(0,4,tick-dance.Hits[^1].Birth) : 0;
+        if (dance.Form == SwordForm.Court)
+        {
+            ink.Refract(enemy,source,p,tilt,EnemyTint,dance.Age,Matrix.Identity);
+            return;
+        }
+        batch.Draw(enemy,p,source,C.Lerp(EnemyTint,C.White,contact)*visible,tilt,
+            new V(enemy.Width*.5f,h*.5f),1,SpriteEffects.FlipHorizontally,0);
+    }
+
+    public void Draw(int tick)
+    {
+        Seek(tick);
+        if (dance.Form == SwordForm.Court)
+        {
+            batch.End();
+            ink.Back(dance);
+            ink.Paint(Matrix.Identity);
+            Target(tick);
+            batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.PointClamp,DepthStencilState.None,RasterizerState.CullNone);
+        }
+        else Target(tick);
+        RequestBloom("SwordCourt",DrawTargetLayer.Projectiles,DrawTiming.After,()=> {
+            batch.End();
+            ink.Front(dance);
+            ink.Paint(Matrix.Identity);
+        });
+        bloom.Flush(Gain,Levels);
+        V p = dance.Player;
+        stage.DrawPlayer(new(Round(p.X),Round(p.Y)),1,Arm(tick),Flying(tick),showFace:true);
+    }
+
+    public static void Check()
+    {
+        var run = new SwordDance(Height);
+        int passes=0, waves=0, shots=0;
+        int launched=0;
+        float speed=0;
+        for (int t=0; t<Length; ++t)
+        {
+            Step(run);
+            if (run.Age==0 && run.Form==SwordForm.Weave) ++waves;
+            if (run.Form==SwordForm.Weave)
+                for (int i=0;i<Count;++i)
+                {
+                    int local=run.LocalAge(i);
+                    if (local<Rush || local>=PairLength) continue;
+                    var path=run.Blades[i];
+                    if (path[0].Opacity!=1 || V.Distance(path[0].Center,path[1].Center)>55 ||
+                        Abs(MathHelper.WrapAngle(path[0].Angle-path[1].Angle))>.4f ||
+                        local==PairLength-1 && V.Distance(path[0].Center,run.Wing(i).Center)>6)
+                        throw new InvalidDataException($"万仞：移动中第 {t} 帧第 {i} 剑断开或跳变");
+                }
+            if (t==ArrayAt+CourtLength)
+                for (int i=0;i<Count;++i)
+                    if (run.WorldBlade(i)!=run.Wing(i)) throw new InvalidDataException($"万仞：第 {i} 剑收阵时未归翼");
+            if (t>=Start && t<Pass)
+            {
+                if (run.Form!=SwordForm.Rain) throw new InvalidDataException($"万仞：第 {t} 帧协同中断");
+                for (int i=0; i<Count; ++i)
+                {
+                    int age = run.RainAge(i);
+                    var pose = run.WorldBlade(i);
+                    float half = pose.Length*.5f;
+                    if (age<Rejoin && pose.Opacity!=1 || (age==Rise || age==Fall) && pose.Center.Y+half>=0 ||
+                        age==Through && pose.Center.Y-half<=Height ||
+                        (age==Fall || age==Rejoin) && run.Blades[i].Count!=1)
+                        throw new InvalidDataException($"万仞：第 {t} 帧剑 {i} 在画内换道或淡出");
+                    if (age>=Rejoin && (pose.Center!=run.Wing(i).Center || pose.Angle!=run.Wing(i).Angle ||
+                        age==Rejoin && pose.Opacity!=0 || age>=Dock && pose.Opacity!=1 ||
+                        age>Rejoin && age<Dock && (pose.Opacity<=run.Blades[i][1].Opacity || pose.Opacity>=1)))
+                        throw new InvalidDataException($"万仞：第 {t} 帧剑 {i} 没有在背后原位渐显");
+                    if (age!=0) continue;
+                    if (t!=Start+launched*RainGap || i!=launched%Count)
+                        throw new InvalidDataException($"万仞：第 {t} 帧升空顺序异常");
+                    ++launched;
+                }
+            }
+            foreach (var hit in run.Hits)
+            {
+                if (hit.Form==SwordForm.Weave && t>hit.Birth && t<=hit.Birth+Cross)
+                {
+                    int age=t-hit.Birth;
+                    var cut=new Sweep(hit.Point,hit.Axis,hit.Seed);
+                    var tip=run.WorldBlade(hit.Seed%Count).Tip;
+                    if (V.Distance(tip,cut.Point(Sweep.Angle(age)))>.01f ||
+                        V.Distance(tip,hit.Point)<.01f)
+                        throw new InvalidDataException($"万仞：第 {t} 帧穿斩停剑或离刃异常");
+                }
+                if (hit.Birth!=t) continue;
+                if (V.Distance(hit.Point,Enemy(t))>40) throw new InvalidDataException($"万仞：第 {t} 帧未穿靶");
+                if (hit.Form==SwordForm.Weave)
+                {
+                    if (V.Distance(run.WorldBlade(hit.Seed%Count).Tip,hit.Point)>.01f)
+                        throw new InvalidDataException($"万仞：第 {t} 帧剑锋脱离刀头");
+                    ++passes;
+                }
+                if (t<Pass)
+                {
+                    int index = shots%Count;
+                    SwordPose blade = run.WorldBlade(index);
+                    if (t!=Start+Pierce+shots*RainGap || blade.Axis.Y<=0 || V.Dot(hit.Point-blade.Tip,blade.Axis)>0)
+                        throw new InvalidDataException($"万仞：第 {t} 帧落剑方向或接触时刻异常");
+                    ++shots;
+                }
+            }
+            if (t>=Start && t<Stop && run.Board[0].Opacity<.99f || t<Lift && run.Board[0].Opacity>0)
+                throw new InvalidDataException($"万仞：脚下剑第 {t} 帧状态错误");
+            if (t>=ArrayAt && t<ArrayAt+CourtLength)
+            {
+                if (run.Form!=SwordForm.Court || run.Origin!=Enemy(t)) throw new InvalidDataException("万仞：脱靶");
+                speed = Max(speed,V.Distance(Enemy(t),Enemy(t-1)));
+                for (int i=0; i<Count; ++i)
+                {
+                    V tip=run.WorldBlade(i).Tip-(run.Age>=Plant && run.Age<=Burst ? run.PlungePoint : Enemy(t));
+                    if (run.Age>=Drop && run.Age<=Burst && (Abs(tip.X)>48 ||
+                        run.Age==Drop && run.WorldBlade(i).Tip.Y>=0 || run.Age==Plant && Abs(tip.Y)>25 ||
+                        run.Age==Burst && (tip.Y<PlungeDepth-20 || tip.Y>PlungeDepth)))
+                        throw new InvalidDataException($"万仞：第 {t} 帧剑 {i} 落剑未聚拢贯穿");
+                    if (run.Age>=Settle && run.Age<=CourtHome && run.ActiveCut(i)<0 && V.Distance(tip,Anchor(run.Station(i)))>.01f)
+                        throw new InvalidDataException($"万仞：阵脚 {i} 在第 {t} 帧偏移");
+                    if (run.Age>CourtHome) CheckHome(run,i);
+                }
+            }
+            if ((t==Pass || t==ArrayAt+CourtLength || t==ThirdWave) && (run.Form!=SwordForm.Weave || run.Age!=0) ||
+                t==Pass+WeaveLength && run.Form!=SwordForm.Rain)
+                throw new InvalidDataException($"万仞：第 {t} 帧招式衔接异常");
+        }
+        if (launched!=(WeavePeriod-1)/RainGap+1 || shots!=(WeavePeriod-1-Pierce)/RainGap+1 || passes!=3*Count*2 || waves!=3 || speed<30 ||
+            run.Form!=SwordForm.Wings || run.Hits.Count!=0 || run.Board[0].Opacity!=0)
+            throw new InvalidDataException($"万仞：首轮 {shots} 剑，穿斩 {waves} 轮 {passes} 刀，折返 {speed}，结束 {run.Form}，余击 {run.Hits.Count}，脚下剑 {run.Board[0].Opacity}");
+        CheckPairs();
+        CheckRecall();
+        CheckCutProgress();
+        CheckCourtMotion();
+        CheckTracking();
+        Console.WriteLine($"万仞：首轮落剑 {shots}，穿斩 {waves} 轮 {passes} 刀，聚束穿刺后散阵，阵位随靶最高 {speed:F1} px/帧，{Seams+1} 刀独立追击及留痕通过。");
+    }
+
+    static void CheckCutProgress()
+    {
+        // 刀痕比出刃活得久。直到收阵，前缘只能向前展开，再停在剑尖到过的位置。
+        float previous=0;
+        for (int age=0; age<CourtLength-Slice; ++age)
+        {
+            float progress=CutProgress(age);
+            if (!float.IsFinite(progress) || progress<previous || progress>1 ||
+                age==Contact && progress!=.5f || age>=OpenCut && progress!=1)
+                throw new InvalidDataException($"万仞：出刃第 {age} 帧刀痕进度异常 {previous} → {progress}");
+            previous=progress;
+        }
+    }
+
+    static void CheckHome(SwordDance run,int i)
+    {
+        var blade=run.WorldBlade(i);
+        float step=V.Distance(blade.Center,run.Blades[i][1].Center);
+        if (blade.Opacity!=1 || !float.IsFinite(step) || step>85 ||
+            run.Age<CourtLength-1 && blade.Center==run.Wing(i).Center ||
+            run.Age==CourtLength-1 && blade!=run.Wing(i))
+            throw new InvalidDataException($"万仞：第 {i} 剑归翼第 {run.Age-CourtHome} 帧中断或跳变，位移 {step}");
+    }
+
+    // 从十个实际剑尖反算阵心、半径和相位，防止只转阵位参数、剑仍沿直线展开。
+    static V MeasureSpread(SwordDance run,out V center)
+    {
+        center=V.Zero;
+        for (int i=0;i<Count;++i) center+=run.WorldBlade(i).Tip;
+        center/=Count;
+        V radius=V.Zero;
+        for (int i=0;i<Count;++i)
+        {
+            V offset=run.WorldBlade(i).Tip-center;
+            radius+=offset*offset;
+        }
+        return new(Sqrt(radius.X*2/Count),Sqrt(radius.Y*2/Count));
+    }
+
+    static void CheckCourtMotion()
+    {
+        var run=new SwordDance(Height);
+        V firstRadii=default, previousRadii=default, previousCenter=default;
+        float phase=0, spin=0;
+        float minPull=float.MaxValue, minCarry=float.MaxValue, slamSpeed=0;
+        float peakSpread=0, firstSpread=0, lateral=0, rotation=0;
+        int strikes=0, lastHit=-1, minGap=int.MaxValue, maxGap=0, idle=0, longestIdle=0;
+        for (int t=0;t<CourtPeriod+CourtLength;++t)
+        {
+            run.Advance(Ground,1,false,Aim);
+            int age=t-CourtPeriod;
+            if (age<Gather) continue;
+            if (age>=Burst && age<=Settle)
+            {
+                V radii=MeasureSpread(run,out var center);
+                V radial=(run.WorldBlade(0).Tip-center)/radii;
+                float angle=Atan2(radial.Y,radial.X);
+                if (age==Burst) firstRadii=radii;
+                else
+                {
+                    float delta=MathHelper.WrapAngle(angle-phase);
+                    if (radii.X<=previousRadii.X || radii.Y<=previousRadii.Y || center.Y>=previousCenter.Y ||
+                        !float.IsFinite(delta) || Abs(delta)<.005f || delta*spin<0)
+                        throw new InvalidDataException($"万仞：抬升第 {age-Burst} 帧没有持续旋转展开");
+                    spin+=delta;
+                }
+                if (age==Burst+3) firstSpread=V.Distance(radii,firstRadii)/V.Distance(Radius,firstRadii);
+                previousCenter=center; previousRadii=radii; phase=angle;
+            }
+            if (age>Settle && age<=CourtHome)
+            {
+                float delta=MathHelper.WrapAngle(run.Station(0)-phase);
+                if (Abs(delta)<.005f || delta*spin<=0) throw new InvalidDataException($"万仞：第 {age} 帧阵位停转或反向");
+                phase=run.Station(0);
+            }
+            bool cutting=false;
+            for (int i=0;i<Count;++i)
+            {
+                var path=run.Blades[i];
+                V tip=path[0].Tip-Aim;
+                if (age>CourtHome) { CheckHome(run,i); continue; }
+                if (age==Release && path[Release-Gather].Tip.Y-path[0].Tip.Y<50)
+                    throw new InvalidDataException($"万仞：第 {i} 剑没有回提蓄势");
+                if (age==Plant) slamSpeed=path[0].Tip.Y-path[1].Tip.Y;
+                if (age>Plant && age<=Burst)
+                {
+                    V fall=path[0].Tip-path[1].Tip;
+                    if (Abs(fall.X)>.01f || fall.Y<=0 || fall.Y>=path[1].Tip.Y-path[2].Tip.Y || age==Burst && fall.Y>1)
+                        throw new InvalidDataException($"万仞：第 {i} 剑贯穿后第 {age-Plant} 帧未沿剑痕减速：{fall}");
+                }
+                if (age>Burst && age<=Settle) peakSpread=Max(peakSpread,V.Distance(path[0].Tip,path[1].Tip));
+                int j=run.ActiveCut(i);
+                if (age<DrawStart && j>=0 || j<0 && V.Distance(path[0].Axis,V.UnitY)>.001f)
+                    throw new InvalidDataException($"万仞：第 {i} 剑在第 {age} 帧提前出击或阵中倾斜");
+                if (j<0) continue;
+                var cut=Cut(j);
+                V d=Along(cut,j);
+                int f=age-Slice-cut.Beat;
+                // 只认正在突进或切开的剑，残光、蓄力、惯性和回飞不能掩盖断拍。
+                cutting|=f>0 && f<=OpenCut;
+                if (f==Contact)
+                {
+                    if (lastHit>=0)
+                    {
+                        minGap=Math.Min(minGap,age-lastHit);
+                        maxGap=Math.Max(maxGap,age-lastHit);
+                    }
+                    lastHit=age;
+                }
+                float step=V.Dot(path[0].Center-path[1].Center,d);
+                if (f>-PullTicks && f<=0 && step>=0 || f>0 && f<=TurnStart && step<=0)
+                    throw new InvalidDataException($"万仞：第 {j} 刀第 {f} 帧反抽或冲势中断 {step}");
+                if (f==0) minPull=Min(minPull,V.Dot(path[PullTicks].Center-path[0].Center,d));
+                if (f>OpenCut && f<=TurnStart)
+                {
+                    // 向前投影为正不等于直冲。逐帧量剑尖和护手到原刀痕的垂距，同时检查朝向。
+                    if (!float.IsFinite(step) || step>V.Dot(path[1].Center-path[2].Center,d)+.01f)
+                        throw new InvalidDataException($"万仞：第 {j} 刀第 {f} 帧直冲未连续减速");
+                    V origin=run.CutPoint(j), normal=Normal(d);
+                    lateral=Max(lateral,Max(Abs(V.Dot(path[0].Tip-origin,normal)),Abs(V.Dot(path[0].Guard-origin,normal))));
+                    rotation=Max(rotation,Abs(MathHelper.WrapAngle(path[0].Angle-Atan2(d.Y,d.X))));
+                }
+                if (f==TurnStart)
+                {
+                    minCarry=Min(minCarry,V.Dot(path[0].Tip-run.CutPoint(j),d)-cut.Reach);
+                    ++strikes;
+                }
+                if (f==TurnEnd)
+                {
+                    V travel=path[0].Center-path[1].Center;
+                    if (Abs(V.Dot(path[0].Center-run.CutPoint(j),Normal(d)))<100 || V.Dot(path[0].Axis,V.Normalize(travel))<.8f)
+                        throw new InvalidDataException($"万仞：第 {j} 刀沿原路折回或剑柄领飞");
+                }
+            }
+            if (age>Slice && age<=Sever+OpenCut)
+            {
+                idle=cutting ? 0 : idle+1;
+                longestIdle=Math.Max(longestIdle,idle);
+            }
+        }
+        Console.WriteLine($"万仞：连斩命中间隔 {minGap}–{maxGap} 帧，最长无剑突进或切割 {longestIdle} 帧。");
+        if (longestIdle!=0 || minGap<Contact || lastHit!=FinishHit)
+            throw new InvalidDataException("万仞：连斩断拍、命中堆叠或终斩未接上");
+        Console.WriteLine($"万仞：抬升展开 {Settle-Burst} 帧旋转 {spin*180/PI:F1}°，前三帧 {firstSpread:P1}，峰速 {peakSpread:F1} px/帧；直冲 {Coast} 帧，最大侧移 {lateral:F4} px、转角 {rotation*180/PI:F4}°。");
+        if (Settle-Burst<30 || firstSpread>.05f || peakSpread>29 || Abs(spin)<.5f || Coast<10 || lateral>.01f || rotation>.0001f)
+            throw new InvalidDataException("万仞：散阵起步过快，或直冲结束前已偏离刀痕");
+        if (slamSpeed<120 || DrawStart-Settle<24 || minPull<70 || minCarry<90 || strikes!=Seams+1)
+            throw new InvalidDataException($"万仞：下劈 {slamSpeed}，定阵 {DrawStart-Settle}，反抽 {minPull}，惯性 {minCarry}，共 {strikes} 刀");
+        Console.WriteLine($"万仞：下劈 {slamSpeed:F1} px/帧，刹车 {Burst-Plant} 帧，满阵公转 {DrawStart-Settle} 帧后出击，{strikes} 刀最短反抽 {minPull:F1} px、出刃后前冲 {minCarry:F1} px，归翼 {ReturnTicks} 帧。");
+    }
+
+    static void CheckPairs()
+    {
+        // 静止靶排除目标平移掩盖的停剑；逐把验证出击、换向和归翼，不只数整轮命中。
+        var run=new SwordDance(Height);
+        var hits=new int[Count];
+        var first=new V[Count];
+        var bearings=new List<float>();
+        float minStep=float.MaxValue, maxBend=0, maxSpin=0;
+        for (int t=0;t<WeavePeriod+WeaveLength;++t)
+        {
+            run.Advance(Ground,1,false,Aim);
+            if (t<WeavePeriod) continue;
+            for (int i=0;i<Count;++i)
+            {
+                int local=run.Age-i*LaunchGap;
+                var blade=run.WorldBlade(i);
+                if (local<=0 || local>=PairLength)
+                {
+                    if (blade.Center!=run.Wing(i).Center) throw new InvalidDataException($"万仞：第 {i} 剑提前离翼或未收回");
+                    continue;
+                }
+                var trail=run.Blades[i];
+                var prev=trail[1];
+                float step=V.Distance(prev.Center,blade.Center);
+                if (local<=ReturnStart)
+                {
+                    minStep=Min(minStep,step);
+                    if (!float.IsFinite(step) || step<1) throw new InvalidDataException($"万仞：第 {i} 剑出击后第 {local} 帧停在靶旁");
+                }
+                if (local<Rush) continue;
+                if (blade.Opacity!=1) throw new InvalidDataException($"万仞：第 {i} 剑第 {local} 帧在穿斩或返航中淡出");
+                float spin=Abs(MathHelper.WrapAngle(blade.Angle-prev.Angle));
+                maxSpin=Max(maxSpin,spin);
+                if (spin>.4f) throw new InvalidDataException($"万仞：第 {i} 剑第 {local} 帧转角跳变 {spin}");
+                if (local>ReturnStart && (step<.1f || step>55 || local==PairLength-1 && V.Distance(blade.Center,run.Wing(i).Center)>6))
+                    throw new InvalidDataException($"万仞：第 {i} 剑第 {local} 帧归翼异常，位移 {step}");
+                if (local>PairLength-3) continue;
+                foreach (var (a,b) in new[]{(prev.Center-trail[2].Center,blade.Center-prev.Center),(prev.Tip-trail[2].Tip,blade.Tip-prev.Tip)})
+                {
+                    float bend=Acos(Math.Clamp(V.Dot(V.Normalize(a),V.Normalize(b)),-1,1));
+                    maxBend=Max(maxBend,bend);
+                    if (!float.IsFinite(bend) || bend>1) throw new InvalidDataException($"万仞：第 {i} 剑第 {local} 帧轨迹急折 {bend}，{a} → {b}");
+                }
+            }
+            foreach (var hit in run.Hits)
+            {
+                if (hit.Birth!=t || hit.Form!=SwordForm.Weave) continue;
+                int i=hit.Seed%Count;
+                // 检查真实剑尖从哪一侧切入，不能只转刀面却让全部剑从同一边冲进来。
+                var from=run.Blades[i][Cross/2].Tip-Aim;
+                bearings.Add(Atan2(from.Y,from.X));
+                if (run.Age!=i*LaunchGap+Rush+Cross+hits[i]*Second || hits[i]>=2)
+                    throw new InvalidDataException($"万仞：第 {i} 剑双斩时序错误");
+                if (hits[i]++==0) first[i]=hit.Axis;
+                else if (Abs(V.Dot(first[i],hit.Axis))>.85f) throw new InvalidDataException($"万仞：第 {i} 剑未换角度");
+            }
+        }
+        if (hits.Any(n=>n!=2)) throw new InvalidDataException("万仞：逐剑双斩缺刀");
+        bearings.Sort();
+        bearings.Add(bearings[0]+Tau);
+        float gap=bearings.Zip(bearings.Skip(1),(a,b)=>b-a).Max();
+        if (gap>PI/2) throw new InvalidDataException($"万仞：围斩有 {gap*180/PI:F1}° 的空区");
+        Console.WriteLine($"万仞：围斩 20 刀，命中前剑尖来向最大空区 {gap*180/PI:F1}°。");
+        Console.WriteLine($"万仞：逐剑双斩通过，静止靶出击中最小位移 {minStep:F1} px/帧，剑心与剑尖最大折角 {maxBend*180/PI:F1}°，剑身最大转角 {maxSpin*180/PI:F1}°。");
+    }
+
+    static void CheckRecall()
+    {
+        foreach (int cancel in new[]{Rush+Cross, Rush+2*Cross+1, ReturnStart+1, ReturnStart+ReturnTicks/2})
+        {
+            var run=new SwordDance(Height);
+            for (int t=0;t<WeavePeriod+cancel;++t) run.Advance(Ground,1,false,Aim);
+            for (int age=0;age<=ReturnTicks;++age)
+            {
+                var last=run.WorldBlade(0);
+                run.Advance(Ground+V.UnitX*age,1,false,null);
+                var blade=run.WorldBlade(0);
+                if (blade.Opacity!=1 || V.Distance(last.Center,blade.Center)>65 || age==ReturnTicks && blade!=run.Wing(0))
+                    throw new InvalidDataException($"万仞：第 {cancel} 帧失去目标，归翼第 {age} 帧跳变");
+            }
+        }
+        // 半途失去目标也要从当前位置回飞；已经在归翼的剑不能重启一条新弧。
+        foreach (int cancel in new[]{Burst+1,Settle+1,CourtHome+ReturnTicks/2})
+        {
+            var run=new SwordDance(Height);
+            for (int t=0;t<CourtPeriod+cancel;++t) run.Advance(Ground,1,false,Aim);
+            int left=ReturnTicks-Math.Max(0,cancel-CourtHome-1);
+            for (int tick=1;tick<=left;++tick)
+            {
+                V player=Ground+V.UnitX*tick;
+                run.Advance(player,1,false,null);
+                for (int i=0;i<Count;++i)
+                {
+                    var blade=run.WorldBlade(i);
+                    bool docked=blade==run.Wing(i);
+                    if (blade.Opacity!=1 || docked!=(tick==left))
+                        throw new InvalidDataException($"万仞：开阵第 {cancel} 帧失去目标，第 {i} 剑未沿原弧归翼");
+                }
+            }
+        }
+    }
+
+    static void CheckTracking()
+    {
+        // 靶逐拍瞬移，阵脚跟靶。已打出的剑锋、裂痕和冲击点不再随靶平移。
+        var still = new SwordDance(Height);
+        var warp = new SwordDance(Height);
+        foreach (int facing in new[]{1,-1})
+        {
+            still.Advance(Ground,facing,false,null);
+            for (int i=0; i<Count; ++i)
+            {
+                var sword=still.WorldBlade(i);
+                if ((sword.Center.X-Ground.X)*facing>=0 || sword.Axis.X*facing>=0)
+                    throw new InvalidDataException($"万仞：朝向 {facing} 时剑 {i} 在身前");
+            }
+        }
+        still = new(Height);
+        var locked=new V[Seams+1];
+        V plunge=default;
+        for (int t=0; t<CourtPeriod+CourtLength; ++t)
+        {
+            int age = t-CourtPeriod;
+            V jump = age<=0 ? V.Zero : new V((age%2==0 ? -1 : 1)*1600,age%5*153);
+            still.Advance(Ground,1,false,Aim);
+            warp.Advance(Ground,1,false,Aim+jump);
+            if (age<0) continue;
+            if (warp.Form!=SwordForm.Court || warp.Board[0].Opacity!=0) throw new InvalidDataException("万仞：地面剑阵状态异常");
+            if (age==Plant) plunge=Aim+jump;
+            if (age>=Plant && warp.PlungePoint!=plunge) throw new InvalidDataException("万仞：贯穿余波随靶偏移");
+            V offset=age<Plant ? jump : V.Lerp(plunge-Aim,jump,Ease(Burst,Settle,age));
+            for (int i=0; i<Count; ++i)
+                if (age>=Drop && age<=CourtHome && warp.ActiveCut(i)<0 && V.Distance(warp.WorldBlade(i).Tip,still.WorldBlade(i).Tip+offset)>.01f)
+                    throw new InvalidDataException($"万仞：第 {i} 剑在瞬移第 {age} 帧掉队");
+            for (int j=0;j<=Seams;++j)
+            {
+                var cut=Cut(j);
+                int f=age-Slice-cut.Beat;
+                if (f<Contact) continue;
+                V d=Along(cut,j);
+                if (f==Contact) locked[j]=Aim+jump+Normal(d)*cut.Offset;
+                if (warp.CutPoint(j)!=locked[j]) throw new InvalidDataException($"万仞：第 {j} 道斩痕随靶平移");
+                if (f>OpenCut && f<=TurnStart && V.Distance(warp.WorldBlade(cut.Blade).Center-locked[j],
+                    still.WorldBlade(cut.Blade).Center-still.CutPoint(j))>.01f)
+                    throw new InvalidDataException($"万仞：第 {j} 刀惯性段被移动阵位拉回");
+                if (f<=OpenCut && (warp.ActiveCut(cut.Blade)!=j ||
+                    V.Distance(warp.WorldBlade(cut.Blade).Tip,locked[j]+d*((2*CutProgress(f)-1)*cut.Reach))>.01f))
+                    throw new InvalidDataException($"万仞：第 {j} 剑未追到目标或剑锋离开裂口");
+            }
+        }
+        for (int t=0; t<WeavePeriod*2; ++t) warp.Advance(Ground,1,false,null);
+        if (warp.Form!=SwordForm.Wings || warp.Hits.Count!=0) throw new InvalidDataException("万仞：失去目标未收剑");
+        warp.Advance(Ground,1,false,Aim);
+        if (warp.Form!=SwordForm.Court) throw new InvalidDataException("万仞：失去目标重置了冷却");
+        for (int t=0; t<CourtLength+WeaveLength; ++t) warp.Advance(Ground,1,false,Aim);
+        if (warp.Form!=SwordForm.Rain) throw new InvalidDataException("万仞：空闲时囤积穿斩");
+    }
+}

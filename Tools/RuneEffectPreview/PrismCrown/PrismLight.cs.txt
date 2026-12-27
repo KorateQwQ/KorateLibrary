@@ -1,0 +1,332 @@
+using Vertex = Microsoft.Xna.Framework.Graphics.VertexPositionColorTexture;
+
+// 光瞳随盘面旋转，光束和追踪弹只从镜心出射。
+readonly record struct LightLens(V Center, float Radius, float Aspect, float Tilt, float Spin)
+{
+    public int Sides { get; init; }
+    public int Ports => Sides==5 ? 5 : 3;
+    public V X => new V(Cos(Tilt), Sin(Tilt)) * (Radius * Aspect);
+    public V Y => new V(-Sin(Tilt), Cos(Tilt)) * Radius;
+    public V At(float angle) => X * Cos(angle) + Y * Sin(angle);
+    public V Port(int i) => Center + At(Spin - PI/2 + Tau*i/Ports) * (Sides==3 ? TriangleOrbit : PortDistance);
+    static float TriangleOrbit => .37f;
+    static float PortDistance => .465f;
+}
+
+// 光学元件在同一张透明图集上。用细分条带弯曲羽面，投影镜面时保持盘内旋转与外倾相互独立。
+sealed partial class PrismLight : IDisposable
+{
+    readonly BasicEffect material;
+    readonly V texel;
+    readonly Vertex[] vertices = new Vertex[65536];
+    int count;
+
+    static Rectangle Upper => new(0,0,800,448);
+    static Rectangle Lower => new(0,448,800,384);
+    static Rectangle Filaments => new(0,832,800,704);
+    static Rectangle Glass => new(800,0,512,512);
+    static Rectangle Rim => new(1312,0,512,512);
+    static Rectangle Socket => new(800,512,192,192);
+    static Rectangle Facet => new(1024,528,96,128);
+    static Rectangle Glint => new(1152,512,192,192);
+    static Rectangle Haze => new(1344,512,256,256);
+    static Rectangle Profile => new(1604,512,56,128);
+    static Rectangle Needle => new(1664,512,384,96);
+    static Rectangle Spectrum => new(1540,832,56,256);
+    static C Ice => new(166,249,255);
+    static C Blue => new(44,172,255);
+    static C Iris => new(123,132,255);
+    static C Pearl => new(237,255,255);
+    static C Shine(C color, float alpha) => new(new Vector4(color.ToVector3() * Sat(alpha), 0));
+    static V Dir(float a) => new(Cos(a), Sin(a));
+    static V Normal(V d) => new(-d.Y,d.X);
+    static V Rotate(V v, float a) => Dir(a)*v.X + Normal(Dir(a))*v.Y;
+    internal static float Sat(float v) => Math.Clamp(v,0,1);
+    internal static float Ease(float a, float b, float t) => MathHelper.SmoothStep(0,1,Sat((t-a)/(b-a)));
+    internal static float Rand(int id)
+    {
+        uint n = (uint)id + 0x931be7;
+        n ^= n >> 16; n *= 0x7feb352d; n ^= n >> 15; n *= 0x846ca68b; n ^= n >> 16;
+        return (n & 65535)/65536f;
+    }
+
+    public PrismLight(Texture2D atlas)
+    {
+        texel = new V(1f/atlas.Width,1f/atlas.Height);
+        // FromStream 的直通色只在载入图集时预乘一次，以免透明羽缘带白色方框。
+        var pixels = new C[atlas.Width * atlas.Height];
+        atlas.GetData(pixels);
+        C sample = pixels[atlas.Width*546+1620];
+        if (sample.A is 0 or 255 || (sample.R != 255 && sample.R != sample.A))
+            throw new InvalidDataException($"光学图集线芯采样异常：{sample}");
+        if (sample.R == 255)
+        {
+            for (int i = 0; i < pixels.Length; ++i)
+            {
+                C p = pixels[i];
+                pixels[i] = C.FromNonPremultiplied(p.R,p.G,p.B,p.A);
+            }
+            atlas.SetData(pixels);
+        }
+        material = new BasicEffect(atlas.GraphicsDevice) {
+            World = Matrix.Identity, View = Matrix.Identity, VertexColorEnabled = true,
+            TextureEnabled = true, Texture = atlas, LightingEnabled = false
+        };
+    }
+
+    public void Dispose() => material.Dispose();
+
+    public void Paint(Matrix transform)
+    {
+        if (count == 0) return;
+        GraphicsDevice device = material.GraphicsDevice;
+        var sampler = device.SamplerStates[0];
+        var texture = device.Textures[0];
+        var raster = device.RasterizerState;
+        material.World = transform;
+        material.Projection = Matrix.CreateOrthographicOffCenter(0,device.Viewport.Width,device.Viewport.Height,0,-1,1);
+        device.RasterizerState = RasterizerState.CullNone;
+        device.SamplerStates[0] = SamplerState.LinearClamp;
+        material.CurrentTechnique.Passes[0].Apply();
+        device.DrawUserPrimitives(PrimitiveType.TriangleList,vertices,0,count/3);
+        device.Textures[0] = texture;
+        device.SamplerStates[0] = sampler;
+        device.RasterizerState = raster;
+        count = 0;
+    }
+
+    void Strip(Rectangle tile, V a, V b, V c, V d, C l, C r, float u, float v)
+    {
+        // 翼面细分仍用母版坐标，只有取样范围切到原尺寸所需的图层。
+        if (tile.X == 0 || tile == Glass || tile == Rim || tile == Socket || tile == Facet)
+        {
+            int step = tile == Socket || tile == Facet || tile.X != 0 && V.DistanceSquared(a,d)<90*90 ? 8 : 4;
+            tile = new Rectangle((step==8 ? 1320 : 800)+tile.X/step,1120+tile.Y/step,tile.Width/step,tile.Height/step);
+        }
+        V uv = new V(tile.X+.5f,tile.Y+.5f)*texel;
+        V size = new V(tile.Width-1,tile.Height-1)*texel;
+        var top = new Vertex(new(a,0),l,uv + new V(size.X*u,0));
+        var end = new Vertex(new(c,0),r,uv + new V(size.X*v,size.Y));
+        vertices[count++] = top;
+        vertices[count++] = new(new(b,0),r,uv + new V(size.X*v,0));
+        vertices[count++] = end;
+        vertices[count++] = top;
+        vertices[count++] = end;
+        vertices[count++] = new(new(d,0),l,uv + new V(size.X*u,size.Y));
+    }
+
+    void Stamp(Rectangle tile, V p, V x, V y, C tint) =>
+        Strip(tile,p-x-y,p+x-y,p+x+y,p-x+y,tint,tint,0,1);
+    void Stamp(Rectangle tile, V p, float radius, C tint) =>
+        Stamp(tile,p,V.UnitX*radius,V.UnitY*radius,tint);
+    void Glow(V p, float radius, C tint, float strength) => Stamp(Haze,p,radius,Shine(tint,strength));
+    void Flash(V p, float r, float angle, C tint, float power)
+    {
+        V axis = Dir(angle)*r;
+        Stamp(Glint,p,axis,Normal(axis)*.71f,Shine(tint,power));
+    }
+    void Ray(V start, V end, float width, C tint)
+    {
+        V s = (end-start)*.5f;
+        if (s.LengthSquared()<.01f) return;
+        Stamp(Profile,start+s,s,V.Normalize(Normal(s))*width,tint);
+    }
+    void Arc(V p, V axis, V up, float angle, float span, float width, C tint)
+    {
+        int steps = (int)Ceiling(Abs(span)*Max(8, Sqrt(Max(axis.Length(),up.Length()))*2));
+        V prev = default, n = default;
+        for (int j=0; j<=steps; ++j)
+        {
+            float a = angle + span*j/steps;
+            V at = p + axis*Cos(a) + up*Sin(a);
+            V w = V.Normalize(Normal(up*Cos(a)-axis*Sin(a)))*width;
+            if (j>0) Strip(Profile,prev-n,at-w,at+w,prev+n,tint,tint,0,1);
+            prev = at; n = w;
+        }
+    }
+
+    static int WingSteps => 48;
+    static int Motes => 38;
+    static float FoldAngle => 1.18f;
+    static float WingFlex => 28;
+    static float WingOpacity => .91f;
+    static float Breaths => 4;
+    static V Shoulder => new(-17,-6);
+    static float FarFade => .49f;
+    static float FarReach => .31f;
+    static float FarLift => .48f;
+    static float SweepLift => .19f;
+    static float ShoulderLift => 48;
+    static float FeatherSpan => 752;
+    static float SpanDepth => .17f;
+    static float RootBend => .19f;
+    static float EdgeSheen => .22f;
+    static float EdgeWidth => 32;
+    static float EdgeDensity => .83f;
+    static float EdgeThread => .22f;
+    static float ThreadFilter => 2.35f;
+    static float EdgeSeparation => 114;
+    static Rectangle QuillProfile => new(Profile.X,Profile.Center.Y-24,Profile.Width,48);
+    static int QuillSteps => 24;
+    // 与 atlas.py 主羽的根、拐点和尖端同坐标；深度错开只在掠视时可见。
+    static (V bend,V tip,float width,float depth) LongFeather => (new(306,-79),new(735,-361),1,0);
+    static (V bend,V tip,float width,float depth) HighFeather => (new(278,-110),new(432,-337),.67f,-.9f);
+    static (V bend,V tip,float width,float depth) ShortFeather => (new(169,-83),new(252,-287),.45f,-1.32f);
+    static (V bend,V tip,float width,float depth) OuterFeather => (new(391,78),new(729,-52),.85f,0);
+    static (V bend,V tip,float width,float depth) LowFeather => (new(394,129),new(676,82),.55f,.59f);
+    static (V bend,V tip,float width,float depth) TailFeather => (new(211,79),new(427,236),.42f,.88f);
+    // 翼根共点，长羽先翻、下羽后随。弧深以羽长为单位，倾角为弧度。
+    static (float lead,float cant,float bow) UpperSweep => (-.1f,.28f,-.02f);
+    static (float lead,float cant,float bow) LowerSweep => (-.28f,-.25f,-.04f);
+    static (float lead,float cant,float bow) SilkSweep => (-.11f,.04f,.01f);
+
+    public void Wings(V center, float scale, float age, float cycle, float open, float side, float power)
+    {
+        V root = center + Shoulder*scale;
+        float breath = cycle*Breaths;
+        Glow(root,195*scale,Blue,.24f);
+        for (int k=0;k<2;++k)
+        {
+            bool far = k==0;
+            float turn = far ? Cos(PI*side) : -1;
+            float sweep = far && side>0 && side<1 ? Sin(PI*side) : 0;
+            float perspective = far ? 1-side*FarReach : 1;
+            float alpha = WingOpacity*(far ? 1-FarFade*side : 1);
+            V pivot = root + new V((far?18:-6)*(1-side),far ? -9*side : 0)*scale;
+            pivot.Y -= ShoulderLift*scale*sweep*sweep;
+            float fold = 1-open;
+            float length = scale * (.36f + .64f*open) * perspective;
+            float baseAngle = FoldAngle*fold - .055f*open + .06f*Sin(breath) - (far ? FarLift*side : 0) - SweepLift*sweep;
+            float flap = .063f*Sin(breath*1.5f-.34f*k) + .085f*power;
+            V Project(float x, float y, float wingAngle, (float lead,float cant,float bow) layer)
+            {
+                float f = x/FeatherSpan;
+                float wave = WingFlex*f*(Sin(breath*1.25f-f*3)-.45f*open);
+                V v = Rotate(new V(x, y*(.44f+.56f*open) + wave),wingAngle)*length;
+                // 正面展开和横飞收定均沿用原投影。过肩期间羽片沿展向弯曲，羽尖比根部晚转。
+                if (sweep == 0) return pivot + new V(v.X*turn,v.Y);
+                float yaw = PI*side + sweep*(layer.lead + RootBend*(1-2*f));
+                float bank = layer.cant*sweep;
+                float z = v.Y*Sin(bank) + layer.bow*FeatherSpan*length*4*f*(1-f)*sweep;
+                float depth = 1 + SpanDepth*sweep*Sat(f);
+                return pivot + new V(v.X*Cos(yaw)+z*Sin(yaw), v.Y*Cos(bank))/depth;
+            }
+            void Plume(Rectangle tile, int baseline, float angle, float opacity, (float lead,float cant,float bow) layer)
+            {
+                V top = default, bottom = default;
+                C last = default;
+                for (int i=0; i<=WingSteps; ++i)
+                {
+                    float u = i/(float)WingSteps, x = u*tile.Width - 32;
+                    V a = Project(x,-baseline,angle,layer), b = Project(x,tile.Height-baseline,angle,layer);
+                    float t = cycle*19/Tau + .7f - u*1.12f;
+                    float pulse = Pow(Sat(Cos(t*Tau)),8);
+                    float opacityAt = opacity * alpha * (.9f + .1f*pulse);
+                    C color = new(new Vector4((.89f+.11f*pulse)*opacityAt,opacityAt,opacityAt,opacityAt*(.98f-.14f*pulse)));
+                    if (sweep>0)
+                    {
+                        float glint = EdgeSheen*sweep*Ease(.08f,.45f,u)*Pow(Sat(1-Abs(u-side-layer.lead)*3),2);
+                        color = new C(color.ToVector4() + Shine(layer.cant<0 ? Ice : Iris,glint).ToVector4());
+                    }
+                    if (i>0) Strip(tile,top,a,b,bottom,last,color,(i-1f)/WingSteps,u);
+                    top=a; bottom=b; last=color;
+                }
+            }
+            float upperAngle = baseAngle-flap, lowerAngle = baseAngle+flap*.7f;
+            // 横截面沿原图长羽的羽轴收尖，而非复制整片翼。侧转只补半透明的冰蓝侧棱。
+            void Quill((V bend,V tip,float width,float depth) rib, bool upper)
+            {
+                var layer = upper ? UpperSweep : LowerSweep;
+                float angle = upper ? upperAngle : lowerAngle;
+                float edge = Pow(sweep,4);
+                V prev = pivot, prevN = default, prevThread = default;
+                C last = C.Transparent, lastLine = C.Transparent;
+                for (int i=1; i<=QuillSteps; ++i)
+                {
+                    float u = i/(float)QuillSteps;
+                    V p = (2*(1-u)*rib.bend + u*rib.tip)*u;
+                    V at = Project(p.X,p.Y,angle,layer);
+                    at.X += rib.depth*EdgeSeparation*length*edge*u*u;
+                    V dir = at-prev;
+                    float taper = 4*u*(1-u);
+                    float size = EdgeWidth*length*rib.width*taper*sweep;
+                    V axis = Normal(dir)/Max(.001f,dir.Length());
+                    V n = axis*size;
+                    float strength = EdgeDensity*alpha*edge*Sqrt(taper);
+                    C ink = C.Lerp(Pearl,Blue,u)*strength;
+                    // 窄于屏幕采样足迹的羽脉按覆盖率减光，避免斜线断成闪点。
+                    float thread = size*EdgeThread, footprint = Max(thread,ThreadFilter);
+                    V inner = axis*footprint;
+                    C line = Shine(Ice,strength*thread/footprint);
+                    Strip(QuillProfile,prev-prevN,at-n,at+n,prev+prevN,last,ink,0,1);
+                    Strip(Profile,prev-prevThread,at-inner,at+inner,prev+prevThread,lastLine,line,0,1);
+                    prev=at; prevN=n; prevThread=inner; last=ink; lastLine=line;
+                }
+            }
+            if (sweep>0)
+            {
+                Quill(ShortFeather,true);
+                Quill(HighFeather,true);
+                Quill(LongFeather,true);
+                Quill(TailFeather,false);
+                Quill(LowFeather,false);
+                Quill(OuterFeather,false);
+            }
+            Plume(Upper,384,upperAngle,1,UpperSweep);
+            Plume(Lower,80,lowerAngle,1,LowerSweep);
+            Plume(Filaments,384,baseAngle,.96f,SilkSweep);
+            for (int i=0;i<Motes;i++)
+            {
+                int seed = i*19 + k*3021;
+                float q = ((age*(.003f+.004f*Rand(seed))+Rand(seed+1))%1);
+                float x = 115 + 700*q;
+                float y = (Rand(seed+2)-.53f)*(260+440*q) - 36*q;
+                V at = Project(x,y,baseAngle,y<0 ? UpperSweep : LowerSweep);
+                float pulse = alpha*Sin(PI*q)*(.62f+.38f*Sin(age*.13f+seed))*open;
+                float size = (2 + 4*Rand(seed+3))*scale;
+                Glow(at,size*1.8f,Blue,.67f*pulse);
+                Stamp(Facet,at,new V(size*.63f,0),new V(size*-.42f*turn,size),Shine(Pearl,pulse));
+                if (i%6==0) Flash(at,size*4,baseAngle,Ice,pulse);
+            }
+        }
+        Glow(root,78*scale,Ice,.42f+power*.28f);
+    }
+
+    static float RimGlow => .35f;
+    static float OrbScale => .228f;
+    static float CrystalRadius => .103f;
+    public void Lens(LightLens l, float opacity, float power, float ports)
+    {
+        if (opacity <= 0 || l.Radius < 1) return;
+        V x = l.X, y = l.Y;
+        Glow(l.Center,l.Radius*1.44f,Blue,.18f*opacity);
+        if (l.Sides>0) PolygonPane(l,opacity);
+        else
+        {
+            Stamp(Glass,l.Center,x,y,C.White*opacity);
+            Stamp(Rim,l.Center,l.At(-l.Spin),l.At(PI/2-l.Spin),C.White*opacity);
+        }
+        LensArc(l,1.008f,0,Tau,1.8f,Shine(Ice,opacity*.59f));
+        int marks=l.Sides==5 ? 5 : 6;
+        for (int j=0;j<marks;++j)
+        {
+            float a = l.Spin + Tau*j/marks - PI/2;
+            V d = l.Sides>0 ? PolygonEdge(l,a-l.Spin) : l.At(a), p = l.Center + d*1.09f;
+            V unit = V.Normalize(d);
+            float r = l.Radius*CrystalRadius;
+            Glow(p,r*3,Blue,(RimGlow+.28f*power)*opacity);
+            Stamp(Facet,p,Normal(unit)*r*.71f,unit*r,C.White*opacity);
+            Flash(p,r*1.7f,a,Ice,.68f*opacity);
+        }
+        for (int j=0;j<l.Ports && ports>0;j++)
+        {
+            V port = l.Port(j);
+            Ray(l.Center,port,l.Radius*.046f,Shine(Ice,ports*opacity*.87f));
+            float size=OrbScale*(l.Sides==3 ? TriangleOrbFit : 1);
+            Stamp(Socket,port,x*size,y*size,C.White*(ports*opacity));
+            Glow(port,l.Radius*.2f,Blue,(.42f+.37f*power)*opacity*ports);
+        }
+        Stamp(Socket,l.Center,x*.16f,y*.16f,C.White*opacity);
+        Glow(l.Center,l.Radius*.33f,Ice,opacity*(.26f+.25f*power));
+    }
+}

@@ -1,4 +1,4 @@
-import { builds, catalog, compare, equipment, jobs, moonProfile, sample, samplePool, scenario, sets, stages } from './estimate.mjs';
+import { builds, catalog, compare, equipment, jobs, moonProfile, patrolModelNote, sample, samplePool, scenario, sets, stages } from './estimate.mjs';
 
 import { weapons, scenesFor } from './vanilla.mjs';
 import { meta } from './vanillaData.mjs';
@@ -171,6 +171,7 @@ function render() {
     '原版 '+meta.version.split('+')[0]+' · '+meta.runs+' 轮 × '+meta.seconds+' 秒。切换武器或轨迹会载入对应的常规属性。距离输入只调整铭牌条件。';
   document.querySelector('.base').textContent=!model.active?'未获得基质':`基质 · ${p.matrix||p.extraSlots?`+${p.matrix}% 职业 / +${p.extraSlots} 栏`:'只占一格'}`;
   const warnings=[];
+  if (right.includes('starPatrol')) warnings.push(patrolModelNote);
   if (p.key && p.distance<800 && right.includes('eagleEye')) warnings.push('当前距离不触发鹰眼。');
   if (p.key && p.distance>500 && right.includes('closeQuarters')) warnings.push('当前距离不触发蚁狮之颚。');
   if (p.key && p.job==='summon' && [vanilla,trial].some(r=>r.slots<8 || r.slots>15)) warnings.push('仆从栏超出 8～15 栏采样范围，结果含外推。');

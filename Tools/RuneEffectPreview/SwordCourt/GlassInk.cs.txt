@@ -1,0 +1,195 @@
+using Vertex = Microsoft.Xna.Framework.Graphics.VertexPositionColorTexture;
+using static SwordDance;
+
+// 一张图集、预乘 Alpha。光的 RGB 可独立于覆盖率；剑脊和裂口的珠母层必须能挡住后面的光。
+sealed partial class GlassInk : IDisposable
+{
+    static Rectangle Glass => new(0,200,512,80);
+    static Rectangle Needle => new(0,288,512,48);
+    static Rectangle Spectrum => new(0,344,512,64);
+    static Rectangle Silk => new(0,416,512,88);
+    static Rectangle Halo => new(520,0,256,256);
+    static Rectangle Star => new(784,0,224,224);
+    static Rectangle Fog => new(520,264,32,128);
+    static Rectangle Fringe => new(560,264,32,128);
+    static Rectangle Core => new(600,264,32,128);
+    static Rectangle Chip => new(640,264,64,40);
+    static Rectangle Blade(float length) => length < 88 ? new(320,136,76,19) :
+        length < 147 ? new(200,136,112,28) : length < 300 ? new(0,136,192,48) : new(0,0,512,128);
+    static C White => new(249,253,255);
+    static C Frost => new(141,213,255);
+    static C Iris => new(63,117,255);
+    static C Rose => new(255,155,191);
+    static C Amber => new(255,195,139);
+    static C Cyan => new(102,238,255);
+    static C Night => new(16,23,54);
+    static C Steel => new(226,242,255);
+    static float GlintGain => .61f;
+    static float PrismGain => .43f;
+    static float SteelBloom => .17f;
+    static float Shade => .45f;
+    static float EdgeLight => .68f;
+    static float ChipSize => 10;
+    static C Tint(int j) => (j%5) switch { 0 => Frost, 1 => Rose, 2 => Cyan, 3 => Amber, _ => Iris };
+    static C Add(C tint,float power) => new(new Vector4(tint.ToVector3()*Math.Clamp(power,0,1),0));
+    readonly Vertex[] vertices = new Vertex[32768];
+    readonly BasicEffect shader;
+    readonly Texture2D atlas;
+    readonly V pixel;
+    int used;
+
+    // 输入与正式 XNA 资产相同，使用已预乘纹理。预览 PNG 的转换在宿主内完成。
+    public GlassInk(Texture2D texture)
+    {
+        atlas = texture;
+        pixel = new V(1f/texture.Width,1f/texture.Height);
+        shader = new BasicEffect(texture.GraphicsDevice) {
+            View = Matrix.Identity, LightingEnabled = false, VertexColorEnabled = true,
+            TextureEnabled = true, Texture = texture
+        };
+    }
+    public void Dispose() => shader.Dispose();
+    public void Paint(Matrix world) => Paint(world,atlas);
+    void Paint(Matrix world, Texture2D image)
+    {
+        if (used == 0) return;
+        var device = shader.GraphicsDevice;
+        var state = (device.Textures[0],device.SamplerStates[0],device.BlendState,device.RasterizerState,device.DepthStencilState);
+        shader.Texture = image;
+        shader.World = world;
+        shader.Projection = Matrix.CreateOrthographicOffCenter(0,device.Viewport.Width,device.Viewport.Height,0,-1,1);
+        device.SamplerStates[0] = image == atlas ? SamplerState.LinearClamp : SamplerState.PointClamp;
+        device.BlendState = BlendState.AlphaBlend;
+        device.RasterizerState = RasterizerState.CullNone;
+        device.DepthStencilState = DepthStencilState.None;
+        shader.CurrentTechnique.Passes[0].Apply();
+        device.DrawUserPrimitives(PrimitiveType.TriangleList,vertices,0,used/3);
+        (device.Textures[0],device.SamplerStates[0],device.BlendState,device.RasterizerState,device.DepthStencilState) = state;
+        used = 0;
+    }
+
+    void Quad(Rectangle tile, V a, V b, V c, V d, C left, C right, float u0 = 0, float u1 = 1)
+    {
+        V lo = new V(tile.Left+.5f,tile.Top+.5f)*pixel;
+        V hi = new V(tile.Right-.5f,tile.Bottom-.5f)*pixel;
+        (lo.X,hi.X) = (MathHelper.Lerp(lo.X,hi.X,u0),MathHelper.Lerp(lo.X,hi.X,u1));
+        var first = new Vertex(new(a,0),left,lo);
+        var last = new Vertex(new(c,0),right,hi);
+        vertices[used++] = first;
+        vertices[used++] = new(new(b,0),right,new(hi.X,lo.Y));
+        vertices[used++] = last;
+        vertices[used++] = first;
+        vertices[used++] = last;
+        vertices[used++] = new(new(d,0),left,new(lo.X,hi.Y));
+    }
+    void Stamp(Rectangle r, V p, V x, V y, C tint) => Quad(r,p-x-y,p+x-y,p+x+y,p-x+y,tint,tint);
+    void Stamp(Rectangle r, V p, V axis, float length, float width, C tint) =>
+        Stamp(r,p,axis*(length*.5f),Normal(axis)*width,tint);
+    void Glow(V p, float r, C tint, float strength) => Stamp(Halo,p,V.UnitX*r,V.UnitY*r,Add(tint,strength));
+    void Flare(V p, float r, C tint, float intensity, float angle)
+    {
+        V axis = Unit(angle);
+        Glow(p,r*1.6f,tint,intensity*.32f);
+        Stamp(Star,p,axis*(r*1.38f),Normal(axis)*r,Add(White,intensity));
+        Stamp(Needle,p,axis,r*4.2f,1.8f,Add(tint,intensity*.68f));
+        Stamp(Needle,p,Normal(axis),r*1.6f,1.24f,Add(White,intensity*.71f));
+    }
+
+    // 复用上一段的两顶点，弯曲、缩窄时没有分段叠亮或裂缝。末端不足一像素时改降覆盖。
+    void Ribbon(ReadOnlySpan<V> path, Rectangle profile, float width, C tint, bool tail, float offset = 0, bool joined = false)
+    {
+        V l = default, r = default;
+        C old = default;
+        for (int i=0; i<path.Length; ++i)
+        {
+            float u = (float)i/(path.Length-1);
+            V tangent = path[Math.Min(i+1,path.Length-1)]-path[Math.Max(i-1,0)];
+            V n = Normal(tangent)/Max(.001f,tangent.Length());
+            float fade = tail ? (1-u)*(.32f+.68f*Ease(0,.15f,u)) : Sin(PI*u);
+            if (joined) fade = .42f+.58f*fade;
+            float w = width*(tail ? (1-u*u)*(.14f+.86f*Ease(0,.22f,u)) : .24f+.76f*fade);
+            C color = tint*(Math.Max(0,fade)*Math.Min(1,w));
+            V p = path[i]+n*offset;
+            V edge = n*Max(1,w);
+            if (i>0) Quad(profile,l,p-edge,p+edge,r,old,color);
+            l = p-edge; r = p+edge; old = color;
+        }
+    }
+
+    void Arc(V center, V x, V y, float start, float span, float width, C tint, bool joined = false)
+    {
+        Span<V> path = stackalloc V[39];
+        for (int i=0; i<path.Length; ++i)
+        {
+            float a = start+span*i/(path.Length-1);
+            path[i] = center+x*Cos(a)+y*Sin(a);
+        }
+        Ribbon(path,Core,width,tint,false,joined:joined);
+    }
+
+    void Sword(SwordPose sword, float phase, float exposure)
+    {
+        float size = sword.Length, a = sword.Opacity*exposure;
+        if (a <= 0) return;
+        V d = sword.Axis, p = sword.Center;
+        V guard = sword.Guard;
+        // 窄暗衬保证亮背景也能看清两片刃面，不随热区一起漂白。
+        Stamp(Needle,p,d,size*1.45f,size*.12f,Night*(Shade*a));
+        Stamp(Needle,p,d,size*1.52f,size*.18f,Add(Iris,SteelBloom*a));
+        Stamp(Blade(size),p,d,size,size*.139f,Steel*a);
+        // 剑面滞留冷暗面，只让一小段移动高光漂白。护手和剑尖依次闪亮。
+        float sweep = .5f-.5f*Cos(phase);
+        V highlight = guard+d*(size*.77f*sweep);
+        V n = Normal(d);
+        float edgeLength = size*(.24f+.34f*Sin(PI*sweep));
+        Stamp(Spectrum,highlight+n*1.6f,d,edgeLength,size*.094f,Add(White,PrismGain*a));
+        Stamp(Needle,highlight-n*2.5f,d,size*.38f,2.1f,Add(White,EdgeLight*a));
+        Stamp(Needle,highlight+n*4.1f,d,size*.23f,1.45f,Add(Cyan,EdgeLight*a));
+        Glow(guard,13,Frost,SteelBloom*a);
+        float bright = Pow(Max(0,Cos(phase*2)),9)*GlintGain*a;
+        if (bright > .04f) Flare(highlight,size*.19f,Frost,bright,0);
+    }
+
+    void Wake(SwordTrail trail, V origin, float width, float strength)
+    {
+        int n = Math.Min(trail.Count,10);
+        if (n < 2 || strength <= 0) return;
+        Span<V> line = stackalloc V[(n-1)*3+1];
+        for (int i=0; i<n-1; ++i)
+        for (int k=0; k<3; ++k)
+            line[i*3+k] = origin+V.CatmullRom(trail[Math.Max(0,i-1)].Center,trail[i].Center,trail[i+1].Center,
+                trail[Math.Min(n-1,i+2)].Center,k/3f);
+        line[^1] = origin+trail[n-1].Center;
+        // 急停反向时在转折点截断内边，防止笔刷翻折出矩形亮块。
+        for (int i=1; i<line.Length-1; ++i)
+        {
+            V a = line[i]-line[i-1], b = line[i+1]-line[i];
+            if (V.Dot(a,b)>=0) continue;
+            line = line[..(i+1)];
+            break;
+        }
+        if (line.Length<3) return;
+        width *= Ease(0,38,V.Distance(line[0],line[line.Length/2]));
+        Ribbon(line,Fog,width*2.67f,Add(Iris,.26f*strength),true);
+        Ribbon(line,Fringe,width*1.17f,Add(White,.55f*strength),true);
+        Ribbon(line,Core,width*.29f,Add(White,.84f*strength),true);
+        Ribbon(line,Core,1.05f,Add(Frost,.73f*strength),true,width*.78f);
+    }
+
+    void Splinters(V p, int seed, float age, int count, float speed, float life, float power)
+    {
+        for (int j=0; j<count; ++j)
+        {
+            int id = seed*7919+j*19;
+            float u = age/(life*(.52f+.48f*Hash(id)));
+            if (u<0 || u>=1) continue;
+            V d = Unit(j*2.4f+Hash(id+1)*1.1f);
+            float v = speed*(.36f+.83f*Hash(id+2));
+            V pos = p+d*(age*v*(1-u*.47f))+V.UnitY*(age*age*.067f);
+            float size = (3+Hash(id+3)*ChipSize)*(1-u*.43f);
+            float opacity = (1-u*u)*power;
+            Stamp(Needle,pos-d*Min(v*age,v*2)*.5f,d,Min(v*age,v*2)+3,1.95f,Add(Tint(j),opacity));
+            Stamp(Chip,pos,Unit(Atan2(d.Y,d.X)+age*(Hash(id+4)-.5f)*.29f),size,size*.25f,Add(White,opacity));
+        }
+    }
+}

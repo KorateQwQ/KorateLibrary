@@ -5,9 +5,9 @@
   "angleUnit": "degreesClockwise",
   "drawOrder": ["upper", "lower", "middle", "hub"],
   "parts": {
-    "upper": { "frame": "long", "offset": [0, -4], "scale": 1.0 },
-    "middle": { "frame": "short", "offset": [0, 0], "scale": 1.0 },
-    "lower": { "frame": "long", "offset": [0, 4], "scale": 0.81 },
+    "upper": { "frame": "upper", "offset": [0, -4], "scale": 1.0 },
+    "middle": { "frame": "middle", "offset": [0, 0], "scale": 1.0 },
+    "lower": { "frame": "lower", "offset": [0, 4], "scale": 1.0 },
     "hub": { "frame": "hub", "offset": [0, 0], "scale": 1.0 }
   },
   "poses": {

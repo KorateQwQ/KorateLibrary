@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="512" viewBox="0 0 1024 512">
+  <defs>
+    <linearGradient id="ice" x2="0" y2="1">
+      <stop stop-color="#f8ffff"/><stop offset=".16" stop-color="#d6edff"/>
+      <stop offset=".49" stop-color="#8ebcff" stop-opacity=".87"/>
+      <stop offset=".83" stop-color="#758adb" stop-opacity=".47"/>
+      <stop offset="1" stop-color="#97ddff" stop-opacity=".16"/>
+    </linearGradient>
+    <linearGradient id="film">
+      <stop stop-color="#b4d9ff" stop-opacity="0"/><stop offset=".31" stop-color="#a4faff"/>
+      <stop offset=".50" stop-color="#bbacff"/><stop offset=".64" stop-color="#ffcede"/>
+      <stop offset=".76" stop-color="#ffe6b0"/><stop offset=".88" stop-color="#7df4ff"/>
+      <stop offset="1" stop-color="#f8faff"/>
+    </linearGradient>
+  </defs>
+  <!-- U=0 只留一尖；U 接近 1 时刀面最宽，最后沿握柄方向削一道斜口。 -->
+  <path fill="url(#ice)" d="M2 12H1021Q983 38 945 140Q870 107 704 87L803 94Q684 70 492 52L588 57Q384 30 2 12Z"/>
+  <path fill="#dffaff" opacity=".74" d="M48 12H1010Q833 19 722 45L794 25Q587 39 48 12Z"/>
+  <path fill="#91cbff" opacity=".75" d="M470 54Q792 78 927 141Q807 90 470 54Z"/>
+  <path fill="#f7ffff" opacity=".86" d="M617 55L948 22L857 46Z"/>
+  <g transform="translate(0 168)" fill="#ffffff">
+    <path d="M1 12Q540 11 747 6L716 9L1022 11Q959 14 854 34L918 19Q818 22 679 26L736 19Z"/>
+    <path d="M324 12Q627 6 785 5Q633 9 324 12M795 41Q974 12 1014 15Q954 17 795 41"/>
+  </g>
+  <!-- 只用沿刃方向的折光切面，不附加装饰纹样。 -->
+  <g transform="translate(0 336)" fill="url(#film)">
+    <path d="M173 19L983 19L797 50L826 38L680 47Z"/>
+    <path d="M383 37L907 76L950 112L799 76L858 78Z"/>
+    <path d="M607 73L863 110L949 137L837 110Z"/>
+    <path fill="#ffffff" d="M698 71L934 46L878 56Z M842 101L982 36L955 60Z"/>
+  </g>
+</svg>

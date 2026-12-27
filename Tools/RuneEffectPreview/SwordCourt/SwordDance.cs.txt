@@ -1,0 +1,415 @@
+// 只接收本拍的角色与锁定点。脚下剑读取已有的飞行状态，不参与剑数、出击或移动判定。
+enum SwordForm { Wings, Rain, Weave, Court, Recall }
+
+readonly record struct SwordPose(V Center, float Angle, float Length, float Opacity, float Wake = 0)
+{
+    public V Axis => SwordDance.Unit(Angle);
+    public V Tip => Center + Axis * (.49f * Length);
+    public V Guard => Center - Axis * (.287f * Length);
+    public static SwordPose Blend(SwordPose a, SwordPose b, float u) => new(V.Lerp(a.Center, b.Center, u),
+        a.Angle + MathHelper.WrapAngle(b.Angle - a.Angle) * u, MathHelper.Lerp(a.Length, b.Length, u),
+        MathHelper.Lerp(a.Opacity, b.Opacity, u), MathHelper.Lerp(a.Wake, b.Wake, u));
+}
+
+// 剑身及运动历史都存世界坐标。转招和画外换道时重置，不把旧尾迹拉到新起点。
+sealed class SwordTrail
+{
+    readonly SwordPose[] poses = new SwordPose[16];
+    public int Count { get; private set; }
+    public SwordPose this[int age] => poses[age];
+    public void Push(SwordPose pose, bool restart)
+    {
+        Count = restart ? 1 : Math.Min(poses.Length, Count + 1);
+        Array.Copy(poses, 0, poses, 1, Count - 1);
+        poses[0] = pose;
+    }
+}
+
+readonly record struct SwordImpact(V Point, V Axis, int Birth, int Seed, SwordForm Form);
+
+// 剑与刀面共用一条投影椭圆。内侧短刀只做衬托，让相邻两记长刀之间有可辨认的空隙。
+readonly record struct Sweep(V Contact, V Tangent, int Seed)
+{
+    public bool Lead => (Seed&1)==0;
+    public V Outward => SwordDance.Normal(Tangent)*(Lead ? 1 : -1);
+    static float Span => 183;
+    static float Depth => 155;
+    static float Curl => .27f;
+    static float Minor => .86f;
+    float Scale => (Lead ? 1 : Minor)*(.93f+.14f*SwordDance.Hash(Seed%SwordDance.Count+54));
+    public V Point(float angle) => Contact + (Tangent*(Span*Sin(angle))+Outward*(Depth*(Cos(angle)-1)))*Scale;
+    public V Radial(float angle) => Tangent*Sin(angle)+Outward*Cos(angle);
+    static float SwingBias => .26f;
+
+    // 两端保留切向速度，命中前后共用一条连续曲线，不停剑、不等下一把。
+    public static float Angle(float age)
+    {
+        float u=Math.Clamp(age/SwordDance.Cross,-1,1);
+        return (PI/2+Curl)*u*(1+SwingBias*(1-Abs(u)));
+    }
+}
+
+sealed partial class SwordDance(float screenHeight)
+{
+    public static int Count => 10;
+    public static int WeavePeriod => 5 * 60;
+    public static int CourtPeriod => 10 * 60;
+    public static int RainGap => 5;
+    static int Interval => Count*RainGap;
+    public static int Rise => 9;
+    public static int Fall => Rise + 1;
+    public static int Pierce => Fall + 8;
+    public static int Through => Pierce + 16;
+    public static int Rejoin => Through + 1;
+    public static int Dock => Rejoin + 10;
+    public static int LaunchGap => 7;
+    public static int Rush => 10;
+    public static int Cross => 7;
+    static int SwingLength => 2*Cross;
+    static int TurnTicks => 9;
+    public static int Second => SwingLength+TurnTicks;
+    public static int ReturnStart => Rush+Second+SwingLength;
+    public static int ReturnTicks => 20;
+    public static int PairLength => ReturnStart+ReturnTicks;
+    static int Sheathe => 18;
+    public static int WeaveLength => (Count-1)*LaunchGap+PairLength;
+    public static int EchoLife => 21;
+    static int RideFade => 9;
+    static float RideLength => 128;
+    static float Sole => 25;
+    static float Clearance => 166;
+    static float RainSlope => .24f;
+    static V HitSpread => new(70,32);
+    static float TiltLimit => .21f;
+    static float ClimbFlick => 48;
+    static float DiveScale => 1.12f;
+    static float CutOffset => 27;
+    static float SwingBias => .32f;
+    // 相对玩家到目标的方向，指定各剑第一刀外锋所在的方位，而不是在同一侧抖动发射角。
+    // 相隔三把的首刀与回刀几乎同时命中，刻意将它们错到目标的不同侧。
+    static ReadOnlySpan<int> RimDegrees => [-36, 84, 12, 143, -88, -46, -137, 30, 52, -18];
+    static float RimJitter => .10f;
+    static float ReturnAngle => .70f;
+    static float TurnVariation => .13f;
+    static float RushBow => 72;
+    static float FlankBow => 156;
+    static float ReturnBow => 42;
+    static float AlignAt => .66f;
+    static float FloatSpeed => .058f;
+    // 外侧主羽和内侧覆羽交错共用一边的肩根，剑尖之间留出扇形负空间。
+    static float BladeLength(int row) => row switch { 0 => 119, 1 => 135, 2 => 115, 3 => 93, _ => 72 };
+    static float Incline(int row) => row switch { 0 => -1.01f, 1 => -.68f, 2 => -.414f, 3 => -.17f, _ => .065f };
+    static V Root(int row) => row switch { 0 => new(26,-29), 1 => new(44,-28), 2 => new(57,-21),
+        3 => new(55,-12), _ => new(44,-3) };
+    static V CovertRoot(int row) => new(11+Sin(row*PI/4)*10,-18+row*5.6f);
+    static float CovertScale => .61f;
+    static float CovertAngle => .113f;
+
+    public static V Unit(float angle) => new(Cos(angle), Sin(angle));
+    public static V Normal(V axis) => new(-axis.Y, axis.X);
+    public static float Ease(float a, float b, float t) => MathHelper.SmoothStep(0, 1, Math.Clamp((t-a)/(b-a), 0, 1));
+    public static float Window(float a, float b, float c, float d, float t) => Ease(a,b,t) * (1-Ease(c,d,t));
+    public static float Hash(int seed)
+    {
+        uint n = (uint)seed * 0x9e3779b9u + 0x524fd3u;
+        n ^= n >> 16; n *= 0x7feb352d; n ^= n >> 15;
+        return (n & 65535) / 65536f;
+    }
+
+    public int Tick { get; private set; } = -1;
+    public int Age => Tick - started;
+    public SwordForm Form { get; private set; }
+    public V Player { get; private set; }
+    public int Back { get; private set; } = -1;
+    public V Target { get; private set; }
+    public V Origin => Form == SwordForm.Court ? Target : V.Zero;
+    public SwordPose WorldBlade(int i) => Blades[i][0];
+    public SwordTrail[] Blades { get; } = Enumerable.Range(0, Count).Select(_ => new SwordTrail()).ToArray();
+    public SwordTrail Board { get; } = new();
+    public List<SwordImpact> Hits { get; } = new();
+    readonly SwordPose[] entry = new SwordPose[Count];
+    readonly Sweep[] struck = new Sweep[Count];
+    readonly float[] aimAngle = new float[Count];
+    readonly float[] attackAngle = new float[Count];
+    readonly SwordPose[] launch = new SwordPose[Count];
+    readonly record struct HomeArc(SwordPose Start,V Velocity,float Spin,float Heading,V Bow,int Tick);
+    readonly HomeArc?[] returning = new HomeArc?[Count];
+    bool recallingFlight;
+    int started, nextWeave, nextCourt, duration, previousWaveGap;
+    float air;
+
+    void Begin(SwordForm form)
+    {
+        recallingFlight = form==SwordForm.Recall && Form is SwordForm.Weave or SwordForm.Court;
+        for (int i=0; i<Count; ++i)
+        {
+            SwordPose previous = Blades[i].Count > 0 ? Blades[i][0] : Wing(i);
+            // 转招也不能把已刺出的剑从屏幕下方反向牵回。归翼中的剑保留已有显形进度。
+            if (Form==SwordForm.Rain)
+            {
+                int age = RainAge(i,Age-1);
+                if (age>=0 && age<Rejoin) previous=Wing(i) with { Opacity=0 };
+            }
+            // 中途失去目标时，已在返航的剑沿用原弧，仍在出击的剑从当前速度转入返航。
+            if (!recallingFlight) returning[i]=null;
+            else if (Form==SwordForm.Court ? returning[i] is null : LocalAge(i)>1 && LocalAge(i)<=ReturnStart+1)
+                BeginReturn(i);
+            entry[i] = previous with { Wake = 0 };
+        }
+        previousWaveGap = 0;
+        started = Tick;
+        Form = form;
+        duration = form switch { SwordForm.Court => CourtLength, SwordForm.Weave => WeaveLength,
+            SwordForm.Recall => recallingFlight ? ReturnTicks : Sheathe, _ => 0 };
+    }
+
+    void Schedule(bool attacking)
+    {
+        if (!attacking)
+        {
+            if (Form == SwordForm.Recall && Age >= duration) Begin(SwordForm.Wings);
+            if (Form is not (SwordForm.Wings or SwordForm.Recall)) Begin(SwordForm.Recall);
+            return;
+        }
+        if (recallingFlight && Age<duration) return;
+        if (nextCourt == 0)
+        {
+            nextWeave = Tick + WeavePeriod;
+            nextCourt = Tick + CourtPeriod;
+        }
+        if (Form==SwordForm.Court && Age<duration) return;
+        if (Form==SwordForm.Weave && Age<duration)
+        {
+            // 长剑阵后的补穿斩：下轮到期但首剑未归翼时先排队，冷却仍从到期拍算。
+            if (Tick>=nextWeave && Tick<nextCourt && Age>=PairLength)
+            {
+                previousWaveGap=Age;
+                started=Tick;
+                nextWeave+=WeavePeriod;
+            }
+            return;
+        }
+        // 同拍到期先开阵，穿斩保留在队列。下次仍按原来的五秒节拍，不因这次让位漂移。
+        // 失去目标时不清空冷却，也不积攒多次攻击。
+        if (Tick >= nextCourt) { nextCourt = Tick + CourtPeriod; Begin(SwordForm.Court); }
+        else if (Tick >= nextWeave)
+        {
+            int due = Form == SwordForm.Court && nextWeave == started ? started : Tick;
+            nextWeave = due + WeavePeriod;
+            Begin(SwordForm.Weave);
+        }
+        else if (Form != SwordForm.Rain) Begin(SwordForm.Rain);
+    }
+
+    public void Advance(V player, int facing, bool flying, V? attackTarget)
+    {
+        ++Tick;
+        V velocity = Tick == 0 ? V.Zero : player - Player;
+        Player = player;
+        Back = -facing;
+        if (attackTarget.HasValue) Target = attackTarget.Value;
+        Schedule(attackTarget.HasValue);
+        air = Math.Clamp(air + (flying ? 1 : -1)/(float)RideFade, 0, 1);
+        float lean = Math.Clamp(velocity.Y*.028f - velocity.X*.012f, -TiltLimit, TiltLimit);
+        Board.Push(new(player + new V(-5, Sole + (1-air)*9), lean, RideLength*(.75f+.25f*air), air), air <= 0);
+        for (int j=Hits.Count-1; j>=0; --j)
+            if (Tick - Hits[j].Birth >= EchoLife) Hits.RemoveAt(j);
+        if (Form==SwordForm.Court) AdvanceCourt();
+        for (int i=0; i<Count; ++i)
+        {
+            SwordPose pose = Form switch {
+                SwordForm.Rain => Rain(i), SwordForm.Weave => Weave(i), SwordForm.Court => Pillar(i),
+                SwordForm.Recall when returning[i] is HomeArc arc => FlyHome(i,arc),
+                SwordForm.Recall => Wing(i) with { Opacity=MathHelper.Lerp(entry[i].Opacity,1,Ease(0,Dock-Rejoin,Age)) },
+                _ => Wing(i)
+            };
+            var trail = Blades[i];
+            // 入场和归翼分别清历史，绝不把落剑尾巴连回玩家。
+            bool transfer = Form == SwordForm.Rain && (RainAge(i)==Fall || RainAge(i)==Rejoin) ||
+                Form==SwordForm.Court && Age==Drop;
+            trail.Push(pose, Age == 0 && previousWaveGap == 0 || transfer || trail.Count == 0);
+        }
+    }
+
+    public SwordPose Wing(int i)
+    {
+        int row = i/2;
+        bool inner = (i & 1)!=0;
+        float a = Tick * FloatSpeed - row*.62f;
+        float angle = Incline(row) + (inner ? CovertAngle : 0) + .025f*Sin(a) - air*(.063f+.015f*row);
+        if (Back < 0) angle = PI - angle;
+        float size = BladeLength(row)*(inner ? CovertScale : 1);
+        V root = Player + (inner ? CovertRoot(row) : Root(row))*new V(Back,1) + V.UnitY*(Sin(a)*2.5f - air*5);
+        return new(root + Unit(angle)*(size*.5f + Cos(a)*2.4f), angle, size, 1);
+    }
+
+    public int RainAge(int i) => RainAge(i,Age);
+    static int RainAge(int i,int elapsed)
+    {
+        int age = elapsed - i*RainGap;
+        return age < 0 ? -1 : age % Interval;
+    }
+
+    SwordPose Rain(int i)
+    {
+        int age = RainAge(i);
+        SwordPose home = Wing(i);
+        if (Age<Dock-Rejoin) home = home with { Opacity=MathHelper.Lerp(entry[i].Opacity,1,Ease(0,Dock-Rejoin,Age)) };
+        if (age < 0) return home;
+        float flight = screenHeight*.5f + Clearance;
+        float size = BladeLength(i/2)*DiveScale;
+        if (age < Fall)
+        {
+            float rise = Min(1,age/(float)Rise);
+            V lifted = home.Center + new V(Back*ClimbFlick*rise, -flight*rise*rise);
+            float turn = Ease(0, Rise*.42f, age);
+            return new(lifted, home.Angle + MathHelper.WrapAngle(-PI/2+Back*.055f-home.Angle)*turn,
+                MathHelper.Lerp(home.Length,size,turn), 1, turn);
+        }
+        if (age < Rejoin)
+        {
+            // 按该剑的起飞拍取种子。后五把下坠时已跨过整轮边界，不能直接用全队的轮次。
+            int seed = started+(Age-age)/RainGap;
+            V contact = Target + new V(Hash(seed*7)-.5f, Hash(seed*7+1)-.5f)*HitSpread;
+            float slope = ((i&1)*2-1)*RainSlope*(.22f+.78f*Hash(seed*7+2));
+            V step = new V(slope,1)*(flight/(Pierce-Fall));
+            V axis = V.Normalize(step);
+            V p = contact + step*(age-Pierce) - axis*(size*.33f);
+            if (age == Pierce) Hits.Add(new(contact, axis, Tick, seed, Form));
+            return new(p, Atan2(axis.Y,axis.X), size, 1);
+        }
+        return home with { Opacity=Ease(Rejoin,Dock,age) };
+    }
+
+    int WaveStart(int i) => Age<i*LaunchGap ? started-previousWaveGap : started;
+    public int LocalAge(int i) => Tick-WaveStart(i)-i*LaunchGap;
+    static int Side(int i) => (i&1)==0 ? 1 : -1;
+
+    Sweep Cut(int i,int pass)
+    {
+        float turn=Side(i)*(ReturnAngle+TurnVariation*(2*Hash(WaveStart(i)+i+15)-1));
+        V d=Unit(attackAngle[i]+pass*turn);
+        return new(Target+Normal(d)*(CutOffset*Side(i)),d,i+pass*Count);
+    }
+
+    public bool Windup(int i, out Sweep cut, out int age)
+    {
+        int phase=LocalAge(i)-Rush;
+        int pass=phase>=Second ? 1 : 0;
+        age=phase-pass*Second-Cross;
+        cut = Cut(i,pass);
+        return age > -Cross && age < 0;
+    }
+
+    static SwordPose Swing(Sweep cut,float age,float length)
+    {
+        float a = Sweep.Angle(age);
+        V radial = cut.Radial(a);
+        V tangent = cut.Tangent*Cos(a)-cut.Outward*Sin(a);
+        V blade = V.Normalize(radial+tangent*SwingBias);
+        // 挥动的是剑刃，不是弹头；让剑锋沿刀面外缘切过，剑柄落在弧内。
+        V p = cut.Point(a) - blade*(length*.49f);
+        return new(p,Atan2(blade.Y,blade.X),length,1);
+    }
+
+    void BeginReturn(int i)
+    {
+        var path=Blades[i];
+        var start=path[0];
+        V offset=Wing(i).Center-start.Center;
+        float heading=Atan2(offset.Y,offset.X);
+        // 刚转招或从画外换道时只有一拍历史，不能拿上一条轨迹计算回飞惯性。
+        var previous=path.Count>1 ? path[1] : start;
+        V velocity=start.Center-previous.Center;
+        V normal=Normal(Unit(heading));
+        // 从远侧切出时横向惯性与近侧相反，按出刀速度顺弯，不按剑序硬拐。
+        V bow=normal*(ReturnBow*V.Dot(normal,velocity)/Max(1,velocity.Length()));
+        returning[i]=new(start,velocity,MathHelper.WrapAngle(start.Angle-previous.Angle),heading,bow,Tick-1);
+    }
+
+    SwordPose FlyHome(int i,HomeArc arc)
+    {
+        var home=Wing(i);
+        float u=(Tick-arc.Tick)/(float)ReturnTicks;
+        if (u>=1) return home;
+        // 两端的弓高和导数都为零：接住出刀速度，最后贴合移动翼位，不回弹。
+        float bow=4*u*(1-u);
+        V center=V.Hermite(arc.Start.Center,arc.Velocity*ReturnTicks,home.Center,V.Zero,u)+arc.Bow*(bow*bow);
+        float align=Ease(AlignAt,1,u);
+        float turn=Min(1,u/AlignAt);
+        float angle=arc.Start.Angle+MathHelper.Hermite(0,arc.Spin*ReturnTicks*AlignAt,
+            MathHelper.WrapAngle(arc.Heading-arc.Start.Angle),0,turn);
+        angle+=MathHelper.WrapAngle(home.Angle-arc.Heading)*align;
+        return new(center,angle,MathHelper.Lerp(arc.Start.Length,home.Length,align),1);
+    }
+
+    SwordPose Weave(int i)
+    {
+        int t=LocalAge(i);
+        if (t>=PairLength) return Wing(i);
+        if (t>ReturnStart)
+        {
+            if (t==ReturnStart+1) BeginReturn(i);
+            return FlyHome(i,returning[i]!.Value);
+        }
+        if (t<=0)
+        {
+            // 没领到出剑拍的剑仍在玩家背上，绝不预先绕靶排队。
+            var home=Wing(i) with { Opacity=MathHelper.Lerp(entry[i].Opacity,1,Ease(0,Dock-Rejoin,Age)) };
+            if (t<0) return home;
+            returning[i]=null;
+            launch[i]=home;
+            V aim=Target-Player;
+            aimAngle[i]=Atan2(aim.Y,aim.X);
+            float rim=MathHelper.ToRadians(RimDegrees[i])+RimJitter*(2*Hash(started+i+41)-1);
+            attackAngle[i]=aimAngle[i]+rim-Side(i)*PI/2;
+            return home;
+        }
+        int phase=t-Rush;
+        int pass=phase>=Second ? 1 : 0;
+        int f=phase-pass*Second;
+        var cut=f>Cross ? struck[i] : Cut(i,pass);
+        float length = BladeLength(i/2);
+        if (phase < 0)
+        {
+            float u=t/(float)Rush;
+            var start=launch[i];
+            var end=Swing(cut,-Cross,length);
+            V heading=end.Center-start.Center;
+            var incoming=Swing(cut,1-Cross,length);
+            V enter=incoming.Center-end.Center;
+            // 去远侧的剑先分上下两路绕开靶心，近侧剑走短弧。弓高在入刀处一阶归零。
+            V forward=Unit(aimAngle[i]);
+            float far=Ease(-1,1,V.Dot(V.Normalize(end.Center-Target),forward));
+            V flank=Normal(forward)*Side(i);
+            V p=V.Hermite(start.Center,heading+flank*RushBow,end.Center,enter*Rush,u);
+            float arch=4*u*(1-u);
+            p+=flank*(FlankBow*far*arch*arch);
+            float spin=MathHelper.WrapAngle(incoming.Angle-end.Angle);
+            float delta=MathHelper.WrapAngle(end.Angle-start.Angle-spin*Rush/2)+spin*Rush/2;
+            float angle=start.Angle+MathHelper.Hermite(0,0,delta,spin*Rush,u);
+            return SwordPose.Blend(start,end,Ease(0,1,u)) with { Center=p,Angle=angle };
+        }
+        if (f <= SwingLength)
+        {
+            if (f == Cross)
+            {
+                struck[i]=cut;
+                Hits.Add(new(cut.Contact,cut.Tangent,Tick,cut.Seed,Form));
+            }
+            return Swing(cut,f-Cross,length);
+        }
+        // 剑心和剑身转角同时接续两刀的速度，避免剑尖突然逆转。
+        var exit=Swing(cut,Cross,length);
+        var prev=Swing(cut,Cross-1,length);
+        float turn=(f-SwingLength)/(float)TurnTicks;
+        var nextCut=Cut(i,1);
+        var next=Swing(nextCut,-Cross,length);
+        var after=Swing(nextCut,1-Cross,length);
+        V center=V.Hermite(exit.Center,(exit.Center-prev.Center)*TurnTicks,next.Center,(after.Center-next.Center)*TurnTicks,turn);
+        float rotation=MathHelper.Hermite(0,MathHelper.WrapAngle(exit.Angle-prev.Angle)*TurnTicks,
+            MathHelper.WrapAngle(next.Angle-exit.Angle),MathHelper.WrapAngle(after.Angle-next.Angle)*TurnTicks,turn);
+        return exit with { Center=center,Angle=exit.Angle+rotation };
+    }
+
+}

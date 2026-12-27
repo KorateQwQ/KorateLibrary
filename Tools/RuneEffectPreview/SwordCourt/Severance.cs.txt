@@ -1,0 +1,382 @@
+using static SwordDance;
+
+sealed partial class GlassInk
+{
+    static int Slip => 13;
+    static float Darken => .67f;
+    static float NeedleReach => 422;
+    static float ColumnWidth => 4;
+    static float DropScarTop => 506;
+    static float DropScarWidth => 18;
+    static float DropScarTrim => .20f;
+    static int DropScarTicks => 24;
+    static int DropTrimTicks => DropScarTicks-3;
+    static int DropRecovery => 12;
+    static int DropShardLife => 20;
+    static int DropShardCount => 36;
+    static int DropFlash => 5;
+    static float SpreadGlow => 5;
+    static float SpreadEdge => 1.65f;
+    static float SpreadGain => .65f;
+    static float ChargeStar => 52;
+    static float StrikeStar => 68;
+    static int StrikeFlash => 4;
+    static int StrikeTicks => 11;
+    static float StrikeSpray => 22;
+    static int LastLight => CourtLength-2;
+    static float LanternGain => .54f;
+    static float FinishWidth => 19;
+    static float FlashPower => .76f;
+    static int SealTicks => 7;
+    static int ScarTicks => OpenCut+16;
+    static float SplitWidth => 9.4f;
+    static float Afterglow => .12f;
+    static float FieldQuiet => .74f;
+    static int EdgeSteps => 16;
+    static Rectangle Nacre => new(520,400,504,104);
+    static float NacreSpan => 2180;
+    static float NacreDrift => .047f;
+    static float NacreWidth => 1.12f;
+    static float NacreGain => 1f;
+    static float FringeGain => .49f;
+    static float SecondaryGain => .70f;
+    static float ReflectionGain => .83f;
+    static int HookTicks => HookClose+8;
+    static float HookSpan => 4.84f;
+    static float HookCarry => .92f;
+    static float HookDepth => 54;
+    static float HookRadius => 185;
+    static float HookAspect => .49f;
+    static float HookGain => .91f;
+    static int HookSweep => 10;
+    static int HookClose => HookSweep-1;
+    static float HookFlare => 31;
+    static int SprayCount => 9;
+    static float SpraySpeed => 14;
+    static float FinishStar => 122;
+    static int FinishGather => PullTicks;
+    static float FinishGlint => .82f;
+    static int FinishSeal => OpenCut+10;
+    static int FinishFlash => OpenCut+5;
+    static int FinishFade => 41;
+    static int Glitter => 54;
+
+    public void Back(SwordDance dance)
+    {
+        if (dance.Form == SwordForm.Court) Court(dance,false);
+    }
+
+    void Court(SwordDance dance, bool front)
+    {
+        int t = dance.Age;
+        V center = dance.Origin;
+        float field = Window(Burst,Settle,FinishHit,LastLight,t);
+        float still = Window(Settle,Slice+Contact,FinishHit+8,FinishHit+22,t);
+        if (!front)
+        {
+            Stamp(Halo,center,V.UnitX*(Radius.X*1.6f),V.UnitY*371,Night*(Darken*field));
+            Glow(center,260,Iris,.25f*field);
+            float lens = field*(1-.75f*still);
+            for (int j=0; j<3; ++j)
+            {
+                V d = Unit(t*.011f+j*2.09f);
+                Stamp(Spectrum,center+d*142,Normal(d),473,67,Add(White,.18f*lens));
+            }
+            float compression=Window(Gather,Release,Plant,Plant+DropRecovery,t);
+            Stamp(Halo,center,V.UnitX*Radius.X,V.UnitY*Radius.X,Night*(Darken*compression));
+        }
+        float quiet=1-FieldQuiet*still;
+        Motes(center,t,front,field*quiet);
+        for (int i=0; i<Count; ++i)
+        {
+            if (t>CourtHome)
+            {
+                if (front) Sword(dance.WorldBlade(i),dance.Tick*WingSweep-i*.88f,1);
+                continue;
+            }
+            float a = dance.Station(i);
+            int cut=dance.ActiveCut(i);
+            bool attacking=cut>=0;
+            if ((attacking || Sin(a)>0) != front) continue;
+            var trail = dance.Blades[i];
+            var sword = dance.WorldBlade(i);
+            if (sword.Wake>0) Wake(trail,V.Zero,6,sword.Wake*.71f);
+            V d = sword.Axis;
+            float flare = Window(Release,Plant-1,Plant,Plant+DropFlash,t)*LanternGain;
+            float dim = attacking ? 1 : (front ? 1 : .80f)*(1-.32f*still);
+            if (t>Burst && t<Settle) SpreadTrail(trail,t);
+            // 远景已在目标之前绘制；本体和光柱一并按深度分侧，不再叠第二遍。
+            if (flare>0)
+            {
+                float reach = NeedleReach*(.84f+.28f*Hash(i))*(.39f+.61f*Ease(Release,Plant,t));
+                float w = ColumnWidth*(1+.26f*Sin(a));
+                V tip = sword.Tip;
+                V mid = tip - d*(reach*.5f);
+                Stamp(Needle,mid,d,reach,w*4.4f,Add(Iris,.35f*flare));
+                Stamp(Glass,mid,d,reach,w,Add(White,.88f*flare));
+                Stamp(Silk,mid,d,reach,w*2.3f,Add(White,.85f*flare));
+                Stamp(Needle,mid,d,reach,2.9f,Add(White,flare));
+                Stamp(Needle,mid+Normal(d)*w,d,reach,1.9f,Add(White,flare));
+                Flare(tip,21,Frost,flare*.8f,0);
+            }
+            Sword(sword,t*.14f+i,dim);
+            if (attacking && cut!=Seams)
+            {
+                int age=t-Slice-Cut(cut).Beat;
+                float charge=Window(-PullTicks,0,0,Contact,age);
+                if (charge>0) Flare(sword.Tip,ChargeStar*charge,Frost,charge,sword.Angle);
+            }
+        }
+        if (!front) return;
+        if (t>=Gather && t<Plant)
+        {
+            float focus=Window(Gather,Release,Release+1,Plant,t);
+            V edge=dance.WorldBlade(Count/2).Tip;
+            Flare(edge,FinishStar*focus,Frost,focus,0);
+        }
+        if (t>=Plant && t<Plant+DropScarTicks) PlungeSlash(dance.PlungePoint,t-Plant);
+        Cuts(dance,t);
+        if (t>=FinishHit) Finish(dance.CutPoint(Seams),t-Sever);
+        else if (t>Sever-FinishGather)
+        {
+            // 回锋收尽后，视线沿主剑的剑尖进入终斩。命中前不提前画出裂口。
+            var blade=dance.WorldBlade(Cut(Seams).Blade);
+            float focus=Ease(Sever-FinishGather,FinishHit,t);
+            Flare(blade.Tip,FinishStar*focus,Frost,FinishGlint*focus,blade.Angle);
+        }
+    }
+
+    // 只取刹停之后真正走过的弧线，不用落点到当前剑心的直线穿过阵心。
+    void SpreadTrail(SwordTrail trail,int age)
+    {
+        Span<V> path=stackalloc V[Math.Min(trail.Count,age-Burst+1)];
+        for (int j=0;j<path.Length;++j) path[j]=trail[j].Center;
+        float light=SpreadGain*(1-Ease(Burst,Settle,age));
+        Ribbon(path,Fringe,SpreadGlow,Add(White,light),true);
+        Ribbon(path,Core,SpreadEdge,Add(Frost,light),true);
+    }
+
+    // 二次缓出：前半程收掉 75%，后半程逐渐减速到零。只改变几何尺寸。
+    static float DropRemaining(int age,int ticks)
+    {
+        float left=Max(0,1-age/(float)ticks);
+        return left*left;
+    }
+
+    void PlungeSlash(V point,int age)
+    {
+        // 命中即贯穿。下端钉在原位，上端从第一拍就小幅下收；整道剑痕只靠收细消失。
+        float full=DropScarTop+PlungeDepth;
+        float trimmed=full*DropScarTrim*(1-DropRemaining(age,DropTrimTicks));
+        float length=full-trimmed;
+        V tip=point+V.UnitY*PlungeDepth;
+        float squeeze=DropRemaining(age,DropScarTicks);
+        Rift(tip-V.UnitY*(length*.5f),V.UnitY,length,DropScarWidth,1,1,age,31,trimmed,squeeze);
+
+        // 爆闪和碎光先退，十剑展开时仍能看清正在收拢的珠光。
+        if (age<DropFlash) Flare(point,FinishStar,Frost,1-Ease(0,DropFlash,age),PI/2);
+        if (age<DropShardLife) Splinters(point,Count,age,DropShardCount,StrikeSpray,DropShardLife,Ease(0,2,age));
+        Strike(point,V.UnitY,age,Count,1);
+    }
+
+    // 火星只在接触时从世界命中点生出，沿去向喷射，绝不跟着收剑倒卷。
+    void Strike(V p,V d,int age,int seed,float power)
+    {
+        if (age>=StrikeTicks) return;
+        float flash=1-Ease(0,StrikeFlash,age);
+        Flare(p,StrikeStar,Frost,power*flash,Atan2(d.Y,d.X)+PI/2);
+        float u=age/(float)StrikeTicks;
+        for (int k=0;k<SprayCount;++k)
+        {
+            int id=seed*101+k;
+            V dir=V.Normalize(d+Normal(d)*(Hash(id)-.5f)*2);
+            float speed=StrikeSpray*(.55f+.85f*Hash(id+16));
+            float distance=speed*age*(1-.45f*u);
+            float span=Min(distance,speed*1.65f*(1-u));
+            if (span>0) Stamp(Needle,p+dir*(distance-span*.5f),dir,span,2,Add(k%3==0 ? Tint(k) : White,power*(1-u)));
+        }
+    }
+
+    void Motes(V center, int t, bool front, float strength)
+    {
+        for (int i=0; i<Glitter; ++i)
+        {
+            float a = Hash(i+137)*Tau + t*.009f;
+            if ((Sin(a)>0) != front) continue;
+            float life = (Hash(i+211)+t*.023f)%1;
+            V p = center+Anchor(a)*(.87f+.45f*Hash(i+31))-V.UnitY*(life*(58+Hash(i)*127));
+            float brightness = strength*Sin(PI*life);
+            float size = 2+Hash(i+19)*7;
+            V d = Unit(-.78f+.35f*Sin(i+t*.081f));
+            Stamp(Chip,p,d,size,size*.24f,Add(White,brightness));
+            if (i%5==0) Flare(p,size*1.8f,Tint(i/5),brightness,0);
+        }
+    }
+
+    void Cuts(SwordDance dance, int t)
+    {
+        int since = t-FinishHit;
+        for (int j=0; j<Seams; ++j)
+        {
+            Seam seam = Cut(j);
+            int age = t-Slice-seam.Beat;
+            if (age<Contact) break;
+            int i = j+1;
+            V d = Along(seam,j);
+            V n = Normal(d);
+            V p = dance.CutPoint(j);
+            float length = seam.Reach;
+            float progress = CutProgress(age);
+            float burn = 1-Ease(OpenCut,OpenCut+SealTicks,age);
+            float fade = 1-Ease(0,Slip,since);
+            bool lead=j is 0 or 4 or 7 or 11 or 14;
+            Strike(p,d,age-Contact,i,lead ? 1 : SecondaryGain);
+            float remain=MathHelper.Lerp(Afterglow,1,1-Ease(OpenCut,ScarTicks,age));
+            float power=(lead ? 1 : SecondaryGain)*remain;
+            if (fade>0)
+            {
+                // 新刀压住旧刀，过锋后裂口合拢，只留细线。终斩从中线撕开余痕。
+                if (since<0)
+                {
+                    V mid = p-d*(length*(1-progress));
+                    Rift(mid,d,length*2*progress,SplitWidth*(lead ? 1 : .67f),power,burn,age,i);
+                    if (lead) Hook(p,d,age-Contact,i,t);
+                }
+                else for (int side=-1; side<=1; side+=2)
+                {
+                    V drift = (d*.54f+n*(Hash(i)-.5f))*side*(1-fade)*length;
+                    Stamp(Needle,p+d*(length*.5f*side)+drift,d,length*fade,2,Add(Frost,fade*power));
+                }
+            }
+            if (lead && age>=OpenCut && age<OpenCut+Slip) Spray(p+d*length,d,age-OpenCut,i);
+            if (lead && since>=0 && since<EchoLife)
+                Splinters(p+d*(length*(Hash(i+35)-.5f)*1.71f),i*11,since,6,9,EchoLife,1);
+        }
+    }
+
+    // 珠光沿出刃方向掠过。以切入端为锚，延伸时只露出新刀面，不拉伸已经划过的色带。
+    void Rift(V p,V d,float length,float width,float power,float burn,int age,int seed,float trimmed=0,float squeeze=1)
+    {
+        V n=Normal(d);
+        float gap=width*burn;
+        float heat=power*burn;
+        Stamp(Needle,p,d,length,width*4*squeeze,Add(Frost,.24f*heat));
+        // 普通连斩合缝后留下细线；下劈保持全亮，独立缩放整个截面，不切换到淡出的余线。
+        float split=Ease(0,1.6f,gap);
+        if (split<1)
+        {
+            float line=power*(1-split);
+            Stamp(Needle,p+n,d,length,3,Night*(line*.58f));
+            Stamp(Needle,p,d,length,2.2f,Add(White,line));
+            if (split<=0) return;
+        }
+        power*=split;
+        gap*=squeeze;
+        V a=p-d*(length*.5f), last=a;
+        // 收短时同步裁掉起点处的纹理，避免整条色带跟着上端滑过落点。
+        float extent=Max(length+trimmed,FinishLength);
+        float scale=Min(1/NacreSpan,(1-NacreDrift)/extent);
+        float start=Hash(seed)*(1-extent*scale-NacreDrift)+NacreDrift*(1-Ease(0,OpenCut+SealTicks,age))+trimmed*scale;
+        float step=length*scale/EdgeSteps;
+        C pearl=new C(new Vector4(NacreGain,NacreGain,NacreGain,1))*power;
+        float lastGap=0;
+        float previous=0;
+        for (int k=1;k<=EdgeSteps;++k)
+        {
+            float u=k/(float)EdgeSteps;
+            float taper=Max(0,Sin(PI*u));
+            float h=gap*Sqrt(taper)*(.82f+.34f*u);
+            V b=a+d*(length*u);
+            float color=power*Min(1,taper*3);
+            V lo=n*lastGap, hi=n*h;
+            Quad(Nacre,last-lo*NacreWidth,b-hi*NacreWidth,b+hi*NacreWidth,last+lo*NacreWidth,
+                pearl,pearl,start+step*(k-1),start+step*k);
+            for (int side=-1;side<=1;side+=2)
+            {
+                V v=last+lo*side,w=b+hi*side;
+                V fringe=n*(2*squeeze+gap*.55f), edge=n*(1.04f*squeeze+gap*.22f);
+                Quad(Fringe,v-fringe,w-fringe,w+fringe,v+fringe,Add(White,previous*FringeGain),Add(White,color*FringeGain));
+                Quad(Core,v-edge,w-edge,w+edge,v+edge,White*previous,White*color);
+            }
+            last=b; lastGap=h; previous=color;
+        }
+        for (int k=0;k<3;++k)
+        {
+            float u=.12f+.28f*k+.10f*Hash(seed*7+k)+.09f*Ease(0,SealTicks,age);
+            V q=a+d*(length*u);
+            float span=gap*(1.4f+Hash(seed+k));
+            V slant=d*span+n*(gap*.88f*(k==1 ? -1 : 1));
+            // 斜切反光跨过珠母层，留出两侧白锋。
+            Stamp(Spectrum,q,slant*1.32f,d*span,Add(White,heat*ReflectionGain));
+            Stamp(Needle,q,slant*1.17f,d*span,Add(White,heat*(k==1 ? .27f : 1)));
+            V glint=q+n*(k==1 ? -gap : gap);
+            Stamp(Spectrum,glint,d,length*.18f,gap,Add(White,heat*ReflectionGain));
+            Glow(glint,gap*3,Tint(seed+k),heat*.39f);
+        }
+        V tip=p+d*(length*.5f);
+        Flare(tip,width*3*squeeze,Frost,heat*.84f,Atan2(d.Y,d.X));
+    }
+
+    // 回锋从切线擦出。内外缘使用同心椭圆，避免短轴两侧的法线相交导致刀面翻折。
+    void Hook(V p,V d,int age,int seed,int t)
+    {
+        if (age<=0 || age>=HookTicks || t>=Sever) return;
+        float grow=Ease(0,HookSweep,age);
+        float release=Max(Ease(HookClose,HookTicks,age),Ease(Sever-FinishGather,Sever,t));
+        float gain=HookGain*grow*(1-release);
+        float side=seed%2==0 ? -1 : 1;
+        V n=Normal(d)*side;
+        float rx=HookRadius*(.88f+.30f*Hash(seed)), ry=rx*HookAspect*(.78f+.49f*Hash(seed+73));
+        V pivot=p-d*rx*.68f+n*ry;
+        float head=HookSpan*grow+HookCarry*Ease(HookSweep*.5f,HookTicks,age), tail=head*release;
+        Span<V> rim=stackalloc V[Facets+1];
+        Span<V> inside=stackalloc V[rim.Length];
+        for (int j=0;j<rim.Length;++j)
+        {
+            float a=MathHelper.Lerp(tail,head,j/(float)Facets);
+            rim[j]=pivot+d*(rx*Sin(a))-n*(ry*Cos(a));
+            inside[j]=(n*Cos(a)-d*Sin(a))*(HookDepth*(1-release)*grow);
+        }
+        Ribbon(rim,Fog,BackGlow,Add(Iris,.47f*gain),false);
+        Brush(rim,inside,Wash,0,White*(.79f*gain));
+        Brush(rim,inside,Glaze,Scroll*Sin(age),Add(White,.73f*gain));
+        Brush(rim,inside,Edge,0,Add(White,gain));
+        Ribbon(rim,Core,1.9f,Add(White,gain),false);
+        V touch=pivot-n*ry;
+        float spark=Window(0,2,3,HookSweep,age)*(1-release);
+        Flare(touch,HookFlare,Frost,spark,Atan2(d.Y,d.X));
+        Glow(rim[^1],HookFlare,Tint(seed),gain*.41f);
+    }
+
+    void Spray(V point,V d,int age,int seed)
+    {
+        float t=age/(float)Slip;
+        for (int k=0;k<SprayCount;++k)
+        {
+            int id=seed*41+k;
+            V v=(-d*(.21f+Hash(id)*.79f)+Normal(d)*(Hash(id+21)-.5f))*SpraySpeed;
+            V p=point+v*(age*(1-.42f*t));
+            Stamp(Needle,p,V.Normalize(v),v.Length()*(1.9f-t),1.6f,Add(k%3==0 ? Tint(k) : White,1-t));
+        }
+    }
+
+    void Finish(V center, int t)
+    {
+        // 终斩碎光的射程只取决于自身寿命，不因主剑延迟转向而继续延长。
+        if (t>=FinishFade) return;
+        V d = Unit(FinishAngle), n = Normal(d);
+        float u = Ease(0,FinishFade,t);
+        float open = CutProgress(t);
+        float flash = 1-Ease(OpenCut-1,FinishSeal,t);
+        float length = FinishLength*open;
+        V p = center-d*((FinishLength-length)*.5f);
+        Rift(p,d,length,FinishWidth,1-u,flash,t,Seams+1);
+        float impact=Window(Contact-1,Contact+1,OpenCut-1,FinishFlash,t)*FlashPower;
+        Flare(center,FinishStar,Frost,impact,0);
+        Stamp(Needle,center,V.UnitX,FinishStar*5,4,Add(White,impact));
+        Stamp(Needle,center,V.UnitY,FinishStar*2,6,Add(White,impact));
+        for (int side=-1; side<=1; side+=2)
+            Glow(center+n*(side*(42+u*124)),132,side>0 ? Cyan : Rose,flash*.45f);
+        Splinters(center,701,t,34,21,FinishFade,(1-u)*Ease(0,OpenCut,t));
+    }
+}

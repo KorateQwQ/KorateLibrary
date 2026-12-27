@@ -1,0 +1,201 @@
+// 只有阵位用目标局部坐标。剑的运动历史、穿刺爆点和已落下的刀痕均为世界坐标。
+sealed partial class SwordDance
+{
+    public static int Drop => 15;
+    public static int Gather => Drop+6;
+    public static int Release => Gather+8;
+    public static int Plant => Release+4;
+    public static int Burst => Plant+8;
+    public static int Settle => Burst+34;
+    public static int DrawStart => Settle+27;
+    public static int Slice => DrawStart+Pursuit;
+    // 十剑轮换。前段交替长短拍，末段逐渐加密，终斩起步恰好接住上一刀出刃。
+    static ReadOnlySpan<int> StrikeBeats => [0,7,14,20,27,34,40,47,54,60,67,74,81,87,92,100];
+    static ReadOnlySpan<int> BladeOrder => [8,7,9,3,0,4,1,5,6,2];
+    public static int Sever => Slice+StrikeBeats[^1];
+    public static int FinishHit => Sever+Contact;
+    public static int CourtHome => Sever+ReturnEnd;
+    public static int CourtLength => CourtHome+ReturnTicks+1;
+    public static V Radius => new(350,196);
+    static float BaseY => PillarLength*.49f;
+    static float PillarLength => 162;
+    static float DepthScale => .12f;
+    static V BundleRadius => new(34,8);
+    static float ReadyHeight => 234;
+    static float LiftBack => 64;
+    static float SlamPower => 2.35f;
+    public static float PlungeDepth => 365;
+    static float BrakePower => 3;
+    static float OrbitStart => PI-.12f;
+    static float OrbitSpeed => -Tau/240;
+    static float CutScale => 1.53f;
+    public static float FinishAngle => -.39f;
+    public static float FinishLength => 1250;
+    public static int Contact => 3;
+    public static int OpenCut => Contact+5;
+    public static int PullTicks => 8;
+    static int Pursuit => 8+PullTicks;
+    public static int Coast => 12;
+    public static int TurnStart => OpenCut+Coast;
+    static int BankTicks => 12;
+    public static int TurnEnd => TurnStart+BankTicks;
+    public static int ReturnEnd => TurnEnd+12;
+    static float EntryReach => .64f;
+    static float PullDistance => 96;
+    static float RecoverBow => 212;
+    static float Carry => 158;
+    static float ExitSlope => .32f;
+    static float BankSpeed => 4;
+    public static int Seams => StrikeBeats.Length-1;
+    public readonly record struct Seam(int Index,float Angle,float Offset,float Radius)
+    {
+        public int Beat => StrikeBeats[Index];
+        public int Blade => BladeOrder[Index%Count];
+        public float Reach => Index==Seams ? Radius : Radius*CutScale;
+    }
+    // 从切入侧附近的阵脚拔剑，预留转向、反抽、冲出和绕回的整段时间。
+    public static Seam Cut(int index) => index switch {
+        0 => new(index,-.32f,-12,292), 1 => new(index,1.04f,28,213), 2 => new(index,.21f,54,247),
+        3 => new(index,-1.07f,-49,232), 4 => new(index,.53f,-32,311), 5 => new(index,-.68f,16,304),
+        6 => new(index,1.25f,66,237), 7 => new(index,-.09f,-59,267), 8 => new(index,PI+.34f,5,258),
+        9 => new(index,-1.41f,77,224), 10 => new(index,-.49f,70,235), 11 => new(index,.76f,-63,243),
+        12 => new(index,.04f,39,306), 13 => new(index,-1.30f,-37,250), 14 => new(index,-.18f,-31,321),
+        15 => new(index,FinishAngle,0,FinishLength*.5f),
+        _ => throw new ArgumentOutOfRangeException(nameof(index))
+    };
+    public static V Along(Seam seam,int index) => Unit(seam.Angle)*(index%2==0 ? -1 : 1);
+    // 从反抽末端加速。过靶后仍有切向速度，裂口在出刃时止住，实体剑继续向前。
+    public static float CutProgress(int age)
+    {
+        // 出刃后只让裂口变细、变暗，不能让 Hermite 在终点之外反向延伸。
+        if (age>=OpenCut) return 1;
+        float speed=2*EntryReach/Contact;
+        float offset=age<Contact
+            ? EntryReach*(Pow(age/(float)Contact,2)-1)
+            : MathHelper.Hermite(0,speed*(OpenCut-Contact),1,ExitSlope,(age-Contact)/(float)(OpenCut-Contact));
+        return (1+offset)*.5f;
+    }
+    // 从刹停开始共用一个连续相位。出击只是暂时离开，空出的阵位也在公转。
+    public float Station(int i) => i*Tau/Count+OrbitStart+OrbitSpeed*Max(0,Age-Burst);
+    public static V Anchor(float angle) => Unit(angle)*Radius+V.UnitY*BaseY;
+    public V PlungePoint { get; private set; }
+    readonly V[] contacts=new V[Seams+1];
+    readonly int[] activeCuts=new int[Count];
+    public int ActiveCut(int i) => activeCuts[i];
+    public V CutPoint(int j) => contacts[j];
+
+    void AdvanceCourt()
+    {
+        if (Age==Plant) PlungePoint=Target;
+        Array.Fill(activeCuts,-1);
+        for (int j=0;j<=Seams;++j)
+        {
+            Seam seam=Cut(j);
+            int age=Age-Slice-seam.Beat;
+            if (age < -Pursuit) break;
+            if (age>=ReturnEnd) continue;
+            if (activeCuts[seam.Blade]>=0) throw new InvalidDataException($"万仞：剑 {seam.Blade} 同时出击两次");
+            activeCuts[seam.Blade]=j;
+            // 追到剑锋过靶这一拍为止。之后连同回锋、火花、终斩一并留在此处。
+            if (age<=Contact) contacts[j]=Target+Normal(Along(seam,j))*seam.Offset;
+        }
+    }
+
+    // 命中后不再停顿或跟靶，沿原竖痕继续向下，速度单调降至零。
+    float PlungeHeight(float lift)
+    {
+        if (Age<Gather)
+            return -ReadyHeight-(lift-ReadyHeight)*Pow((Gather-Age)/(float)(Gather-Drop),2);
+        if (Age<Release) return -ReadyHeight-LiftBack*Ease(Gather,Release,Age);
+        if (Age<Plant) return -(ReadyHeight+LiftBack)*(1-Pow((Age-Release)/(float)(Plant-Release),SlamPower));
+        float remaining=(Burst-Age)/(float)(Burst-Plant);
+        return (PlungeDepth-BundleRadius.Y)*(1-Pow(remaining,BrakePower));
+    }
+
+    SwordPose Pillar(int i)
+    {
+        if (Age>CourtHome)
+        {
+            if (Age==CourtHome+1) BeginReturn(i);
+            return FlyHome(i,returning[i]!.Value);
+        }
+        float angle=Station(i);
+        float size=PillarLength*(1+DepthScale*Sin(angle));
+        float lift=screenHeight*.5f+Clearance;
+        if (Age<Drop)
+        {
+            float rise=Min(1,Age/(float)(Drop-1-i%3));
+            SwordPose start=entry[i];
+            V sky=start.Center+new V(Back*ClimbFlick*rise,-lift*rise*rise);
+            var pose=SwordPose.Blend(start,new(sky,-PI/2,size,1),Ease(0,.42f,rise));
+            return pose with { Center=sky,Wake=rise };
+        }
+
+        SwordPose Vertical(V tip) => new(tip-V.UnitY*(size*.49f),PI/2,size,1);
+        if (Age<=Burst)
+        {
+            V origin=Age<Plant ? Target : PlungePoint;
+            return Vertical(origin+V.UnitY*PlungeHeight(lift)+Unit(angle)*BundleRadius);
+        }
+        if (Age<Settle)
+        {
+            // 小束和大阵是同一个旋转椭圆。抬升阵心的同时扩半径，入位只停径向速度。
+            float u=Ease(Burst,Settle,Age);
+            V bottom=PlungePoint+V.UnitY*(PlungeDepth-BundleRadius.Y);
+            V center=V.Lerp(bottom,Target+V.UnitY*BaseY,u);
+            return Vertical(center+Unit(angle)*V.Lerp(BundleRadius,Radius,u));
+        }
+        var post=Vertical(Target+Anchor(angle));
+        return activeCuts[i]<0 ? post : Chase(post,activeCuts[i]);
+    }
+
+    SwordPose Chase(SwordPose post,int j)
+    {
+        Seam seam=Cut(j);
+        int age=Age-Slice-seam.Beat;
+        V d=Along(seam,j), n=Normal(d);
+        // 脱阵后不再随空阵位的远近缩放，避免刀尖沿直线冲刺时被拉动。
+        float size=PillarLength;
+        V p=contacts[j];
+        float angle=Atan2(d.Y,d.X);
+        SwordPose At(float progress) => new(p+d*((2*progress-1)*seam.Reach-.49f*size),angle,size,1);
+        if (age<0)
+        {
+            // 先转正指向切线，再沿同一轴线向后拉。绝不把蓄力混进向前的飞行插值。
+            var poised=At(CutProgress(0));
+            var ready=poised with { Center=poised.Center+d*(PullDistance*(1-Ease(-PullTicks,0,age))) };
+            return SwordPose.Blend(post,ready,Ease(-Pursuit-1,-PullTicks,age));
+        }
+        if (age<=OpenCut) return At(CutProgress(age));
+        // 惯性段只有一个沿原刀痕的标量位移。两端速度分别接出刃和入弯，整段不混入侧移、转角或追阵。
+        var exit=At(1);
+        float carry=Carry*(Radius*d).Length()/Radius.X;
+        if (age<=TurnStart)
+        {
+            int elapsed=age-OpenCut;
+            float exitSpeed=seam.Reach*ExitSlope/(OpenCut-Contact);
+            float extra=carry-BankSpeed*Coast;
+            float power=(exitSpeed-BankSpeed)*Coast/extra;
+            float distance=BankSpeed*elapsed+extra*(1-Pow(1-elapsed/(float)Coast,power));
+            return exit with { Center=exit.Center+d*distance };
+        }
+
+        // 到直冲末端才启动回转。先接住剩余前向速度，再从侧面绕回移动中的阵位。
+        int turn=age-TurnStart;
+        float f=turn/(float)(ReturnEnd-TurnStart);
+        float drift=BankSpeed*turn*Pow(1-f,3);
+        float back=Ease(TurnStart+BankTicks/2,ReturnEnd,age);
+        V pivot=exit.Center+d*carry;
+        V center=V.Lerp(pivot,post.Center,back)+d*drift;
+        float side=d.Y*n.Y>0 ? -1 : 1;
+        float bend=Pow(Sin(PI*f),2)*side;
+        // 阵位一直在转。用它相对入弯点的方向修正半圈回转，剑尖领飞，入阵时再竖直。
+        V toPost=post.Center-pivot;
+        float steer=Atan2(-V.Dot(toPost,n),Max(1,-V.Dot(toPost,d)));
+        float bank=Ease(TurnStart,TurnEnd,age), dock=Ease(TurnEnd,ReturnEnd,age);
+        float heading=angle+(side*PI+steer*(1-dock))*bank;
+        heading+=MathHelper.WrapAngle(post.Angle-(angle+side*PI))*dock;
+        return exit with { Center=center+n*(RecoverBow*bend),Angle=heading,
+            Length=MathHelper.Lerp(size,post.Length,back) };
+    }
+}
