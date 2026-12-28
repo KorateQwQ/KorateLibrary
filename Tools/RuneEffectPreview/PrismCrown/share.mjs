@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { createRequire } from 'node:module';
 
 const {values:args} = parseArgs({options:{
-  port:{type:'string',default:'53174'}, light:{type:'boolean'}, movie:{type:'boolean'},
+  target:{type:'string',default:'fishron'}, port:{type:'string',default:'53174'}, light:{type:'boolean'}, movie:{type:'boolean'},
   valley:{type:'boolean'},detail:{type:'boolean'},review:{type:'boolean'},wings:{type:'boolean'},
   fan:{type:'boolean'}, frames:{type:'string'}, ffmpeg:{type:'string',default:'ffmpeg'}
 }});
@@ -21,6 +21,8 @@ const catalog = JSON.parse((await (await fetch(origin+'/catalog.js')).text()).tr
     .replace(/^window.previewCatalog = /,'').replace(/;$/,''));
 const scene = catalog.effects.find(e=>e.id==='prismCrown');
 if (!scene) throw new Error('运行中的预览器没有虹冕，请先重建实时预览。');
+const target = scene.enemies.find(t=>t.id===args.target);
+if (!target) throw new Error('--target 请选择 fishron 或 group');
 const {width,height} = scene;
 const segment = name=>scene.shots.find(s=>s.name===name);
 const fan=segment('折射'),snow=segment('雪崩'),link=segment('串联');
@@ -40,7 +42,7 @@ socket.onmessage = event => queue.shift()(new Uint32Array(event.data));
 socket.onerror = e => {throw new Error(e.message)};
 await once(socket,'open');
 const [r,g,b] = args.light ? [197,196,207] : [25,26,36];
-const suffix = (args.valley ? '-valley' : args.light ? '-light' : '')+(args.review ? '-review' : args.detail ? '-2x' : '');
+const suffix = (target.id==='group' ? '-group' : '')+(args.valley ? '-valley' : args.light ? '-light' : '')+(args.review ? '-review' : args.detail ? '-2x' : '');
 const file = movie ? (args.fan?'Refraction':'PrismPlaque')+suffix+'.mp4' : 'sample'+suffix+'-%03d.png';
 const base = new Uint32Array(width*height);
 base.fill((255<<24)|(b<<16)|(g<<8)|r);
@@ -64,7 +66,7 @@ const complete = once(encoder,'close');
 const start = performance.now();
 for (let i=0;i<ticks.length;i++) {
   const waiting = new Promise(resolve=>queue.push(resolve));
-  socket.send(`${scene.id}/idle/${offset+ticks[i]}`);
+  socket.send(`${scene.id}/${target.id}/${offset+ticks[i]}`);
   const src = await waiting;
   rgba.set(base);
   for (let k=0;k<src.length;) {

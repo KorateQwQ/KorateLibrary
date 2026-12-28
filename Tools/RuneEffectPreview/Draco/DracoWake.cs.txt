@@ -1,0 +1,46 @@
+// 每帧记录一处龙尾和一处星核。旧的星屑留在发出时的位置，避开当前人物层。
+sealed class DracoWake
+{
+    public static int Life => 16;
+    public readonly record struct Sample(V Tip, V Mote, float Power, int Id);
+    readonly Sample[] samples = new Sample[Life];
+    public ReadOnlySpan<Sample> Points => samples;
+    public void Capture(int age,DracoPose pose,V offset)
+    {
+        int id=(int)pose.Time;
+        int i=16+(id*43)%(pose.Spine.Length-18);
+        V normal=new(-pose.Axis[i].Y,pose.Axis[i].X);
+        V dust=pose.Spine[i]+normal*((id%2==0 ? 1 : -1)*(13+id%7));
+        samples[age]=new(pose.Spine[^1]-pose.Axis[^1]*21-offset,dust-offset,pose.Drive,id);
+    }
+}
+
+sealed partial class DracoInk
+{
+    static float DustSize => 2;
+    static float TailFlow => .21f;
+    static float DriftRate => .38f;
+    public void Trail(DracoWake wake)
+    {
+        var points=wake.Points;
+        for(int age=1;age<points.Length;age++) {
+            var b=points[age];
+            float life=1-age/(float)points.Length;
+            float fade=life*life*b.Power;
+            var a=points[age-1].Tip;
+            V d=b.Tip-a;
+            if(fade>0) {
+                // 先铺低亮度尾光，再点出离轴的星屑。
+                var color=C.Lerp(Violet,Sky,life);
+                V extent=new V(d.Length()+13,10+5*life);
+                batch.Draw(atlas,a+d*.5f,Glow,Add(color,fade*TailFlow),Angle(d),new V(28),extent/28,SpriteEffects.None,0);
+                V speck=b.Tip+new V(0,Sin(b.Id*31)*(3+age*1.12f));
+                if(b.Id%3!=0) batch.Draw(atlas,Snap(speck),Pixel,Add(b.Id%4==0 ? Silk : Sky,life*b.Power),0,V.Zero,DustSize,SpriteEffects.None,0);
+            }
+            float alpha=Sin(PI*life)*(.43f+.34f*b.Power);
+            V p=Snap(b.Mote+new V(Cos(b.Id*4),Sin(b.Id*4))*age*DriftRate);
+            batch.Draw(atlas,p,Pixel,Add(b.Id%3==0 ? Amber : Sky,alpha),0,V.Zero,DustSize,SpriteEffects.None,0);
+            if(b.Id%5==0) Flash(p+V.One,4,Silk,alpha*.55f);
+        }
+    }
+}

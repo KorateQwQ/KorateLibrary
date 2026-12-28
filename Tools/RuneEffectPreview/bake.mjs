@@ -14,8 +14,9 @@ const compile = resolve(stage,'BuildWave.exe');
 const options = {cwd:stage, stdio:'inherit', windowsHide:true, timeout:30000};
 execFileSync(resolve(process.env.WINDIR,'Microsoft.NET/Framework/v4.0.30319/csc.exe'),
     ['/nologo','/platform:x86','/out:'+compile,resolve(dir,'Shader/BuildWave.cs.txt')],options);
-for (const name of ['BiteWave','BlackSun']) {
+const sources = process.argv.includes('--draco') ? ['Draco/Starfire'] : ['BiteWave','BlackSun'];
+for (const name of sources) {
   execFileSync(compile,[resolve(stage,'XNBCompiler.exe'),resolve(dir,name+'.fx'),stage],options);
-  copyFileSync(resolve(stage,name+'.xnb'),resolve(dir,name+'.xnb'));
+  copyFileSync(resolve(stage,name.split('/').at(-1)+'.xnb'),resolve(dir,name+'.xnb'));
   console.log('已编译预览 Shader，输出 '+name+'.xnb');
 }

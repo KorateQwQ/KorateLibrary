@@ -15,6 +15,7 @@
     <Compile Include="../../Tools/RuneEffectPreview/StarPatrol/Pixel/*.cs.txt" />
     <Compile Include="../../Tools/RuneEffectPreview/PrismCrown/*.cs.txt" />
     <Compile Include="../../Tools/RuneEffectPreview/SwordCourt/*.cs.txt" />
+    <Compile Include="../../Tools/RuneEffectPreview/Draco/*.cs.txt" />
     <Compile Include="Bloom.g.cs" />
     <Compile Include="../../Drawing/LayerDrawRequestSystem.cs" />
     <Compile Include="../../RoguelikeSystem/RunePlaques/RunePlaqueVisual.cs" />

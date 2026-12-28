@@ -1,0 +1,235 @@
+{
+  "inks": {
+    "k": "181435",
+    "v": "29205b",
+    "p": "493699",
+    "b": "3154b6",
+    "s": "3888ed",
+    "c": "48d7ff",
+    "a": "a1f7ff",
+    "w": "fffef3",
+    "i": "c6d8ff",
+    "l": "8695e5",
+    "m": "7464d0",
+    "f": "b479ec",
+    "d": "7a4557",
+    "o": "cf733d",
+    "g": "ffb648",
+    "y": "ffe18c",
+    "j": "fff6c6"
+  },
+  "parts": {
+    "head": {
+      "at": [
+        0,
+        0
+      ],
+      "rows": [
+        "..j..............j",
+        "...jjy............yy",
+        "....yyjjyy.........yj",
+        ".......yyjjyy..j...ygg",
+        ".........ggyyjy.jy..ygo",
+        "....jy......ogyyyjy.yjg",
+        ".....yyjyyg...dgyygyy.yw",
+        ".......ooyyyyyyyooogyjyiiw",
+        "..a......ddgggoooggyywwwiiiw",
+        "...aaccccccbbbvvvdooyiyyyywwww",
+        "....ccasssssbbbiiiikdooggyywwww",
+        "......ssbppvppbbiwwwwipkkdgggyiiw",
+        "..a.....vvpillllliiwwwipkkkgggyywi......iw",
+        "...caaaaccbbbbbbbbppppiikykkdoggwiwwwwwiiiw",
+        "....cscssbbpppppvviyivvvkjjyykkkliiwwivviww",
+        "......ssbppvvvviwiyjygkvkkjywjgkklliiilmiw",
+        "....bbvpppaiiiwwgyjwjyovkkkogyvvpplviiww",
+        "..acccawwiiillmmvygaygviwwiillppvkkkjjkv",
+        ".csbppvviiillpppvvogyiwwwwiillpkkkvvjk",
+        "......piwiippvccsiiwwwwiillmppvvvwwiiw",
+        ".....iwippbbccsaiaawwimmpwwwwwwwwiiil",
+        "...aiwppbbcaaibiiiwllpppllilllllm",
+        "..aiccsbbcsiwiilmmppbbbwimmvv",
+        "...sbbbppsiwilmppssccwaiib",
+        "...pvv..caiwipbsccwwwm",
+        "........aaiipbbcawwi",
+        ".......ccc...caail",
+        "......c....accc",
+        "..........c"
+      ]
+    },
+    "plate": {
+      "at": [
+        46,
+        0
+      ],
+      "rows": [
+        ".w",
+        "..wi",
+        "...iwwi",
+        "....liwwwaai",
+        "......lygylccci",
+        "...ci..bbbpvpbcss",
+        "....iccbvvvovvvbb",
+        ".....bbvvvvyvvvvp",
+        "...abpvvvoywyovvp",
+        "..ccbbvvvvvyvvvps",
+        ".....bppvvvovvpcb",
+        "......plmpppppcl",
+        "....csiilllllm",
+        "...illmpp"
+      ]
+    },
+    "joint": {
+      "at": [
+        66,
+        0
+      ],
+      "rows": [
+        "....sssb",
+        "...bbbbbbbp",
+        "..bbvvvvvvpb",
+        ".ppvvvvvvvvvp",
+        "ppvvvvvvvvvvp",
+        "pvvvvvvvvvvvp",
+        "vpvvvvvvvvvpv",
+        ".vvppppppppv",
+        "..ppmmmmppp",
+        "....vvvvv"
+      ]
+    },
+    "tail": {
+      "at": [
+        46,
+        17
+      ],
+      "rows": [
+        "..w",
+        "...iw............wwi",
+        "....iwiii.....iiwi",
+        "......liwwwwwwilllmm",
+        ".......yggglliimmpppp",
+        "...aaaccbbpppgygvvppbbb",
+        "cacccccaiiiyyjwjyggvvp",
+        "...ssssbbpppvyjygvppll",
+        "......vvppmlmgygpliim",
+        ".........liiwwwwii",
+        "......iiwill...iwi",
+        "....wil.........ii",
+        "...i"
+      ]
+    },
+    "scale": {
+      "at": [
+        82,
+        0
+      ],
+      "rows": [
+        ".s",
+        "..cc",
+        "...icaass",
+        "....sbbsbbbs",
+        "..acbbpvvvvpb",
+        "...bpvvvcvvvp",
+        "..sbvvvvvvvvp",
+        "....ppvvvppp",
+        "...pillmmpv",
+        "..pmmpp"
+      ]
+    },
+    "back": {
+      "at": [
+        0,
+        33
+      ],
+      "rows": [
+        "..j...............................j..",
+        "...jy...........................yj...",
+        "....yy.........................yy....",
+        ".....jy.....j...........j.....yj.....",
+        ".....yj....yj...........jy....jy.....",
+        "...j..gj...jy...........yj...jg..j...",
+        "...yj..jy.jyg.....w.....gyj.yj..jy...",
+        "....gyyyjjyg.....iwi.....gyjjyyyg....",
+        "....dgoooyyg....aiaia....gyyooogd....",
+        ".a....doyyygg..aacscaa..ggyyyod....a.",
+        "..aacccbboygyiaacspscaaiygyobbcccaa..",
+        "...cssbbbpoygiwacpppcawigyopbbbssc...",
+        "....bpiiiwioywwilpbpliwwyoiwiiipb....",
+        "...aaaaiiiiljwiilpspliiwjliiiiaaaa...",
+        "....cscipplliillpbcbplliillppicsc....",
+        ".....sbbccccslmbbaaabbmlsccccbbs.....",
+        "...bpppviwaacbbbaaiaabbbcaawivpppb...",
+        "..aaaiiliiwiiisbsilisbsiiiwiiliiaaa..",
+        "...sscbbilllilplwwcwwlplilllibbcss...",
+        "....ppplsccbbppyylalyyppbbccslppp....",
+        "...iiwwiilcccbbyjicijybbcccliiwwii...",
+        "..aiiillppcbspkiyipiyikpsbcpplliiia..",
+        "...ccsppbacbbcpwiajaiwpcbbcabppscc...",
+        "....bppbcsbbpsawiyjyiwaspbbscbppb....",
+        "...cabcsbviiccbwiywyiwbcciivbscbac...",
+        "..cc.bbpaiwllppwlgyglwppllwiapbb.cc..",
+        "....b..caiiipppciygyicpppiiiac..b....",
+        "......caillpbbsscbpbcssbbplliac......",
+        "......cilppcbaiicbsbciiabcpplic......",
+        ".....ci...csbiawipppiwaibsc...ic.....",
+        ".........csb..csipbpisc..bsc.........",
+        ".........c...cssbbpbbssc...c........."
+      ]
+    },
+    "rear": {
+      "at": [
+        41,
+        33
+      ],
+      "rows": [
+        "...j.................j",
+        "....jy...............yj",
+        ".....jjy..............jy",
+        "......yjy...j.........yyg..j",
+        "...jj..jyy..yj.........jyjyg",
+        ".....yjjyyj..j.......ggyyyg",
+        "......ggygyjyjgg....goygo...a",
+        "..a.....dooygygg..wyggg...aa",
+        "...aacccbbooyyyyawwiiicaccsc",
+        "....cssbbbpipoyyiiwiiccbbb",
+        "......piiwwiipoggiwlpppiiic",
+        "..aaccsppililliyyiwwiiiiiiw",
+        "....cbbbpvvvpplllliiwwppgji",
+        "....bbppaacbbpppvviwiivgggyw",
+        "...aiiiilliaaaabbiiyjwygoyyy",
+        "..aaaiillliilplppaigyjwgiiml",
+        "...scciipplcaiiilliigygvbbpli",
+        "....pllibbssliiiiwwiillliiw",
+        "...iiwwiilccbbbbliliiwwiil",
+        "..aiiillppccblppbbiwiaaip",
+        "...ccspppbbsciyliiwwibcpp",
+        "....bppbcsbbliwiillliicb",
+        "...cabcsbviilwwlcscbci",
+        "..cc.bbpaiiwllvcsbsbi",
+        "....b..caiilppsscab",
+        "......caiilpbbiiab",
+        "......cilpcbiwip",
+        ".....ci..aiwlipp",
+        "........csiipp",
+        ".......cbb"
+      ]
+    },
+    "saddle": {
+      "at": [
+        74,
+        33
+      ],
+      "rows": [
+        "...yyyyyyyyyyyyyyy",
+        "..yjjjjjwjjwjjwjjjy",
+        "..iiwsslyyyjyyylswii",
+        ".jyilbbpgoyjyogpbbliyj",
+        "..gilbpvvyjwjyvvpblig",
+        "...mlbbppgywygppbblm",
+        "....mlipppgygpppilm",
+        ".....miilllgllliim",
+        ".......ppplilppp",
+        "..........gyg"
+      ]
+    }
+  }
+}

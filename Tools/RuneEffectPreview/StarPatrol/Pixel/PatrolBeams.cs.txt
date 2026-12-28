@@ -41,6 +41,8 @@ sealed partial class Scene
         Shine(end, 9, snow, power, Arg(axis));
     }
     static V Barrel(PatrolRig rig, Drone d) => d.Center + d.Axis * (rig.Barrel * d.Scale);
+    // 飞行中逐拍追瞄，抵达后爆点留在命中帧的世界位置。
+    V BoltGoal(int at) => Chasing ? Quarry(Min(f,at+FlightTicks)) : Target(at);
     void Bolt(V start, V end, float age, int seed)
     {
         if (age < 0 || age > FlightTicks + 22) return;
@@ -62,7 +64,7 @@ sealed partial class Scene
         V origin = Barrel(rig, d);
         if (charge > 0) Shine(origin, 16, violet, charge, d.Angle);
         if (power <= 0) return;
-        V end = Target(f) - d.Axis * 13;
+        V end = Quarry(f) - d.Axis * 13;
         PrismaticBeam(origin, end, f * ColorRate + i * .23f, power);
         Glow(origin, 29, ice, power);
         Shine(origin, 12 * power, snow, power, d.Angle);
@@ -98,8 +100,8 @@ sealed partial class Scene
         {
             float age = f - hit + 10;
             if (age < 0 || age > 32) continue;
-            V player = Player(hit - 10), target = Target(hit);
-            V aim = Dir(Arg(target - player));
+            V player = PilotAt(hit - 10), target = Quarry(Min(f,hit));
+            V aim = Dir(Arg(Quarry(hit-10) - player));
             Projectile(player + aim * 33 + new V(0, -4), target - aim * 12, age, hit, gold, true);
         }
         foreach (var (at, id) in Shots())
@@ -107,14 +109,14 @@ sealed partial class Scene
             float age = f - at;
             if (age < 0 || age > FlightTicks + 22 || Away(at, id) > 0) continue;
             int side = id%2 * 2 - 1;
-            V start = Player(at) + rig.HubOffset * new V(side, 1) + new V(side * 9, -16 + id/2 * 9);
-            Bolt(start, Target(at), age, at);
+            V start = Chasing ? ChaseRack(rig,side,id/2,at).point : Player(at) + rig.HubOffset * new V(side, 1) + new V(side * 9, -16 + id/2 * 9);
+            Bolt(start, BoltGoal(at), age, at);
         }
         for (int at = FirstShot, n = 0; at < Shift; at += Gap, ++n)
         {
             if (f < at || f > at + FlightTicks + 22) continue;
             V muzzle = Barrel(rig, DroneAt(rig, n % 6, at));
-            Bolt(muzzle, Target(at), f - at, at);
+            Bolt(muzzle, BoltGoal(at), f - at, at);
         }
         for (int i = 0; i < 6; ++i)
         {

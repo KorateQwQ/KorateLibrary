@@ -1,6 +1,6 @@
 // 这里接收武器命中事件，不需要知道玩家持有什么武器、演示走到哪个片段。
 [Flags]
-enum CrownPartner { None=0, Refraction=1, Avalanche=2 }
+enum CrownPartner { None=0, PairedGates=1, Avalanche=2 }
 
 sealed class CrownResponse
 {
@@ -19,6 +19,16 @@ sealed class CrownResponse
     public int LastSnow { get; private set; } = -1;
     public int AvalancheAt { get; private set; } = -1;
     public CrownBeam SnowInput { get; private set; }
+    // 记录每一拍的出射状态。晚到的绘制请求也只能从飞弹出生时的门心和扇面发射。
+    readonly List<CrownBeam> portals=new();
+    public CrownBeam PortalAt(int tick) => portals[tick-AvalancheAt];
+    public void AimSnow(int tick,V player,V target)
+    {
+        if (AvalancheAt<0 || tick<=AvalancheAt || !new CrownPath(tick,this).Releasing) return;
+        if (tick!=AvalancheAt+portals.Count) throw new InvalidOperationException("雪崩瞄准必须逐帧更新");
+        SnowInput=SnowInput.Steer(player,target);
+        portals.Add(SnowInput);
+    }
     public bool Linked => Relay.HasValue;
     bool PairPresent(int tick) => LatestPair is {} pair && tick < pair.Close;
 
@@ -34,7 +44,7 @@ sealed class CrownResponse
     public void WeaponHit(int tick, V player, V hit, bool critical, CrownPartner equipped, float fieldAngle)
     {
         Beams.RemoveAll(b => tick >= b.End);
-        if ((equipped & CrownPartner.Refraction)!=0 && critical &&
+        if ((equipped & CrownPartner.PairedGates)!=0 && critical &&
             (LastCrit<0 || tick-LastCrit>=CritInterval))
         {
             var pair=CrownBeam.Pair(tick,hit,fieldAngle);
@@ -50,6 +60,8 @@ sealed class CrownResponse
                 Relay=PairPresent(tick) ? LatestPair : null;
                 AvalancheAt=tick;
                 SnowInput=CrownBeam.Portal(tick,player,hit);
+                portals.Clear();
+                portals.Add(SnowInput);
             }
         }
         // 有镜时由镜面接管本次追击，不额外叠一次原光。
@@ -62,12 +74,12 @@ sealed class CrownResponse
 }
 
 // 单挂只在开镜时取一次玩家位置。背环不牵线，镜阵与弹道都留在世界坐标。
-readonly record struct CrownHalo(V Player)
+readonly record struct CrownHalo(CrownFlight Flight,float Back)
 {
     static float OrbitRadius => 36;
     static float OrbitTilt => -.16f;
     static V RingOffset => new(-13,-9);
-    public V Ring => Player + RingOffset;
+    public V Ring => Flight.Center + Flight.Offset(RingOffset*new V(Back,1));
     public V RingX => new V(Cos(OrbitTilt),Sin(OrbitTilt))*(OrbitRadius*.86f);
     public V RingY => new V(-Sin(OrbitTilt),Cos(OrbitTilt))*OrbitRadius;
 }
@@ -77,6 +89,7 @@ readonly record struct CrownBeam(int Birth, bool Paired, V Source, V Axis, float
     static V RearOffset => new(94,-86);
     static float PierceRange => 1680;
     static float GateStation => 194;
+    internal static float TurnLimit => MathHelper.ToRadians(1.2f);
     internal static float MirrorGap => 82;
     static float PierceSpeed => 638;
     static float HalfSpan => 217;
@@ -110,10 +123,23 @@ readonly record struct CrownBeam(int Birth, bool Paired, V Source, V Axis, float
     }
     // 保留主门的位置和光轴，只把圆镜移近。折光两侧沿相反方向向内入射。
     public static CrownBeam Feed(int birth,V gate,V axis) => new(birth,false,gate-axis*MirrorGap,axis,MirrorGap);
+    public V Pivot => Sink-Axis*GateStation;
+    float PivotSide { get; init; }
     public static CrownBeam Portal(int birth,V player,V target)
     {
         var line=Pierce(birth,player,target);
-        return Feed(birth,line.Source+line.Axis*GateStation,line.Axis);
+        return Feed(birth,line.Source+line.Axis*GateStation,line.Axis) with { PivotSide=target.X>=player.X ? -1 : 1 };
+    }
+    // 三角门和五边门以背镜为转轴。只限制瞄准光轴，镜盘自转和已出镜弹头不受影响。
+    public CrownBeam Steer(V player,V target)
+    {
+        V pivot=player+RearOffset*new V(PivotSide,1);
+        V delta=target-pivot;
+        float angle=Atan2(Axis.Y,Axis.X);
+        float turn=delta==V.Zero ? 0 : MathHelper.WrapAngle(Atan2(delta.Y,delta.X)-angle);
+        angle+=Math.Clamp(turn,-TurnLimit,TurnLimit);
+        V axis=new(Cos(angle),Sin(angle));
+        return this with { Source=pivot+axis*(GateStation-MirrorGap),Axis=axis };
     }
     public static float OutgoingRange => PierceRange-GateStation;
     public static CrownBeam Pair(int birth,V center,float bearing)

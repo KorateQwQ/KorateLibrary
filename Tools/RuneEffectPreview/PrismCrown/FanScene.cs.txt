@@ -5,14 +5,29 @@ sealed partial class CrownScene
     static V FanCenter => new(Width*.5f,Height*.5f);
     static V FanPlayer => FanCenter+new V(-237,34);
     static V FanAim => FanCenter+new V(188,-10);
+    static V FanFocus => CrownBeam.Portal(FanStart,FanPlayer,FanEnemy(0,0)).Sink;
     static int FanLead => 12;
     static int FanStart => FanAt+FanLead;
     static int FanTargets => 5;
-    static float FanHover => 5;
-    static RefractionFan Fan => new(CrownBeam.Portal(FanStart,FanPlayer,FanAim));
+    static V FanTravel => new(36,32);
+    static int FanGlide => 118;
+    static float FanDodge => 81;
+    static int DodgeAt => RefractionFan.Wide+14;
+    static int DodgeTicks => 8;
+    static V FanMotion(int t) => FanTravel*new V(Sin(Tau*t/FanGlide),Sin(Tau*t/FanLength));
+    // 从开门起按拍重放限速追瞄。断光时保存整束光的方向，供拆断和余烬绘制。
+    RefractionFan[] FanHistory(int age)
+    {
+        var history=new RefractionFan[Math.Max(age,0)+1];
+        history[0]=new(CrownBeam.Portal(FanStart,Pilot(FanStart),Enemy(FanStart,0)));
+        for (int t=1;t<history.Length;t++)
+            history[t]=new(history[t-1].Input.Steer(Pilot(FanStart+t),Enemy(FanStart+t,0)));
+        return history;
+    }
     static int FanLength => FanLead+RefractionFan.End+16;
     static float FanBlend(int tick) => Window(tick,FanAt-14,FanStart,FanStart+RefractionFan.Cut+8,Snow-15);
 
+    static float Dodge(int age) => FanDodge*Window(age,DodgeAt,DodgeAt+DodgeTicks,DodgeAt+2*DodgeTicks,DodgeAt+3*DodgeTicks);
     static V FanEnemy(int age,int i)
     {
         V offset=i switch {
@@ -20,51 +35,56 @@ sealed partial class CrownScene
             _=>throw new ArgumentOutOfRangeException(nameof(i))
         };
         float t=Tau*age/FanLength;
+        if (i==0) offset.Y-=Dodge(age);
         return FanAim+offset+new V(14*Sin(t+i),13*Sin(2*t+i));
     }
 
-    static bool Swept(RefractionFan fan,int age,int i,out V contact)
+    bool Swept(RefractionFan[] history,int age,int i,out V contact)
     {
         contact=default;
         if (age<RefractionFan.Pass || age>=RefractionFan.Cut) return false;
-        V delta=FanEnemy(age,i)-fan.Gate;
+        var fan=history[age];
+        V delta=Enemy(FanStart+age,i)-fan.Gate;
         for (int j=0;j<RefractionFan.Count;j++)
         {
             V dir=fan.Axis(age,j);
             float d=V.Dot(delta,dir);
-            if (d<0 || d>fan.Reach(age) || (delta-dir*d).LengthSquared()>HitRadius*HitRadius) continue;
+            if (d<0 || d>fan.Reach(age) || (delta-dir*d).LengthSquared()>TargetRadius*TargetRadius) continue;
             contact=fan.Gate+dir*d;
             return true;
         }
         return false;
     }
 
-    void DrawFan(int age)
+    void DrawFan(RefractionFan[] history,int age)
     {
-        RefractionFan fan=Fan;
-        light.Refract(fan,age);
-        for (int i=0;i<FanTargets;i++)
+        light.Refract(history[^1],history[Math.Min(age,RefractionFan.Cut)],age);
+        for (int i=0;i<TargetCount;i++)
         for (int back=0;back<PrismLight.ContactTicks;back++)
-            if (Swept(fan,age-back,i,out V p) && !Swept(fan,age-back-1,i,out _))
+            if (Swept(history,age-back,i,out V p) && !Swept(history,age-back-1,i,out _))
             {
-                light.Contact(p,V.Normalize(p-fan.Gate),back);
+                light.Contact(p,V.Normalize(p-history[age-back].Gate),back);
                 break;
             }
     }
 
-    static void CheckFan()
+    void CheckFan()
     {
-        RefractionFan fan=Fan;
-        if (fan.Input.Source.Y>=FanPlayer.Y || fan.Gate.X<=FanPlayer.X || fan.Gate.Y>=FanPlayer.Y ||
+        var history=FanHistory(RefractionFan.Cut);
+        CheckAim(FanStart,FanStart+RefractionFan.Cut,t=>history[t-FanStart].Input);
+        RefractionFan fan=history[0];
+        V player=Pilot(FanStart);
+        if (fan.Input.Source.Y>=player.Y || (fan.Gate.X-player.X)*Facing(FanStart)<=0 || fan.Gate.Y>=player.Y ||
             Abs(V.Distance(fan.Input.Source,fan.Gate)-CrownBeam.MirrorGap)>.01f)
             throw new InvalidOperationException("折射双镜位置或镜距异常");
         float last=0;
         var screen=new Rectangle(-32,-32,Width+64,Height+64);
         for (int t=RefractionFan.Pass;t<=RefractionFan.Cut;t++)
         {
+            fan=history[t];
             for (int i=0;i<RefractionFan.Count;i++)
             {
-                V end=fan.Gate+fan.Axis(t,i)*fan.Reach(t);
+                V end=fan.Gate+fan.Axis(t,i)*fan.Reach(t)-View(FanStart+t);
                 if (screen.Contains((int)end.X,(int)end.Y))
                     throw new InvalidOperationException($"折射第 {t} 帧第 {i} 束未穿出画面");
             }
@@ -73,9 +93,9 @@ sealed partial class CrownScene
                 throw new InvalidOperationException("折射光锥开度错误");
             last=spread;
         }
-        for (int i=0;i<FanTargets;i++)
-            if (!Enumerable.Range(RefractionFan.Wide,RefractionFan.Cut-RefractionFan.Wide).Any(t=>Swept(fan,t,i,out _)))
+        for (int i=0;i<TargetCount;i++)
+            if (!Enumerable.Range(RefractionFan.Wide,RefractionFan.Cut-RefractionFan.Wide).Any(t=>Swept(history,t,i,out _)))
                 throw new InvalidOperationException($"折射未扫过第 {i} 个靶");
-        Console.WriteLine($"虹冕折射：背镜 {fan.Input.Source} → 三角门 {fan.Gate}，{RefractionFan.Count} 束，扫过 {FanTargets} 靶。");
+        Console.WriteLine($"虹冕折射：背镜 {fan.Input.Source} → 三角门 {fan.Gate}，{RefractionFan.Count} 束，扫过 {TargetCount} 靶。");
     }
 }

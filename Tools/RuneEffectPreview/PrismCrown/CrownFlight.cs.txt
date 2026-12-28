@@ -1,0 +1,107 @@
+using static PrismLight;
+
+// 只看世界位移。面朝追兵倒飞时，制动的方向仍由原来的速度决定。
+readonly record struct CrownFlight(V Center,V Velocity,float Lean,float Brake,float Thrust)
+{
+    internal static int VelocityTicks => 3;
+    internal static int ResponseTicks => 7;
+    internal static int TipDelay => 5;
+    internal static int WakeTicks => 12;
+    internal static int BankTicks => 9;
+    internal static int Samples => Math.Max(BankTicks,Math.Max(TipDelay+1,WakeTicks));
+    static float Cruise => 20;
+    static float SideSpeed => .76f*Cruise;
+    static float FullImpulse => 7;
+    static float CruiseLean => .17f;
+    static float PushLean => .34f;
+    static float LeanLimit => .44f;
+    static float DiveSpeed => 12;
+    public float Speed => Sat(Velocity.Length()/Cruise);
+    public float Dive => Math.Clamp(Velocity.Y/DiveSpeed,-1,1);
+    public float Retreat(int facing) => Ease(0,SideSpeed,-facing*Velocity.X);
+
+    public static CrownFlight Sample(V center,V velocity,V previous)
+    {
+        float impulse=Math.Clamp((velocity.X-previous.X)/FullImpulse,-1,1);
+        float change=Abs(velocity.X)-Abs(previous.X);
+        float lean=CruiseLean*velocity.X/Cruise+PushLean*impulse;
+        return new(center,velocity,Math.Clamp(lean,-LeanLimit,LeanLimit),
+            Ease(0,FullImpulse,-change),Ease(0,FullImpulse,change));
+    }
+
+    // 杖柄和前臂用同一肩身变换，瞄准仍用世界角度。
+    public V Offset(V local) => new(local.X*Cos(Lean)-local.Y*Sin(Lean),local.X*Sin(Lean)+local.Y*Cos(Lean));
+}
+
+sealed partial class CrownScene
+{
+    // 预览从本帧向前取样，暂停、跨片段定位和倒放时不保留上一次绘制的状态。
+    CrownFlight FlightAt(int tick)
+    {
+        V At(int ago) => Pilot(Math.Max(0,tick-ago));
+        int span=CrownFlight.VelocityTicks,lag=CrownFlight.ResponseTicks;
+        V p=At(0);
+        return CrownFlight.Sample(p,(p-At(span))/span,(At(lag)-At(lag+span))/span);
+    }
+
+    void FlightHistory(int tick,Span<CrownFlight> trail,CrownFlight current)
+    {
+        trail[0]=current;
+        for (int i=1;i<trail.Length;i++) trail[i]=FlightAt(tick-i);
+    }
+
+    // 倒飞越快越收拢。转身后从新一侧重新累积，避免把相反朝向的收翼角度瞬间镜像过去。
+    float WingSide(int tick,ReadOnlySpan<CrownFlight> trail,float back)
+    {
+        if (!pursuit) return Side(tick);
+        int facing=Facing(tick);
+        float sum=0;
+        for (int i=0;i<CrownFlight.BankTicks && Facing(tick-i)==facing;i++) sum+=trail[i].Retreat(facing);
+        return Side(tick)*Min(back,sum/CrownFlight.BankTicks);
+    }
+}
+
+sealed partial class PrismLight
+{
+    static float WakeStart => .42f;
+    static float WakeStrength => .26f;
+    static float WakeBoost => .67f;
+    static float WakeLift => 26;
+    static float WakeDrift => 2.8f;
+    static float WakeInherit => .3f;
+    static float WispLength => 26;
+    static float WispWidth => 2.4f;
+    static float GlintSize => 6;
+
+    // 羽丝从飞过的位置向外舒展。只用出生时的速度着色，停下后旧光留在原路上。
+    void FlightWake(ReadOnlySpan<CrownFlight> trail,int tick)
+    {
+        for (int age=1;age<CrownFlight.WakeTicks;age++)
+        {
+            var sample=trail[age];
+            float speed=Ease(WakeStart,1,sample.Speed);
+            if (speed<=0) continue;
+            float u=age/(float)CrownFlight.WakeTicks;
+            float fade=Sin(PI*u);
+            V along=V.Normalize(sample.Velocity);
+            float power=fade*speed*(WakeStrength+WakeBoost*sample.Thrust);
+            int birth=tick-age;
+            for (int k=0;k<2;k++)
+            {
+                int seed=birth*37+k*109;
+                float side=k==0 ? -1 : 1;
+                float lift=side*WakeLift*(.6f+Rand(seed));
+                V drift=sample.Velocity*WakeInherit+V.UnitY*(side*WakeDrift*Rand(seed+1));
+                V at=sample.Center+new V(0,lift)+drift*age;
+                float size=.35f+.65f*Rand(seed+2);
+                V half=along*Min(WispLength*size*speed,drift.Length()*age*.5f);
+                V n=Normal(along)*WispWidth;
+                C ink=Shine(C.Lerp(Ice,Iris,Rand(seed+3)),power);
+                // 两端都收尖，不给移动碎光画出和飞弹一样的弹头。
+                Strip(Profile,at-half,at-n,at+n,at-half,C.Transparent,ink,0,1);
+                Strip(Profile,at-n,at+half,at+half,at+n,ink,C.Transparent,0,1);
+                if (size>.76f) Flash(at,GlintSize*size,.5f,Pearl,power);
+            }
+        }
+    }
+}

@@ -12,9 +12,10 @@ const cache = new Map();
 const backgrounds = ['腐化', '深色', '浅色'];
 const lenses = [1, 2, 4];
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let effect, enemy, variant, shot, background, zoom, x, y;
+let effect, enemy, camera, variant, shot, background, zoom, x, y;
 let buffered;
 let position, last, playing, loop, previousFrame = '', pending, drag;
+let dashFrames = [];
 
 function fail(message) {
   playing = false;
@@ -74,11 +75,11 @@ function setView(value) {
   redraw();
 }
 // 4× 跟随实际显示帧，而非请求中的帧。拖动保留相对于飞行员的偏移。
-function applyCamera(tick) {
+function applyCamera(tick, track = camera.track?.[tick]) {
   const w = canvas.width, h = canvas.height;
-  const target = zoom > 2 && effect.track?.[tick];
-  const dx = target ? target[0] - effect.width/2 : 0;
-  const dy = target ? target[1] - effect.height/2 : 0;
+  const target = zoom > 2 && track;
+  const dx = target ? target[0] - (shot?.x ?? effect.focusX ?? effect.width/2) : 0;
+  const dy = target ? target[1] - (shot?.y ?? effect.focusY ?? effect.height/2) : 0;
   const cx = Math.max(w/(2*zoom), Math.min(w-w/(2*zoom), x+dx));
   const cy = Math.max(h/(2*zoom), Math.min(h-h/(2*zoom), y+dy));
   x = cx-dx; y = cy-dy;
@@ -93,9 +94,12 @@ function selectVariant(value) {
   marks();
   redraw();
 }
+function enemyOptions(item) { return item.enemies ?? catalog.targets; }
 function selectEnemy(value) {
   enemy = value;
-  press('targets',catalog.targets.indexOf(value));
+  camera = effect.enemies ? value : effect;
+  $('dash').hidden = !live || !camera.dashCooldown;
+  press('targets',enemyOptions(effect).indexOf(value));
   redraw();
 }
 function selectShot(value) {
@@ -108,8 +112,10 @@ function selectShot(value) {
   marks();
   setView(zoom);
 }
-function selectEffect(index) {
+function selectEffect(index, targetId = enemy?.id) {
   releaseBuffer();
+  dashFrames = [];
+  $('dash').hidden = true;
   effect = catalog.effects[index];
   canvas.style.imageRendering = effect.smooth ? 'auto' : '';
   $('effect').selectedIndex = index;
@@ -117,6 +123,11 @@ function selectEffect(index) {
   $('group').textContent = effect.group;
   $('icon').src = media('../../RoguelikeSystem/RunePlaques/Assets/'+effect.icon+'.png');
   $('enemies').hidden = !effect.targets;
+  if (effect.targets) {
+    const options = enemyOptions(effect);
+    choices('targets',options,t => t.name,selectEnemy,effect.enemies ? null : t => media(root+t.id+'.png'));
+    selectEnemy(options.find(t => t.id === targetId) ?? options[0]);
+  } else camera = effect;
   $('options').hidden = !effect.variants;
   $('cuts').hidden = !effect.shots;
   document.querySelector('aside').classList.toggle('simple', !effect.targets && !effect.variants);
@@ -131,12 +142,11 @@ function selectEffect(index) {
   selectShot(null);
   setPlaying(!reduced);
 }
-function reset(index = 0) {
+function reset(index = 0, targetId = catalog.targets[0].id) {
   zoom = lenses[0];
   $('speed').value = '1';
   setLoop(true);
-  selectEnemy(catalog.targets[0]);
-  selectEffect(index);
+  selectEffect(index,targetId);
   setBackground(backgrounds[effect.backdrop ?? 0]);
 }
 function start() { return shot?.start ?? 0; }
@@ -169,7 +179,16 @@ function toggle() {
   if (!playing && position >= end()-1) position = start();
   setPlaying(!playing);
 }
-function restart() { position = start(); setPlaying(true); }
+function restart() { dashFrames = []; position = start(); setPlaying(true); }
+function dash() {
+  const tick = Math.max(1, liveTick());
+  const prior = dashFrames.filter(t => t < tick);
+  const lastDash = prior.at(-1) ?? camera.demoDashes.findLast(t => t < tick);
+  if (tick - lastDash < camera.dashCooldown) return;
+  dashFrames = [...prior, tick];
+  position = tick;
+  redraw();
+}
 
 function readPage(key) {
   const image = new Image();
@@ -194,7 +213,12 @@ function loadPage(key) {
   if (cache.size > 5) cache.delete(cache.keys().next().value);
   return entry;
 }
-function backdrop(context, dx, dy, w, h) {
+function backdrop(context, dx, dy, w, h, tick, scroll = camera.scroll?.[tick]) {
+  if (scroll && background===backgrounds[0]) {
+    if (!grounds.has('valley')) grounds.set('valley',movingValley(canvas.width,canvas.height));
+    grounds.get('valley')(context,scroll);
+    return;
+  }
   if (background === backgrounds[0]) {
     const grounded = !!(effect.targets && enemy.ground);
     if (!grounds.has(grounded)) grounds.set(grounded,corruptionValley(grounded,canvas.width,canvas.height));
@@ -261,7 +285,8 @@ function updateTime(tick) {
   $('frame').textContent = tick+' 帧';
 }
 function sceneKey() {
-  return effect.id + '/' + (effect.targets ? enemy.id : 'idle') + (variant ? '-'+variant.id : '') + '/';
+  const inputs = camera.dashCooldown && dashFrames.length ? '@'+dashFrames.join(',') : '';
+  return effect.id + '/' + (effect.targets ? enemy.id : 'idle') + (variant ? '-'+variant.id : '') + inputs + '/';
 }
 function draw(tick) {
   const folder = sceneKey();
@@ -292,7 +317,7 @@ function draw(tick) {
   ctx.save();
   ctx.imageSmoothingEnabled = !!effect.smooth;
   applyCamera(tick);
-  if (moved || !effect.preload) backdrop(ctx,0,0,w,h);
+  if (moved || !effect.preload) backdrop(ctx,0,0,w,h,tick);
   ctx.drawImage(effect.preload ? page.pages[index] : page.image, sx, sy, sw, sh, dx, dy, sw, sh);
   if (additive) {
     ctx.globalCompositeOperation = 'lighter';
@@ -329,7 +354,6 @@ function configure() {
   if (!catalog) fail('尚未生成本机预览帧。请双击同目录下的「重建预览.cmd」，完成后刷新。');
   catalog.effects.forEach(e => $('effect').add(new Option(e.group+' · '+e.title, e.id)));
   $('effect').onchange = e => {selectEffect(e.target.selectedIndex); e.target.blur();};
-  choices('targets',catalog.targets,t => t.name,selectEnemy,t => media(root+t.id+'.png'));
   choices('scenes',backgrounds,v => v,setBackground);
   $('reset').onclick = () => reset();
   $('toggle').onclick = toggle;
@@ -352,6 +376,7 @@ function configure() {
   document.onkeydown = e => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.target.matches('select')) return;
     if (e.code === 'Space') toggle();
+    else if (e.code === 'KeyX' && live && camera.dashCooldown) { if (!e.repeat) dash(); }
     else if (e.code === 'ArrowLeft') e.shiftKey ? jump(-1) : seek(position-1);
     else if (e.code === 'ArrowRight') e.shiftKey ? jump(1) : seek(position+1);
     else if (e.code === 'KeyR') restart();
@@ -376,10 +401,11 @@ function configure() {
   // 兼容以前分享的折射链接，仍进入同一个虹冕时间轴。
   const legacyFan = location.hash === '#prismFan';
   const selected = catalog.effects.findIndex(item => item.id === (legacyFan ? 'prismCrown' : location.hash.slice(1)));
-  reset(Math.max(0,selected));
+  const params = new URLSearchParams(location.search);
+  reset(Math.max(0,selected),params.get('target') ?? undefined);
   if (legacyFan && selected>=0) selectShot(effect.shots.find(s=>s.name==='折射'));
   // 片段直达先看完整取景；一般演出链接保留各自的初始镜头。
-  const requestedShot = new URLSearchParams(location.search).get('shot');
+  const requestedShot = params.get('shot');
   const clip = selected>=0 && effect.shots?.find(s=>s.name===requestedShot);
   if (clip) selectShot(clip);
   else if (effect.initialZoom) setView(effect.initialZoom);

@@ -4,7 +4,7 @@ using static KL.Drawing.LayerDrawRequestSystem;
 using static PrismLight;
 
 // 仅在此处模拟武器、换装和敌群运动。所有位置均是 1× 世界坐标，缩放交给预览镜头。
-sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bloom, PrismLight light, ContentManager content)
+sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bloom, PrismLight light, ContentManager content, bool pursuit)
 {
     public static int Width => Stage.Width*2;
     public static int Height => Stage.Height*2;
@@ -16,7 +16,8 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
     static int Snow => FanAt+FanLength;
     static int Both => Snow+280;
     static int Retreat => Both+320;
-    static int SpellTravel => 18;
+    // 贴身冲锋时缩短示意弹的飞行段，避免玩家撤退后猪鲨已经越过发射点。
+    static int SpellTravel => 6;
     static int CastWindup => 4;
     static int CastRecovery => 10;
     static int RapidGap => 20;
@@ -29,7 +30,6 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
     static int FirstCrit => Lens+24;
     static int FirstSolo => Solo+30;
     static float CrossAngle => -.15f;
-    static V LinkHover => new(-26,12);
     static V Behind => new(151,33);
     static float HitRadius => 23;
     static float Bloom => .55f;
@@ -54,15 +54,22 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
         FanAt,FanStart+RefractionFan.Pass,FanAt+85,FanStart+RefractionFan.Cut,
         Snow+75,SnowBurst-1,SnowBurst+10,SnowBurst+22,SnowBurst+34,SnowBurst+46,SnowBurst+56,SnowBurst+62,FirstPair,Both+95,Both+138,
         LinkedBurst-1,LinkedBurst+19,LinkedBurst+33,LinkedBurst+51,LinkedBurst+64,LinkedBurst+88,LinkedBurst+105,Retreat,Length-1];
-    public static object Catalog => new {
-        id="prismCrown",title="虹冕",group="棱彩",icon="棱彩铭牌",targets=false,
+    public string TargetId => pursuit ? "fishron" : "group";
+    object EnemyOption => new {
+        id=TargetId,name=pursuit ? "猪鲨" : "群怪",
+        scroll=pursuit ? Enumerable.Range(0,Length).Select(Scroll) : null,
+        track=pursuit ? Enumerable.Range(0,Length).Select(Track) : null
+    };
+    public static object Catalog(CrownScene[] scenes) => new {
+        id="prismCrown",title="虹冕",group="棱彩",icon="棱彩铭牌",targets=true,
         width=Width,height=Height,length=Length,columns=Columns,additive=true,
         smooth=true,focusX=Aim.X,focusY=Aim.Y,
+        enemies=scenes.Select(scene=>scene.EnemyOption),
         shots=new[] {
             new {name="展翼",start=0,end=Solo,x=Start.X,y=Hover.Y},
             new {name="单挂",start=Solo,end=Lens,x=Hover.X,y=Hover.Y-44},
             new {name="折光",start=Lens,end=FanAt,x=Aim.X-58,y=Aim.Y},
-            new {name="折射",start=FanAt,end=Snow,x=Fan.Gate.X,y=Fan.Gate.Y},
+            new {name="折射",start=FanAt,end=Snow,x=FanFocus.X,y=FanFocus.Y},
             new {name="雪崩",start=Snow,end=Both,x=Hover.X+110,y=Hover.Y-46},
             new {name="串联",start=Both,end=Length,x=FanCenter.X,y=Hover.Y-46}
         }
@@ -72,36 +79,40 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
     static IEnumerable<Hit> Attacks()
     {
         for (int i=0;i<3;i++) yield return new(FirstSolo+i*SoloGap,CrownPartner.None,false);
-        for (int i=0;i<2;i++) yield return new(FirstCrit+i*PairGap,CrownPartner.Refraction,true);
+        for (int i=0;i<2;i++) yield return new(FirstCrit+i*PairGap,CrownPartner.PairedGates,true);
         for (int i=0;i<CrownResponse.SnowLimit;i++) yield return new(FirstSnow+i*RapidGap,CrownPartner.Avalanche,false);
         for (int i=0;i<CrownResponse.SnowLimit+ContinuedHits;i++)
-            yield return new(FirstPair+i*RapidGap,CrownPartner.Avalanche|CrownPartner.Refraction,i==2 || i==CrownResponse.SnowLimit-1);
+            yield return new(FirstPair+i*RapidGap,CrownPartner.Avalanche|CrownPartner.PairedGates,i==2 || i==CrownResponse.SnowLimit-1);
     }
     static float Window(float t,float a,float b,float c,float d) => Ease(a,b,t)*(1-Ease(c,d,t));
     static float Phase(int t) => Tau*t/Length;
     static float Air(int t) => Window(t,0,44,Length-48,Length);
     static float Side(int t) => Window(t,49,Solo+8,Retreat,Retreat+35);
-    static V Pilot(int t)
+    V Pilot(int t)
     {
+        if (pursuit) return V.Lerp(Start,Hover,Air(t))+Chase.Motion(t);
         float a=Phase(t),air=Air(t);
         float glide=Window(t,38,105,Retreat-9,Length-8);
         V p=V.Lerp(Start,Hover,glide);
         p+=new V(27*Sin(4*a)*air,-86*air*(1-glide)+17*Sin(9*a)*air);
         p+=Launch*Window(t,4,43,49,80)+Dash*Window(t,51,88,94,146);
         p+=new V(-42,-43)*Window(t,Lens+20,Lens+58,Lens+105,FanAt);
-        p+=new V(51,33)*Window(t,Snow+24,Snow+87,SnowBurst-18,Both);
-        p+=LinkHover*Window(t,Both+31,Both+94,Retreat-35,Retreat);
-        return V.Lerp(p,FanPlayer+new V(0,FanHover*Sin(Tau*(t-FanStart)/FanLength)),FanBlend(t));
+        return V.Lerp(p,FanPlayer+FanMotion(t-FanStart),FanBlend(t));
     }
-    static V Enemy(int t,int i)
+    int TargetCount => pursuit ? 1 : FanTargets;
+    float TargetRadius => pursuit ? FishHitRadius : HitRadius;
+    V Enemy(int t,int i)
     {
-        if (t>=Snow) return FishPosition(t);
+        if (pursuit) return FishPosition(t);
+        int age=t-FanStart;
         float a=Phase(t)*7+i*Tau/3;
-        V p=Aim+new V(24*Sin(a),26*Cos(a*1.3f));
-        if (i==0) return V.Lerp(p,FanEnemy(t-FanStart,i),FanBlend(t));
-        return Enemy(t,0)+Behind+new V(0,7*Sin(a));
+        if (i==0) return V.Lerp(Aim+new V(24*Sin(a),26*Cos(a*1.3f)),FanEnemy(age,0),FanBlend(t));
+        V offset=FanEnemy(age,i)-FanEnemy(age,0);
+        // 单挂时排成前后两列，随后散开，仍是同一群目标。
+        if (i==1) offset=V.Lerp(Behind+new V(0,7*Sin(a)),offset,Ease(Lens,Lens+60,t));
+        return Enemy(t,0)+offset;
     }
-    static CrownResponse Response(int tick)
+    CrownResponse Response(int tick)
     {
         var state=new CrownResponse();
         if (tick>=Retreat) return state;
@@ -116,10 +127,15 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
                 state.AimPair(aimAt,Enemy(aimAt,0));
             }
         }
+        if (state.AvalancheAt>=0)
+        {
+            int close=new CrownPath(tick,state).Close;
+            for(int t=state.AvalancheAt+1;t<=tick && t<close;t++) state.AimSnow(t,Pilot(t),Enemy(t,0));
+        }
         return state;
     }
     // 跳帧只重放已发生的发射；镜心位置取出生帧，此后只读本帧目标，不用未来的命中点捏曲线。
-    static IEnumerable<LightDart> Volley(int tick,CrownResponse state)
+    IEnumerable<LightDart> Volley(int tick,CrownResponse state)
     {
         var field=new CrownPath(tick,state);
         if (field.Start<0 || tick<field.First || tick>=field.Last+LightDart.Lifetime) yield break;
@@ -127,32 +143,46 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
         for (int shot=0;shot<field.ShotsAt(birth);shot++)
         {
             var dart=field.Launch(birth,shot);
-            for (int t=birth+1;t<=tick && dart.Impact<LightDart.Afterglow;t++) dart.Advance(FishPosition(t));
+            for (int t=birth+1;t<=tick && dart.Impact<LightDart.Afterglow;t++) dart.Advance(Enemy(t,0));
             if (dart.Impact<LightDart.Afterglow) yield return dart;
         }
     }
 
-    static float Visibility(int tick,int i) => i==0 ? Window(tick,60,97,Snow-15,Snow) :
-        Window(tick,Solo-10,FirstSolo-1,Lens-12,Lens+12);
+    static float Visibility(int tick,int i) => i switch {
+        0 => Window(tick,60,97,Retreat,Retreat+Coast),
+        1 => Window(tick,Solo-10,FirstSolo-1,Retreat,Retreat+Coast),
+        _ => Window(tick,Lens,Lens+60,Retreat,Retreat+Coast)
+    };
 
     // 光头每帧扫过一段，记录该段内的所有接触。后排命中不以第一只怪为终点。
-    static IEnumerable<(V Point,int Age)> Crossings(CrownBeam beam,int tick)
+    IEnumerable<(V Point,int Age)> Crossings(CrownBeam beam,int tick)
     {
         for (int t=beam.Fire;t<=tick && beam.DistanceAt(t-1)<beam.Reach;t++)
-        for (int i=0;i<(t>=Snow ? 1 : 2);i++)
+        for (int i=0;i<TargetCount;i++)
         {
-            if (t<Snow && Visibility(t,i)<=0) continue;
+            if (!pursuit && Visibility(t,i)<=0) continue;
             V delta=Enemy(t,i)-beam.Source;
             float x=V.Dot(beam.Axis,delta);
             if (x<=beam.DistanceAt(t-1) || x>beam.DistanceAt(t)) continue;
-            float radius=t>=Snow ? FishHitRadius : HitRadius;
+            float radius=TargetRadius;
             if ((delta-beam.Axis*x).LengthSquared()<=radius*radius)
                 yield return (beam.Source+beam.Axis*x,tick-t);
         }
     }
 
-    static float StaffAngle(int tick) => Atan2((Enemy(tick,0)-Pilot(tick)).Y,(Enemy(tick,0)-Pilot(tick)).X)-.21f;
-    static V Muzzle(int tick) => Pilot(tick)+Hand+new V(Cos(StaffAngle(tick)),Sin(StaffAngle(tick)))*StaffReach;
+    int Facing(int t) => pursuit ? Chase.Facing(t) : 1;
+    V Grip(int t,CrownFlight flight) => flight.Offset(Hand*new V(Facing(t),1));
+    float StaffAngle(int tick)
+    {
+        V delta=Enemy(tick,0)-Pilot(tick);
+        return Atan2(delta.Y,delta.X)-.21f*Facing(tick);
+    }
+    V Muzzle(int tick)
+    {
+        var flight=FlightAt(tick);
+        float angle=StaffAngle(tick);
+        return flight.Center+Grip(tick,flight)+new V(Cos(angle),Sin(angle))*StaffReach;
+    }
     static int ActionAge(int t)
     {
         foreach (var hit in Attacks())
@@ -162,34 +192,34 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
         }
         return -1;
     }
-    void Player(int tick,V p)
+    void Player(int tick,V p,CrownFlight flight)
     {
         int age=ActionAge(tick);
+        int facing=Facing(tick);
         void Staff()
         {
             float lift=1-Window(age,0,CastWindup,CastWindup+3,CastWindup+CastRecovery);
-            batch.Draw(staff,p+Hand,null,C.White,StaffAngle(tick)+PI/4-lift*.46f,
+            batch.Draw(staff,p+Grip(tick,flight),null,C.White,StaffAngle(tick)+PI/4-lift*.46f*facing,
                 new V(5,staff.Height-5),1,SpriteEffects.None,0);
         }
         // 只画装备本身，和巡星共用 40×56 的原版复合帧。前手压在法杖握把上方。
-        stage.DrawPlayer(p,1,age<0 ? 2 : 5,true,age<0 ? null : Staff);
+        stage.DrawPlayer(p,1,age<0 ? 2 : 5,true,age<0 ? null : Staff,facing:FishronPursuit.Flip(facing),lean:flight.Lean);
     }
-    void Targets(int tick)
+    void Targets(int tick,RefractionFan[]? history)
     {
-        if (tick>=Snow)
+        if (pursuit)
         {
-            DrawFish(tick);
+            DrawFish(tick,history!=null && Swept(history,tick-FanStart,0,out _));
             return;
         }
-        float fan=FanBlend(tick);
-        for (int i=0;i<(fan>0 ? FanTargets : 2);i++)
+        for (int i=0;i<TargetCount;i++)
         {
-            float opacity=i>0 && fan>0 ? fan : Visibility(tick,i);
+            float opacity=Visibility(tick,i);
             if (opacity<=0) continue;
             Texture2D npc=i==0 ? corruptor : eater;
             int frames=i==0 ? 3 : 2, h=npc.Height/frames;
-            V p=i>0 && fan>0 ? FanEnemy(tick-FanStart,i) : Enemy(tick,i);
-            bool struck=fan>0 && Swept(Fan,tick-FanStart,i,out _);
+            V p=Enemy(tick,i);
+            bool struck=history!=null && Swept(history,tick-FanStart,i,out _);
             batch.Draw(npc,new V(Round(p.X),Round(p.Y)),new Rectangle(0,(tick/7+i)%frames*h,npc.Width,h),
                 (struck ? C.White : Starlight)*opacity,PI/2+.13f*Sin(tick*.08f+i),new V(npc.Width*.5f,h*.5f),1,SpriteEffects.None,0);
         }
@@ -199,45 +229,76 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
         foreach (var hit in Attacks())
         {
             int age=tick-hit.Tick;
-            if (age < -SpellTravel || age>CastRecovery) continue;
+            int travel=SpellTravel;
+            if (age < -travel || age>CastRecovery) continue;
             V target=Enemy(tick,0);
             if (age<0)
             {
-                V start=Muzzle(hit.Tick-SpellTravel);
-                light.RubyShot(V.Lerp(start,target,1+age/(float)SpellTravel),V.Normalize(target-start),Ruby,Ember);
+                V start=Muzzle(hit.Tick-travel);
+                light.RubyShot(V.Lerp(start,target,1+age/(float)travel),V.Normalize(target-start),Ruby,Ember);
             }
-            else light.RubyImpact(target,age/(float)CastRecovery,hit.Critical,Ruby,Ember);
+            else light.RubyImpact(Enemy(hit.Tick,0),age/(float)CastRecovery,hit.Critical,Ruby,Ember);
         }
     }
     public void Draw(int tick)
     {
         var state=Response(tick);
         var path=new CrownPath(tick,state);
-        V player=Pilot(tick);
-        Targets(tick);
+        var flight=FlightAt(tick);
+        V view=View(tick);
+        var history=tick>=FanStart && tick<Snow ? FanHistory(tick-FanStart) : null;
+        Targets(tick,history);
         RequestBloom("PrismCrown",DrawTargetLayer.Projectiles,DrawTiming.After,()=> {
             batch.End();
-            float side=Side(tick);
+            Span<CrownFlight> trail=stackalloc CrownFlight[CrownFlight.Samples];
+            FlightHistory(tick,trail,flight);
+            float back=pursuit ? Chase.Sweep(tick) : 1;
+            float side=WingSide(tick,trail,back);
             float power=path.Power;
             foreach (var beam in state.Beams) power=Max(power,beam.Aperture(tick));
-            light.Wings(player,MathHelper.Lerp(SpreadScale,TravelScale,side),tick,Phase(tick),Air(tick),side,power);
-            light.Reservoir(new CrownHalo(player),state,tick);
+            light.Wings(trail,MathHelper.Lerp(SpreadScale,TravelScale,side),tick,Phase(tick),Air(tick),side,power,Facing(tick));
+            light.Reservoir(new CrownHalo(flight,Facing(tick)*back),state,tick);
             light.Route(path);
-            if (tick>=FanStart && tick<Snow) DrawFan(tick-FanStart);
+            if (history!=null) DrawFan(history,tick-FanStart);
             foreach (var beam in state.Beams)
                 if (tick<beam.Close)
                     foreach (var hit in Crossings(beam,tick)) light.Contact(hit.Point,beam.Axis,hit.Age);
             foreach (var dart in Volley(tick,state)) light.Dart(dart);
             Weapon(tick);
-            light.Paint(Matrix.Identity);
+            light.Paint(Matrix.CreateTranslation(-view.X,-view.Y,0));
         });
         bloom.Flush(Bloom,Levels);
-        Player(tick,new V(Round(player.X),Round(player.Y)));
+        V screen=flight.Center-view;
+        Player(tick,new V(Round(screen.X),Round(screen.Y)),flight);
     }
 
-    public static void Check()
+    // 用实际门位逆推出背镜锚点，并验证每一拍沿最短方向转向，急变向时确实受限。
+    void CheckAim(int start,int end,Func<int,CrownBeam> read)
+    {
+        int limited=0;
+        var previous=read(start);
+        for (int t=start+1;t<=end;t++)
+        {
+            var beam=read(t);
+            var direct=CrownBeam.Portal(start,Pilot(t),Enemy(t,0));
+            float Angle(V axis) => Atan2(axis.Y,axis.X);
+            float delta=MathHelper.WrapAngle(Angle(direct.Axis)-Angle(previous.Axis));
+            float actual=MathHelper.WrapAngle(Angle(beam.Axis)-Angle(previous.Axis));
+            if (Abs(delta)>CrownBeam.TurnLimit) ++limited;
+            if (Abs(actual-Math.Clamp(delta,-CrownBeam.TurnLimit,CrownBeam.TurnLimit))>.0001f ||
+                V.Distance(beam.Pivot,direct.Pivot)>.01f || Abs(V.Distance(beam.Source,beam.Sink)-CrownBeam.MirrorGap)>.01f)
+                throw new InvalidDataException($"虹冕：第 {t} 帧镜组脱离玩家、镜距改变或转向异常");
+            previous=beam;
+        }
+        if (limited==0 && (pursuit || start==FanStart)) throw new InvalidDataException($"虹冕：第 {start} 帧开始的演示未触发转速限制");
+        Console.WriteLine($"虹冕：第 {start}–{end} 帧镜组跟随玩家，{limited} 帧达到转速上限。");
+    }
+
+    public void Check()
     {
         CheckFan();
+        if (pursuit) CheckPursuit();
+        CheckPairs();
         if (Response(FirstSolo).EchoAt!=FirstSolo || Response(FirstCrit).LastCrit!=FirstCrit ||
             Response(SnowBurst-1).Snow!=CrownResponse.SnowLimit-1 || Response(SnowBurst).Linked ||
             Response(SnowBurst).AvalancheAt!=SnowBurst || Response(LinkedBurst-1).Snow!=CrownResponse.SnowLimit-1 ||
@@ -246,13 +307,13 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
         foreach (var hit in Attacks().Where(h=>h.Cards==CrownPartner.None))
         {
             var shot=Response(hit.Tick).Beams.Single(b=>b.Birth==hit.Tick);
-            if (shot.Source.X>=Pilot(hit.Tick).X || Crossings(shot,shot.Snap).Count()!=2 ||
-                shot.Sink.X<Width || shot.Strength(shot.Snap)!=0)
-                throw new InvalidDataException($"虹冕：背镜 {hit.Tick} 未贯穿两靶或未及时断光");
+            if (shot.Source.X>=Pilot(hit.Tick).X || Crossings(shot,shot.Snap).Count()!=(pursuit ? 1 : 2) ||
+                shot.Sink.X-View(shot.Fire).X<Width || shot.Strength(shot.Snap)!=0)
+                throw new InvalidDataException($"虹冕：背镜 {hit.Tick} 未贯穿预期目标或未及时断光");
         }
         var chain=new CrownResponse();
         foreach (int tick in new[] {0,CrownResponse.CritInterval-1,CrownResponse.CritInterval})
-            chain.WeaponHit(tick,Hover,Enemy(tick,0),true,CrownPartner.Refraction,CrossAngle);
+            chain.WeaponHit(tick,Hover,Enemy(tick,0),true,CrownPartner.PairedGates,CrossAngle);
         var first=chain.Beams[0];
         if (chain.Beams.Count!=2 || first.Strength(first.Fire+1)<1 || first.Strength(chain.Beams[1].Fire-1)>0 ||
             first.End<=chain.Beams[1].Fire || first.Sink==chain.Beams[1].Sink)
@@ -284,12 +345,14 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
             var path=new CrownPath(burst,Response(burst));
             int end=burst==SnowBurst ? Both : Retreat;
             var gateAtFire=new CrownPath(path.First,Response(path.First));
-            if (gateAtFire.Lens.Sides!=5 || gateAtFire.Transmission!=1 || gateAtFire.Center!=path.Center ||
+            if (gateAtFire.Lens.Sides!=5 || gateAtFire.Transmission!=1 || gateAtFire.Center==path.Center ||
                 new CrownPath(path.Feed,Response(path.Feed)).Transmission>=1 ||
                 Volley(path.First-1,Response(path.First-1)).Any() ||
                 V.Distance(path.Center,Pilot(burst))>160 || path.Center.X<=Pilot(burst).X ||
-                path.Input!=CrownBeam.Portal(burst,Pilot(burst),FishPosition(burst)))
+                path.Input!=CrownBeam.Portal(burst,Pilot(burst),Enemy(burst,0)))
                 throw new InvalidDataException("虹冕：雪崩未从身旁的五边门出射");
+            var emitted=new CrownPath(path.Last,Response(path.Last));
+            CheckAim(burst,path.Last,emitted.Response.PortalAt);
             for (int shot=0;shot<path.PerTick;shot++)
             {
                 var angles=new HashSet<int>();
@@ -298,9 +361,10 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
                 {
                     if (shot>=path.ShotsAt(birth)) continue;
                     ++samples;
-                    var dart=path.Launch(birth,shot);
-                    float angle=MathHelper.WrapAngle(Atan2(dart.Axis.Y,dart.Axis.X)-path.Lens.Tilt);
-                    if (dart.Position!=path.Center || Abs(angle)>CrownPath.Aperture*.5f+.0001f)
+                    var dart=emitted.Launch(birth,shot);
+                    var source=emitted.Response.PortalAt(birth);
+                    float angle=MathHelper.WrapAngle(Atan2(dart.Axis.Y,dart.Axis.X)-Atan2(source.Axis.Y,source.Axis.X));
+                    if (dart.Position!=source.Sink || Abs(angle)>CrownPath.Aperture*.5f+.0001f)
                         throw new InvalidDataException("虹冕：追踪弹偏离镜心或越过出射扇面");
                     angles.Add((int)Round(MathHelper.ToDegrees(angle)*10));
                 }
@@ -318,7 +382,7 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
                     if (dart.Age==0) { ++firedCount; continue; }
                     if (dart.Impact==1)
                     {
-                        if (dart.Position!=FishPosition(t)) throw new InvalidDataException("追踪弹命中位置滞后于猪鲨");
+                        if (dart.Position!=Enemy(t,0)) throw new InvalidDataException("追踪弹命中位置滞后于目标");
                         ++hits;last=t;
                     }
                     if (dart.Impact>0) continue;
@@ -331,7 +395,7 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
                 peak=Math.Max(peak,live);
                 if (live>0)
                 {
-                    float y=FishPosition(t).Y;
+                    float y=Enemy(t,0).Y;
                     top=Min(top,y); bottom=Max(bottom,y);
                 }
                 if (t>=path.First && t<=path.Last && path.ShotsAt(t)<1)
@@ -340,9 +404,9 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
                     throw new InvalidDataException($"虹冕：齐射第 {t} 帧出现空档，仅 {live} 枚在途");
             }
             if (hits!=firedCount || firedCount!=path.ShotCount || last+LightDart.Afterglow>=end ||
-                turns==0 || longest<150 || peak<path.PerTick*7 || bottom-top<DashRadius.Y*1.8f)
-                throw new InvalidDataException($"虹冕：命中 {hits}/{firedCount}，急折 {turns}，最长 {longest}，末击 {last}，回收 {end}");
-            Console.WriteLine($"虹冕：{burst} 帧，五边门 {path.First}–{path.Last}，猪鲨纵移 {bottom-top:F0}px，追踪 {hits}/{firedCount}，峰值在途 {peak} 枚，急折 {turns}，末击 {last} 帧。");
+                longest<150 || peak<path.PerTick*7 || pursuit && (turns==0 || bottom-top<DiveHeight*1.8f))
+                throw new InvalidDataException($"虹冕：命中 {hits}/{firedCount}，急折 {turns}，最长 {longest}，末击 {last}，回收 {end}，峰值 {peak}，纵移 {bottom-top}");
+            Console.WriteLine($"虹冕：{burst} 帧，五边门 {path.First}–{path.Last}，{TargetId} 纵移 {bottom-top:F0}px，追踪 {hits}/{firedCount}，峰值在途 {peak} 枚，急折 {turns}，末击 {last} 帧。");
         }
     }
 }

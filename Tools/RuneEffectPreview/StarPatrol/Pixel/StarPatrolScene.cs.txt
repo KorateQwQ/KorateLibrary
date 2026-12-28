@@ -7,39 +7,86 @@ using static PatrolRig;
 // HTML 的片段、移动靶和时间轴只在这里装配。Original 的独立 Host 不参与编译。
 sealed class StarPatrolScene(Scene scene, KL.Drawing.DrawSystem bloom, PatrolRig rig)
 {
+    public static int Width => Stage.Width*2;
+    public static int Height => Stage.Height*2;
     public static int Length => 660;
     internal static float Gain => .56f;
     internal static int Levels => 4;
     public static V TargetShift => new(86, 0);
-    static V Origin => new(Stage.Width / 2 - 320 - TargetShift.X / 2, Stage.Height / 2 - 155);
-    public static int[] Samples => [0, 44, 57, 76, 80, 86, 96, 110, 127, 148, 160, 177, 181, 195, 204,
-        211, 214, 226, 244, 271, 302, 330, 384, 410, 436, 442, 445, 460, 488, 510, 522, 552, 600, 639, 659];
-    public static object Catalog => new
+    static V Center => new(Width/2,Height/2);
+    V Pilot(int t) => scene.Route.Pilot(t);
+    V Fish(int t) => scene.Route.Fish(t);
+    V Camera(int t)
     {
-        id = "starPatrol", title = "巡星", group = "棱彩", icon = "棱彩铭牌", targets = false,
-        width = Stage.Width, height = Stage.Height, length = Length, additive = true,
+        V view=scene.Route.View(t)-V.UnitY*(OrbitLift*OrbitBlend(t));
+        float y=Fish(t).Y-Center.Y;
+        view.Y=Math.Clamp(view.Y,y-154,y+60);
+        return view;
+    }
+    static float OrbitLift => 58;
+    static float OrbitBlend(int t) => MathHelper.SmoothStep(0,1,Math.Clamp((t-375)/45f,0,1))
+        *MathHelper.SmoothStep(0,1,Math.Clamp((570-t)/45f,0,1));
+    float[] Scroll(int t) => [Camera(t).X,Camera(t).Y,1];
+    float[] Track(int t)
+    {
+        float lead=MathHelper.Lerp(.16f,.77f,MathHelper.SmoothStep(0,1,Math.Clamp((t-94)/42f,0,1))
+            *MathHelper.SmoothStep(0,1,Math.Clamp((588-t)/42f,0,1)));
+        V p=V.Lerp(Pilot(t),Fish(t),lead)-Camera(t);
+        p.Y=MathHelper.Lerp(p.Y,Fish(t).Y-Camera(t).Y-44,OrbitBlend(t));
+        return [p.X,p.Y];
+    }
+    static V Origin => new(Stage.Width / 2 - 320 - TargetShift.X / 2, Stage.Height / 2 - 155);
+    static V Focus => Origin+Center*.5f;
+    public static int[] Samples => [0, 44, 57, 76, 80, 86, 96, 110, 127, 148, 160, 177, 181, 195, 204,
+        211, 214, 226, 244, 271, 302, 330, 384, 410, 436, 442, 445, 460, 468, 469, 488, 510, 522, 552, 583, 600, 606, 607, 639, 659];
+    public object Catalog => new
+    {
+        id = "starPatrol", title = "巡星", group = "棱彩", icon = "棱彩铭牌", targets = true, initialZoom = 2,
+        enemies = new object[] {
+            new { id="fishron", name="猪鲨", dashCooldown=PatrolMotion.Cooldown, demoDashes=PatrolRoute.DemoDashes,
+                scroll=Enumerable.Range(0,Length).Select(Scroll),track=Enumerable.Range(0,Length).Select(Track) },
+            new { id="idle", name="训练靶" }
+        },
+        width = Width, height = Height, length = Length, additive = true, columns = 1,
         shots = new[] {
-            new { name = "主翼", start = 0, end = 110, x = Origin.X + 185, y = Origin.Y + 175 },
-            new { name = "点射", start = 110, end = Scene.Shift, x = Origin.X + TargetShift.X + 366, y = Origin.Y + 168 },
-            new { name = "齐射", start = Scene.Shift, end = 330, x = Origin.X + TargetShift.X + 366, y = Origin.Y + 93 },
-            new { name = "绕顶", start = 330, end = 573, x = Origin.X + TargetShift.X + 441, y = Origin.Y + 78 },
-            new { name = "推进", start = 573, end = Length, x = Origin.X + 230, y = Origin.Y + 185 }
+            new { name = "主翼", start = 0, end = 110, x = Focus.X + 185, y = Focus.Y + 175 },
+            new { name = "点射", start = 110, end = Scene.Shift, x = Focus.X + TargetShift.X + 366, y = Focus.Y + 168 },
+            new { name = "齐射", start = Scene.Shift, end = 330, x = Focus.X + TargetShift.X + 366, y = Focus.Y + 93 },
+            new { name = "绕顶", start = 330, end = 573, x = Focus.X + TargetShift.X + 441, y = Focus.Y + 78 },
+            new { name = "推进", start = 573, end = Length, x = Focus.X + 230, y = Focus.Y + 185 }
         }
     };
+    public float[] Replay(int[] keys, int tick)
+    {
+        scene.Replay(rig, keys);
+        if (keys.Length == 0) return [];
+        V camera = Camera(tick);
+        return [camera.X, camera.Y, ..Track(tick)];
+    }
     public void Draw(int tick)
     {
-        scene.PixelStage(rig, Origin, tick);
-        RequestBloom("StarPatrol", DrawTargetLayer.Projectiles, DrawTiming.After, () => scene.PixelFire(rig, Origin));
+        V offset=scene.Chasing ? -Camera(tick) : Origin+scene.FrameCenter-new V(Stage.Width,Stage.Height)*.5f;
+        scene.PixelStage(rig, offset, tick);
+        RequestBloom("StarPatrol", DrawTargetLayer.Projectiles, DrawTiming.After, () => scene.PixelFire(rig, offset));
         bloom.Flush(Gain, Levels);
         scene.Foreground(rig);
     }
-    public void Check() => scene.CheckPixel(rig, Origin);
+    public void Check()
+    {
+        if (scene.Chasing) PatrolChecks.Check(scene.Route, Camera);
+        scene.CheckPixel(rig,t=>scene.Chasing ? -Center*.5f-Camera(t) : Origin);
+    }
 }
 
 // 与旧版共用时间曲线、玩家、靶、导弹轨迹和爆点。外派机并非主翼的替换帧。
 sealed partial class Scene
 {
     public static int Shift => 193;
+    public V FrameCenter => new(b.GraphicsDevice.Viewport.Width*.5f,b.GraphicsDevice.Viewport.Height*.5f);
+    public Texture2D? Fishron { get; init; }
+    public bool Chasing => Fishron!=null;
+    V Quarry(float tick) => Chasing ? Route.Fish((int)tick) : Target(tick);
+    V PilotAt(float tick) => Chasing ? Route.Pilot((int)tick) : Player(tick);
     static int Transition => 16;
     static int FirstShot => 155;
     static int Gap => 5;
@@ -71,27 +118,34 @@ sealed partial class Scene
     readonly Wing[] wings = new Wing[2];
     readonly List<(V point, float angle)> bodies = new(6);
 
-    public void CheckPixel(PatrolRig rig, V offset)
+    public void CheckPixel(PatrolRig rig, Func<int,V> offsetAt)
     {
-        if (rockets.Count != 12 || rockets.Any(r => V.Distance(r.trail[^1], Target(r.Hit)) > 17))
+        if (rockets.Count != 12 || rockets.Any(r => V.Distance(r.trail[^1], Quarry(r.Hit)) > 17))
             throw new InvalidDataException("巡星：导弹批次或落点错误");
         float margin = float.MaxValue, gap = float.MaxValue;
         for (int t = 0; t < StarPatrolScene.Length; ++t)
         {
+            V offset=offsetAt(t);
+            if (Chasing && (Abs((Quarry(t)+offset).X-Stage.Width/2)>Stage.Width/2-110 ||
+                Abs((Quarry(t)+offset).Y-Stage.Height/2)>Stage.Height/2-85 ||
+                Abs((PilotAt(t)+offset).X-Stage.Width/2)>Stage.Width/2-135 ||
+                Abs((PilotAt(t)+offset).Y-Stage.Height/2)>Stage.Height/2-65))
+                throw new InvalidDataException($"巡星：第 {t} 帧追逐出画 {Quarry(t)+offset} → {PilotAt(t)+offset}");
             for (int i = 0; i < formation.Length; ++i)
             {
                 Drone d = formation[i] = DroneAt(rig, i, t);
                 if (d.Alpha <= 0) continue;
                 V p = d.Center + offset;
                 margin = Min(margin, Min(Min(p.X, Stage.Width-p.X), Min(p.Y, Stage.Height-p.Y)));
+                if (margin<25) throw new InvalidDataException($"巡星：{t} 帧 {i} 号机出画 {p}");
                 if (t < FirstShot || t > FirstVolley + 2*VolleyGap + DecayTicks && (t < LockStart || t >= LockEnd)) continue;
-                if (d.Alpha < 1 || V.Dot(d.Axis, V.Normalize(Target(t) - d.Center)) < .999f)
+                if (d.Alpha < 1 || V.Dot(d.Axis, V.Normalize(Quarry(t) - d.Center)) < .999f)
                     throw new InvalidDataException($"巡星：第 {t} 帧 {i} 号机未锁定");
                 for (int j = 0; j < i; ++j) gap = Min(gap, V.Distance(d.Center, formation[j].Center));
             }
         }
         Console.WriteLine($"巡星：12 枚导弹命中，机心距边缘最小 {margin:F1}，锁定时机间距最小 {gap:F1}");
-        if (margin < 25 || gap < 24) throw new InvalidDataException("巡星：浮游炮出画或重叠");
+        if (gap < 24) throw new InvalidDataException("巡星：浮游炮出画或重叠");
     }
 
     static Wing Assemble(PatrolRig rig, V player, int side, float pitch, float fold, float open, float rush, float warm)
@@ -115,7 +169,7 @@ sealed partial class Scene
         for (int shot = FirstShot + i * Gap; shot < Shift; shot += 6 * Gap) kick += RecoilAt(t - shot);
         return kick;
     }
-    static (V point, float depth) Flight(V home, V target, float t, int i, float away)
+    (V point, float depth) Flight(V home, V target, float t, int i, float away)
     {
         int side = i % 2 * 2 - 1, row = i / 2 - 1;
         V dest;
@@ -128,6 +182,12 @@ sealed partial class Scene
             // 由左阵转入斜阵时，外排仍走外圈，避免同一排两机对穿。
             V diagonal = new V(-Cos(angle), Sin(angle)) * (VolleyRadius - side * RankGap);
             dest = V.Lerp(left, diagonal, mix) + Dir(t * .105f + i) * 4;
+            // 点射换边时绕目标转到新的迎击侧，避免瞬移和编队穿插。
+            if (Chasing)
+            {
+                float turn=S(FirstShot,Shift,t)*PI;
+                dest=dest.X*Dir(turn)+dest.Y*Dir(turn+PI/2);
+            }
             depth = side * .67f;
         }
         else
@@ -144,15 +204,17 @@ sealed partial class Scene
     }
     (V point, float depth) At(PatrolRig rig, int i, float t)
     {
-        V home = Player(t) + new V((i % 2 * 2 - 1) * rig.HubOffset.X, rig.HubOffset.Y + (i / 2 - 1) * 8);
-        return Flight(home, Target(t), t, i, Away(t, i));
+        int side = i%2*2-1;
+        V home = Chasing ? ChaseRack(rig,side,i/2,(int)t).point :
+            Player(t) + new V(side * rig.HubOffset.X, rig.HubOffset.Y + (i / 2 - 1) * 8);
+        return Flight(home, Quarry(t), t, i, Away(t, i));
     }
     Drone DroneAt(PatrolRig rig, int i, float t)
     {
         float away = Away(t, i), alpha = S(0, .085f, away);
         var (p, depth) = At(rig, i, t);
         V delta = p - At(rig, i, t - 1).point;
-        float angle = Turn(Arg(delta), Arg(Target(t) - p), S(.48f, .94f, away));
+        float angle = Turn(Arg(delta), Arg(Quarry(t) - p), S(.48f, .94f, away));
         float roll = (t - FirstShot) * RollRate + i * PI / 3 + (1 - away) * Tau;
         return new(p, angle, depth, roll, alpha * (.92f + Bank * depth), alpha);
     }
@@ -167,11 +229,11 @@ sealed partial class Scene
     {
         f = tick;
         BeginLayer(offset, SamplerState.LinearClamp);
-        V player = Player(f);
-        SpeedLines(player);
+        V player = PilotAt(f);
+        if (!Chasing) SpeedLines(player);
         // Fighter 持枪瞄准目标。撤回起点时没有转身，双翼不能越过枪口。
-        int facing = Target(f).X < player.X ? -1 : 1;
-        float retreat = S(ReturnStartSpeed, ReturnSpeed, (Player(f-1).X - player.X) * facing);
+        int facing = Quarry(f).X < player.X ? -1 : 1;
+        float retreat = S(ReturnStartSpeed, ReturnSpeed, (PilotAt(f-1).X - player.X) * facing);
         float sweep = Max(Boost(f), retreat);
         for (int k = 0; k < wings.Length; ++k)
         {
@@ -179,9 +241,22 @@ sealed partial class Scene
             float warm = 0;
             foreach (var rocket in rockets)
                 if (rocket.side == side) warm += Pulse(f - rocket.start, -4, 0, 1, 8);
-            Wing w = Assemble(rig, player, side, 0, Tuck(f), Eject(f), Boost(f), Sat(warm));
-            wings[k] = SweepBehind(w, player, facing, sweep);
-            WingJets(rig, wings[k], 1, 1, Lin(side * facing, -1, sweep), Pulse(f, 422, 439, 505, 532));
+            Thruster jet;
+            if (Chasing)
+            {
+                jet = ChaseEngine(rig, Route.At(tick), side, tick);
+                FlightWake(rig, jet.Wing, t => {
+                    Travel old = Route.At(t);
+                    return (old, ChaseEngine(rig, old, side, t).Wing);
+                });
+            }
+            else
+            {
+                Wing w = Assemble(rig, player, side, 0, Tuck(f), Eject(f), Boost(f), 0);
+                jet = new(SweepBehind(w, player, facing, sweep), 1, 1, Lin(side * facing, -1, sweep));
+            }
+            wings[k] = jet.Wing with { Warm = Sat(warm) };
+            WingJets(rig, wings[k], jet.Power, jet.Stretch, jet.Leading, Pulse(f, 422, 439, 505, 532));
         }
         for (int i = 0; i < formation.Length; ++i)
         {
@@ -202,13 +277,14 @@ sealed partial class Scene
         }
         BeginLayer(offset, SamplerState.PointClamp);
         rig.DrawWings(b, wings);
-        Fighter();
+        Fighter(player,Quarry(f),Chasing ? Lean(Route.At(tick)) : 0);
         Array.Sort(formation, (a, z) => a.Depth.CompareTo(z.Depth));
         foreach (var d in formation) if (d.Alpha > 0 && d.Depth < 0) rig.DrawDrone(b, d);
         BeginLayer(offset, SamplerState.LinearClamp);
-        Enemy();
+        if (Chasing) DrawFishron(tick); else Enemy();
         bodies.Clear();
-        DrawMissiles((p, angle) => bodies.Add((p, angle)), rig.Exhaust, IgnitionDelay);
+        DrawMissiles((p, angle) => bodies.Add((p, angle)), rig.Exhaust, IgnitionDelay,
+            Chasing ? (side,row,t)=>ChaseRack(rig,side,row,t).point : null);
         BeginLayer(offset, SamplerState.PointClamp);
     }
     // KL 合成后恢复 PointClamp 与场景矩阵，近侧机身挡住远处的光束与光晕。

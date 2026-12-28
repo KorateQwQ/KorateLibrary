@@ -1,0 +1,32 @@
+// 只把星核、伴飞星尘和很淡的轮廓光送入 KL Bloom，避免整块白甲发光。
+sealed partial class DracoInk
+{
+    static C Add(C c,float strength) => new(new Vector4(c.ToVector3()*Math.Clamp(strength,0,1),0));
+    void Halo(V p,float radius,C c,float strength) => batch.Draw(atlas,p,Glow,Add(c,strength),0,new V(28),radius/28,SpriteEffects.None,0);
+    void Flash(V p,float size,C c,float alpha)
+    {
+        Halo(p,size*2.8f,c,alpha*.61f);
+        for(int i=0;i<2;i++)
+            batch.Draw(atlas,p,Glow,Add(c,alpha),i*PI*.5f,new V(28),new V(size*2.4f,2.1f)/28,SpriteEffects.None,0);
+    }
+    public void Lights(DracoPose pose)
+    {
+        float t=pose.Time;
+        batch.End();
+        batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearClamp,DepthStencilState.None,RasterizerState.CullNone);
+        for(int i=0;i<Stars;i++) {
+            int n=First+i*Stride;
+            V center=pose.Spine[n];
+            float pulse=Pulse(t,i);
+            float visibility=pose.Visibility(n);
+            Halo(center,31*Taper(n),i%2==0 ? Sea : Violet,.105f*visibility);
+            Flash(center,Taper(n)*(4+8*pulse),Silk,(.065f+CorePulse*pulse)*visibility);
+        }
+        for(int i=0;i<pose.Spine.Length;i+=7)
+            Halo(pose.Spine[i],28*Taper(i),Sea,.043f);
+        Halo(pose.HeadLocal(new V(-15,5)),37,Sky,.09f);
+        if(!pose.Back && !pose.Quarter) Flash(pose.HeadLocal(new V(17,-1)),6,Amber,.15f);
+        Flash(pose.Spine[^1]-pose.Axis[^1]*(8*pose.Size[^1]),9,Silk,.29f);
+        batch.End();
+    }
+}

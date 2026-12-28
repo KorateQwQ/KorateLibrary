@@ -1,0 +1,82 @@
+sealed partial class DracoInk
+{
+    static float Random01(int id) {
+        uint v=unchecked((uint)id*747796405u+2891336453u);
+        v=unchecked(((v>>((int)(v>>28)+4))^v)*277803737u);
+        return ((v>>22)^v)/4294967296f;
+    }
+    void Streak(V point,V direction,float length,float width,C color,float power)
+    {
+        batch.Draw(atlas,point,Glow,Add(color,power),Angle(direction),new V(28),new V(length,width)/28,SpriteEffects.None,0);
+    }
+    public void Kindle(DracoPose pose,int age)
+    {
+        var a=pose.Breath;
+        if(a.Control<=0) return;
+        V mouth=pose.Mouth;
+        // 七颗星从尾向喉接力，吸气的星屑在口中依次熄灭。
+        for(int i=0;i<Stars;i++) {
+            float u=(Stars-1-i)/(float)(Stars-1);
+            float time=age-DracoBreath.Charge*(.05f+.67f*u);
+            float pulse=DracoPose.Ease(time/7)*(1-DracoPose.Ease((time-9)/13));
+            float strength=pulse+.25f*a.Force*(1+Cos(age*.23f-4*u));
+            V p=pose.Spine[First+i*Stride];
+            Halo(p,38,Sea,strength*.46f);
+            Flash(p,6+9*pulse,Silk,strength*.55f);
+        }
+        for(int i=0;i<42 && a.Inhale>0;i++) {
+            float u=(age+i*7)%29/29f;
+            float theta=i*2.4f+1.6f*u;
+            V dir=new(Cos(theta),Sin(theta));
+            float r=10+(1-u)*(1-u)*(50+105*Random01(i));
+            V p=mouth+dir*r+a.Axis*r*.56f;
+            float power=.73f*a.Inhale*Sin(PI*u);
+            Streak(p,dir,11-7*u,2.4f,i%3==0 ? Amber : Sky,power);
+            if(i%7==0) Flash(p,6,White,power);
+        }
+        V throat=pose.HeadLocal(new V(5,5));
+        Halo(throat,37,Amber,.20f*a.Inhale+.10f*a.Force);
+        Flash(pose.HeadLocal(new V(14,-2)),6,Amber,.40f*a.Control);
+        mouth+=a.Axis*(9+5*a.Jaw);
+        Halo(mouth,42+21*a.Kick,Sky,.42f*a.Inhale+.21f*a.Force);
+        Halo(mouth,16,Amber,.31f*a.Jaw);
+        Flash(mouth,6+11*a.Inhale+29*a.Kick,Silk,.44f*a.Inhale+.68f*a.Kick);
+    }
+    public void Cinders(ReadOnlySpan<FireSeed> jets,V view)
+    {
+        for(int age=0;age<jets.Length;age++) {
+            var j=jets[age];
+            if(j.Power<=0) continue;
+            for(int k=0;k<6;k++) {
+                int id=64*j.Tick+7*k;
+                float u=age/(19+Random01(id)*30);
+                if(u>=1) continue;
+                float turn=Random01(id+1)*2-1;
+                float speed=Random01(id+2)*12+15;
+                V v=j.Axis*speed+j.Normal*(turn*speed*.37f)+j.Drift;
+                V p=j.Mouth-view+v*(age*(1-.4f*u))-V.UnitY*(age*u*3.1f);
+                float glow=j.Power*Sin(PI*Pow(u,.74f));
+                C color=k%3==0 ? Silk : k%3==1 ? Sky : Amber;
+                float size=Random01(id+3);
+                Streak(p,v,(6+size*18)*(1-u),2+size*2,color,glow);
+                if(size>.9f) Flash(p,4+5*size,color,glow*.76f);
+                else DotWorld(p,color,glow);
+            }
+        }
+    }
+    void DotWorld(V p,C color,float power) => batch.Draw(atlas,Snap(p),Pixel,Add(color,power),0,V.Zero,2,SpriteEffects.None,0);
+    public void Scorch(V p,int age,int seed)
+    {
+        float u=age/18f;
+        float power=(1-u)*(1-u);
+        Flash(p,24,Silk,power*.62f);
+        Halo(p,56,Amber,power*.32f);
+        for(int i=0;i<13;i++) {
+            float a=i*2.4f+seed;
+            V d=new(Cos(a),Sin(a));
+            V spark=p+d*((.35f+Random01(seed+i))*104*(1-power))-V.UnitY*(u*u*37);
+            Streak(spark,d,18*(1-u),3,i%3==0 ? Sky : Silk,1-u);
+            if(i%4==0) Flash(spark,7,White,.71f*(1-u));
+        }
+    }
+}

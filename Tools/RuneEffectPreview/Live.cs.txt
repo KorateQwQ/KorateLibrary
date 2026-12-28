@@ -14,8 +14,11 @@ using SDL2;
 // 只有 FNA 主线程接触图形设备。每个连接按请求顺序逐个绘制，复用发送缓冲。
 sealed class Live(GraphicsDevice device, SpriteBatch batch, Action<int, int> resize, Action checkHidden)
 {
-    sealed record Clip(int Width, int Height, int Length, Rectangle Crop, Action<int> Draw);
-    sealed record Request(Clip Clip, int Tick, byte[] Packet, TaskCompletionSource<int> Done);
+    sealed record Clip(int Width, int Height, int Length, Rectangle Crop, Action<int> Draw)
+    {
+        public Func<int[], int, float[]>? Replay { get; set; }
+    }
+    sealed record Request(Clip Clip, int Tick, int[] Inputs, byte[] Packet, TaskCompletionSource<int> Done);
     readonly Dictionary<string, Clip> clips = new();
     readonly BlockingCollection<Request> requests = new();
     int connections;
@@ -24,6 +27,8 @@ sealed class Live(GraphicsDevice device, SpriteBatch batch, Action<int, int> res
 
     public void Add(string key, int w, int h, int length, Action<int> draw, Rectangle? crop) =>
         clips.Add(key, new(w, h, length, crop ?? new Rectangle(0, 0, w, h), draw));
+
+    public void BindInputs(string key, Func<int[], int, float[]> replay) => clips[key].Replay = replay;
 
     WebApplication Server(string url, string assets, string output)
     {
@@ -103,8 +108,17 @@ sealed class Live(GraphicsDevice device, SpriteBatch batch, Action<int, int> res
             checkHidden();
             if (requests.TryTake(out var job, 100))
             {
+                // 每个请求自带完整输入，切页、倒放和不同连接之间不继承上一帧的冲刺。
+                var camera = job.Clip.Replay?.Invoke(job.Inputs, job.Tick);
                 Paint(job.Clip, job.Tick);
-                job.Done.SetResult(Pack(pixels.AsSpan(0, job.Clip.Crop.Width * job.Clip.Crop.Height), job.Packet));
+                int bytes = Pack(pixels.AsSpan(0, job.Clip.Crop.Width * job.Clip.Crop.Height), job.Packet);
+                if (job.Inputs.Length > 0)
+                {
+                    var view = MemoryMarshal.AsBytes(camera!.AsSpan());
+                    view.CopyTo(job.Packet.AsSpan(bytes));
+                    bytes += view.Length;
+                }
+                job.Done.SetResult(bytes);
             }
             if (Volatile.Read(ref connections) != 0) idle.Restart();
             if (idle.Elapsed > IdleLimit) break;
@@ -138,16 +152,29 @@ sealed class Live(GraphicsDevice device, SpriteBatch batch, Action<int, int> res
             } while (!message.EndOfMessage);
             string frame = Encoding.UTF8.GetString(key, 0, size);
             int i = frame.LastIndexOf('/');
-            if (i < 0 || !clips.TryGetValue(frame[..i], out var clip) || !int.TryParse(frame.AsSpan(i+1), out int tick) ||
-                tick < 0 || tick >= clip.Length) {
+            int at = frame.IndexOf('@');
+            int[] inputs = [];
+            if (i < 0 || at >= i || !clips.TryGetValue(frame[..(at < 0 ? i : at)], out var clip) ||
+                !int.TryParse(frame.AsSpan(i+1), out int tick) || tick < 0 || tick >= clip.Length ||
+                at >= 0 && (clip.Replay == null || !ReadInputs(frame[(at+1)..i], clip.Length, out inputs))) {
                 await socket.CloseOutputAsync(WebSocketCloseStatus.InvalidPayloadData, "frame", CancellationToken.None);
                 return;
             }
             var ready = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-            requests.Add(new(clip, tick, packet, ready));
+            requests.Add(new(clip, tick, inputs, packet, ready));
             int bytes = await ready.Task;
             await socket.SendAsync(packet.AsMemory(0, bytes), WebSocketMessageType.Binary, true, CancellationToken.None);
         }
+    }
+
+    static bool ReadInputs(string text, int length, out int[] inputs)
+    {
+        string[] fields = text.Split(',');
+        inputs = new int[fields.Length];
+        for (int i = 0; i < fields.Length; ++i)
+            if (!int.TryParse(fields[i], out inputs[i]) || inputs[i] < 1 || inputs[i] >= length ||
+                i > 0 && inputs[i] <= inputs[i-1]) return false;
+        return true;
     }
 
     // 跳过全零块。不能只看 Alpha，零覆盖率的辉光也有 RGB。每段为起点、长度、原始预乘 RGBA。

@@ -1,58 +1,139 @@
 using Terraria.ID;
 using static PrismLight;
 
-// 雪崩和串联的演示靶。巡游和冲刺共用连续位置，追踪弹只能读取当前帧的猪鲨。
+// 全程选用猪鲨时的演示靶。与万仞共用撤退、变向和冲锋轨迹，追踪弹只能读取当前帧的猪鲨。
 sealed partial class CrownScene
 {
     readonly Texture2D fishron=content.Load<Texture2D>($"Images/NPC_{NPCID.DukeFishron}");
-    static V CruiseRadius => new(52,40);
-    static V DashRadius => new(114,155);
-    static int CruisePeriod => 156;
-    static int DivePeriod => 54;
-    static int LeadTicks => 9;
-    static int ExitTicks => 20;
+    static int Coast => 16;
+    static int Valleys => 11;
+    static int ChargeAt => SnowBurst+24;
+    static FishronPursuit Chase => new(0,Retreat+Coast,Snow,ChargeAt,Width*Valleys,
+        ChargeAt-6*FishronPursuit.RushPeriod,ChargeAt-FishronPursuit.RushPeriod);
+    V View(int t) => pursuit ? Chase.Camera(t) : V.Zero;
     static float FishHitRadius => 44;
-    static float FishPitch => .44f;
-    static float TiltSpeed => 5;
+    static float DetailBias => .68f;
+    static float DiveHeight => 148;
+    static int DivePeriod => 54;
+    static int DiveLead => 18;
+    static int DiveExit => 22;
     static float WakeStart => 6;
     static float WakeFull => 18;
-    static int EnterTicks => 16;
     static int SwimFrames => 6;
     static int SwimTicks => 5;
     static float WakeOpacity => .18f;
     static int WakeSamples => 3;
 
-    static V FishPosition(int tick)
+    V FishPosition(int t)
     {
-        float a=Tau*(tick-Snow)/CruisePeriod;
-        V cruise=Aim+CruiseRadius*new V(Sin(a),Sin(2*a));
-        int burst=tick<Both ? SnowBurst : LinkedBurst;
-        bool linked=burst==LinkedBurst;
+        V p=Chase.Fish(t,Pilot(t),Pilot(t-FishronPursuit.FollowDelay));
+        // 沿撤退路线追击，两轮齐射时分别从上、下方穿越玩家的飞行高度。
+        bool linked=t>=Both;
+        int burst=linked ? LinkedBurst : SnowBurst;
         int first=CrownPath.FirstAt(burst,linked ? CrownBeam.Pair(burst,Aim,CrossAngle) : null);
         int last=first+CrownPath.TrainLength(linked)-1;
-        float u=Tau*(tick-first)/DivePeriod;
-        float chase=Window(tick,first-LeadTicks,first+LeadTicks,last+LeadTicks,last+LeadTicks+ExitTicks);
-        V dive=new(Cos(u*.5f),Sin(u)*(burst==SnowBurst ? -1 : 1));
-        return V.Lerp(cruise,Aim+DashRadius*dive,chase);
+        float dive=Window(t,first-DiveLead,first,last,last+DiveExit);
+        float y=Hover.Y+Chase.Camera(t).Y+DiveHeight*Sin(Tau*(t-first)/DivePeriod)*(linked ? 1 : -1);
+        p.Y=MathHelper.Lerp(p.Y,y,dive)-Dodge(t-FanStart);
+        return p;
+    }
+    static float[] Scroll(int t)
+    {
+        V view=Chase.Camera(t);
+        return [view.X,view.Y,1];
+    }
+    float[] Track(int t)
+    {
+        V p=V.Lerp(Pilot(t),FishPosition(t),DetailBias)-Chase.Camera(t);
+        p=V.Lerp(p,Pilot(t)-Chase.Camera(t),Ease(Retreat,Chase.Land,t));
+        return [p.X,p.Y];
     }
 
-    void DrawFish(int tick)
+    void CheckPursuit()
     {
-        float opacity=Window(tick,Snow,Snow+EnterTicks,Retreat-2,Retreat+24);
+        Chase.CheckTurns(Pilot,FishPosition);
+        CheckFlight();
+        int rushes=0;
+        float peak=0;
+        for (int t=Chase.RunFrom+FishronPursuit.Ramp;t<=Chase.BrakeAt;t++)
+        {
+            V player=Pilot(t),fish=FishPosition(t),view=Chase.Camera(t);
+            int side=Chase.Facing(t);
+            float gap=Abs(fish.X-player.X);
+            if (!Chase.Turning(t) && ((Pilot(t-1).X-player.X)*side<10 || (FishPosition(t-1).X-fish.X)*side<4 || gap<150) || gap>500 ||
+                Abs(player.X-view.X-Width/2)>Width/4-160 || Abs(fish.X-view.X-Width/2)>Width/4-110 || Abs(fish.Y-view.Y-Height/2)>Height/4-85)
+                throw new InvalidDataException($"虹冕：第 {t} 帧追击中断或超出 2× 镜头，{player-view} → {fish-view}");
+            peak=Max(peak,V.Distance(fish,FishPosition(t-1)));
+            int from=t-FishronPursuit.ChargeTicks;
+            if ((from-ChargeAt)%FishronPursuit.RushPeriod==0 && Abs(FishPosition(from).X-Pilot(from).X)-gap>220) ++rushes;
+        }
+        if (rushes<12 || peak<30) throw new InvalidDataException("虹冕：猪鲨未持续冲锋");
+        Console.WriteLine($"虹冕：猪鲨 {rushes} 次冲锋，最高 {peak:F1} px/帧。");
+    }
+
+    void CheckFlight()
+    {
+        Span<CrownFlight> trail=stackalloc CrownFlight[CrownFlight.Samples];
+        V lastOffset=default;
+        float lastSide=0;
+        for (int t=0;t<Length;t++)
+        {
+            var pose=FlightAt(t);
+            FlightHistory(t,trail,pose);
+            float back=Chase.Sweep(t),side=WingSide(t,trail,back);
+            V offset=new CrownHalo(pose,Facing(t)*back).Ring-pose.Center;
+            if (t>0 && (V.Distance(offset,lastOffset)>5 || Abs(side-lastSide)>.18f || t>Retreat && side>lastSide+.001f))
+                throw new InvalidDataException($"虹冕：第 {t} 帧背环跳位、翻翼过快或落地重复收翼");
+            lastSide=side;
+            lastOffset=offset;
+        }
+        foreach (int start in new[]{Chase.TurnOut,Chase.TurnBack})
+        {
+            int direction=Facing(start),brake=-1,push=-1;
+            for (int t=start;t<start+FishronPursuit.RushPeriod;t++)
+            {
+                var pose=FlightAt(t);
+                if (pose.Lean*direction<.2f) continue;
+                if (pose.Brake>.7f && pose.Velocity.X*direction<0) brake=t;
+                if (pose.Thrust>.7f && pose.Velocity.X*direction>0) { push=t; break; }
+            }
+            if (brake<0 || push<=brake) throw new InvalidDataException($"虹冕：第 {start} 帧折返未先制动再反向加速");
+            Console.WriteLine($"虹冕：{brake} 帧制动，{push} 帧反向加速。");
+        }
+    }
+    void CheckPairs()
+    {
+        foreach (var hit in Attacks().Where(h=>h.Critical))
+        {
+            var pair=Response(hit.Tick).LatestPair!.Value;
+            for (int t=hit.Tick;t<=pair.Close;t++)
+            {
+                var current=Response(t).LatestPair!.Value;
+                V center=Enemy(Math.Min(t,pair.Fire),0);
+                if (V.Distance((current.Source+current.Sink)*.5f,center)>.01f)
+                    throw new InvalidDataException($"虹冕：第 {t} 帧双门未追靶或开火后偏移");
+            }
+        }
+        Console.WriteLine($"虹冕：{TargetId} 折光开火前跟靶、开火后锁位。");
+    }
+
+    void DrawFish(int tick,bool struck)
+    {
+        float opacity=1-Ease(Retreat-2,Chase.Land,tick);
         if (opacity<=0) return;
         int h=fishron.Height/8;
         var frame=new Rectangle(0,tick/SwimTicks%SwimFrames*h,fishron.Width,h);
         V center=FishPosition(tick),velocity=center-FishPosition(tick-1);
         float speed=velocity.Length();
-        bool left=velocity.X<0;
-        float tilt=FishPitch*velocity.Y/Max(speed,TiltSpeed)*(left ? -1 : 1);
+        float tilt=FishronPursuit.Pitch(velocity);
+        V view=Chase.Camera(tick);
         for (int j=WakeSamples;j>=0;j--)
         {
-            V p=j==0 ? center : FishPosition(tick-j);
+            V p=(j==0 ? center : FishPosition(tick-j))-view;
             float alpha=j==0 ? opacity : opacity*WakeOpacity*Ease(WakeStart,WakeFull,speed)*(1-j/(WakeSamples+1f));
             if (alpha<=0) continue;
-            batch.Draw(fishron,new V(Round(p.X),Round(p.Y)),frame,(j==0 ? Starlight : IceTint)*alpha,
-                tilt,new V(fishron.Width/2,h/2),1,left ? SpriteEffects.FlipHorizontally : SpriteEffects.None,0);
+            batch.Draw(fishron,new V(Round(p.X),Round(p.Y)),frame,(j==0 ? (struck ? C.White : Starlight) : IceTint)*alpha,
+                tilt,new V(fishron.Width/2,h/2),1,FishronPursuit.Flip(Math.Sign(velocity.X)),0);
         }
     }
     static C IceTint => new(111,218,255);

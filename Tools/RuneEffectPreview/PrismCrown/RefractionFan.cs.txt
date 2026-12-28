@@ -1,6 +1,6 @@
 using static PrismLight;
 
-// 施放时取一次单挂背镜的光轴。三角镜与门后的光锥绕这条光轴一起转。
+// 输入为本拍追瞄后的光轴。三角镜与门后的光锥绕这条光轴一起转。
 readonly record struct RefractionFan(CrownBeam Input)
 {
     internal static int Count => 6;
@@ -59,7 +59,7 @@ sealed partial class PrismLight
         if (travel<1) Flash(input.Source+input.Axis*length,radius*2,Atan2(input.Axis.Y,input.Axis.X),Pearl,power);
     }
 
-    public void Refract(RefractionFan fan,int age)
+    public void Refract(RefractionFan fan,RefractionFan frozen,int age)
     {
         if (age<0 || age>=RefractionFan.End) return;
         CrownBeam b=fan.Input;
@@ -85,10 +85,11 @@ sealed partial class PrismLight
         if (cut>=0)
         {
             // 截止帧冻结所有断口，不让散落的碎光跟着光锥继续转动。
+            b=frozen.Input;
             Remnants(b,b.Snap+cut);
             for (int i=0;i<RefractionFan.Count;i++)
             {
-                var ray=b with {Source=p,Axis=fan.Axis(RefractionFan.Cut,i),Reach=fan.Range,Birth=b.Birth+i+1};
+                var ray=b with {Source=frozen.Gate,Axis=frozen.Axis(RefractionFan.Cut,i),Reach=fan.Range,Birth=b.Birth+i+1};
                 Remnants(ray,ray.Snap+cut);
             }
             return;

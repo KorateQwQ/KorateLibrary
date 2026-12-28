@@ -1,14 +1,20 @@
+#nullable enable annotations
 sealed partial class Scene
 {
     sealed record Missile(int start, int side, List<V> trail) { public int Hit => start + trail.Count - 1; }
     readonly List<Missile> rockets = new();
-    void BuildMissiles(Func<int,int,int,(V point, float angle)> rack)
+    void BuildMissiles(Func<int,int,int,(V point, float angle)> rack, Func<int,V,float,List<V>> trajectory)
     {
         foreach (int start in new[] { 76, 374 }) for (int n = 0; n < 6; n++)
         {
             int s = n % 2 * 2 - 1, j = n / 2, t = start + n * (start < 100 ? 4 : 3); V p = Mount(s, t) + new V(s * 19, j == 1 ? 4 : -9);
             float angle = s < 0 ? -2.49f + j * .285f : -1.33f + j * .34f; float turn = .091f + .017f * j;
             if (rack != null) (p, angle) = rack(s, j, t);
+            if (trajectory != null)
+            {
+                rockets.Add(new(t,s,trajectory(t,p,angle)));
+                continue;
+            }
             var points = new List<V> { p }; for (int a = 1; a <= 105; a++)
             {
                 var dest = Target(t + a); var displacement = dest - p;
@@ -23,14 +29,14 @@ sealed partial class Scene
         }
     }
     void DrawMissiles() => DrawMissiles((p, a) => Sprite(missile, p, a, .47f, C.White), 7, 0);
-    void DrawMissiles(Action<V,float> drawBody, float exhaustOffset, float ignition)
+    void DrawMissiles(Action<V,float> drawBody, float exhaustOffset, float ignition, Func<int,int,int,V>? chargingPort = null)
     {
         int idx = 0; foreach (var r in rockets)
         {
             idx++; float age = f - r.start; int last = r.trail.Count - 1;
             if (age < -5 || age > last + 27) continue;
             V At(float t) { t = Math.Clamp(t, 0, last); int floor = (int)t; return V.Lerp(r.trail[floor], r.trail[Math.Min(floor + 1, last)], t - floor); }
-            V start = At(0); float burst = Pulse(age, -5, 0, 2, 12);
+            V start = age<0 && chargingPort!=null ? chargingPort(r.side,(idx-1)%6/2,(int)f) : At(0); float burst = Pulse(age, -5, 0, 2, 12);
             Glow(start, 61, gold, burst * .74f); Shine(start, 21 * burst, gold, burst); if (age < 0) continue;
             for (int j = 1; j <= 29; j++)
             {

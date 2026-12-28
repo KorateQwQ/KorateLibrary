@@ -12,7 +12,7 @@ sealed partial class GlassInk
     static C GlassShade => new(143,150,200);
     static ReadOnlySpan<int> Planes => [1,5,8,13];
 
-    public void Refract(Texture2D texture, Rectangle frame, V center, float rotation, C tint, int age, Matrix world)
+    public void Refract(Texture2D texture, Rectangle frame, V center, float rotation, SpriteEffects flip, C tint, int age, Matrix world)
     {
         V d = Unit(rotation), n = Normal(d);
         // 压扁只影响这一帧的靶面，脚下支点不动。锁定坐标、阵脚和命中不受影响。
@@ -33,8 +33,8 @@ sealed partial class GlassInk
             V local = (uv-new V(.5f))*new V(frame.Width,frame.Height);
             local.X*=1+press*.5f;
             local.Y+=(frame.Height*.5f-local.Y)*press;
-            // 预览靶面朝左，和普通帧保持同一源帧与水平翻转。
-            V sample = new((frame.Right-uv.X*frame.Width)/texture.Width,(frame.Top+uv.Y*frame.Height)/texture.Height);
+            // 和普通帧保持同一源帧与水平翻转。
+            V sample = new((frame.Left+(flip==SpriteEffects.FlipHorizontally ? 1-uv.X : uv.X)*frame.Width)/texture.Width,(frame.Top+uv.Y*frame.Height)/texture.Height);
             corners[i] = new(d*local.X+n*local.Y,sample);
         }
         float freeze = Window(Slice,Slice+12,FinishHit-1,FinishHit+3,age);

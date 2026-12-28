@@ -1,0 +1,37 @@
+// 与常态共用同一条龙、脚下位置和视角。该样片刻意让水平速度在一拍内反向，角色立即响应。
+sealed partial class DracoFlight
+{
+    static int FirstTurn => 100;
+    static int NextTurn => FirstTurn+Length/2;
+    static int Ramp => 34;
+    static float AngleLimit => PI/4;
+    static float ScreenDrift => 8;
+    static float ClimbOffset => 14;
+    static int Side(int t) => t>=FirstTurn && t<NextTurn ? -1 : 1;
+    static int Age(int t) => (t-FirstTurn+Length)%(Length/2);
+    static float Bank(int t)
+    {
+        int a=Age(t);
+        float turn=DracoPose.Ease((a-DracoPose.TurnTicks)/(float)Ramp);
+        float release=1-DracoPose.Ease((a-Length/2+Ramp)/(float)Ramp);
+        return -Side(t)*turn*release;
+    }
+    static V Steering(DracoPose pose,int t)
+    {
+        int age=Age(t), side=Side(t);
+        float incline=Bank(t);
+        V velocity=DracoPose.CruiseSpeed*new V(side*Cos(incline*AngleLimit),Sin(incline*AngleLimit));
+        float moving=DracoPose.Ease(age/(float)DracoPose.TurnTicks);
+        float x=side*ScreenDrift*(moving*2-1);
+        float y=ClimbOffset*incline+Drift*Sin(Tau*t/Length*2);
+        pose.Set(new V(Stage.Width/2+Round(x),Stage.Height/2+Round(y)),t,velocity,side,age);
+        return velocity;
+    }
+    public static int[] Corners => [0,31,65,99,107,112,117,121,126,136,146,156,165,172,210,245,280,296,308,327,345,359];
+    public static object TurnCatalog => new {
+        id="dracoTurn",title="天龙座 · 转向",group="棱彩",icon="棱彩铭牌",targets=false,
+        width=Stage.Width,height=Stage.Height,length=Length,additive=true,initialZoom=4,backdrop=1,
+        shots=new[]{new {name="斜上",start=0,end=FirstTurn},new {name="向左急转",start=FirstTurn,end=FirstTurn+DracoPose.TurnTicks},
+            new {name="斜下",start=FirstTurn+DracoPose.TurnTicks,end=NextTurn},new {name="向右急转",start=NextTurn,end=Length}}
+    };
+}

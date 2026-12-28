@@ -40,7 +40,8 @@ readonly record struct CrownPath(int Tick,CrownResponse Response)
     {
         int seed=unchecked((birth*31+shot)*37);
         // 各发在同一扇面分区抖动，避免连续数帧挤在一侧；所有弹头仍从镜心出发。
-        float angle=Atan2(Input.Axis.Y,Input.Axis.X)+Aperture*((shot+Rand(seed))/ShotsAt(birth)-.5f);
-        return new LightDart(Center,seed,new V(Cos(angle),Sin(angle)));
+        var input=Response.PortalAt(birth);
+        float angle=Atan2(input.Axis.Y,input.Axis.X)+Aperture*((shot+Rand(seed))/ShotsAt(birth)-.5f);
+        return new LightDart(input.Sink,seed,new V(Cos(angle),Sin(angle)));
     }
 }

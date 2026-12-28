@@ -37,15 +37,19 @@ sealed partial class Scene
             Glow(muzzle, 14, ice, .79f * emerge); Glow(muzzle, 7, snow, .93f * emerge); if (sp > 5) Shine(nozzle, 8, ice, .8f, dir);
         }
     }
-    void Fighter()
+    void Fighter() => Fighter(Player(f),Target(f),0);
+    void Fighter(V p,V aim,float lean)
     {
-        V p = Player(f); float kick = 0; foreach (int hit in Hits()) kick += Pulse(f - hit, -10, -8, -8, 0);
+        bool left=aim.X<p.X;
+        int facing=left ? -1 : 1;
+        float kick = 0; foreach (int hit in Hits()) kick += Pulse(f - hit, -10, -8, -8, 0);
         float active = Pulse(f, 7, 29, 250, 287) + Pulse(f, 320, 342, 524, 576);
-        float ang = Arg(Target(f) - p) - .11f * kick + .39f * (1 - active);
+        float ang = Arg(aim - p) + facing * (-.11f * kick + .39f * (1 - active));
         int arm = active > .46f ? 5 : 2;
-        void Part(Texture2D tex, int x, int y) => b.Draw(tex, p, new Rectangle(x * 40, y * 56, 40, 56), C.White, 0, new V(20, 28), 1, 0, 0);
+        void Part(Texture2D tex, int x, int y) => b.Draw(tex, p, new Rectangle(x * 40, y * 56, 40, 56), C.White, lean, new V(20, 28), 1, left ? SpriteEffects.FlipHorizontally : SpriteEffects.None, 0);
         Part(armor, arm, 2); Part(armor, 1, 1); Part(legs, 0, 5); Part(armor, 0, 0); Part(helmet, 0, 0);
-        b.Draw(gun, p + new V(-2 - 3 * kick, -2), null, C.White, ang, new V(5, 9), .81f, 0, 0);
+        V grip = V.Transform(new V((-2 - 3 * kick)*facing, -2), Matrix.CreateRotationZ(lean));
+        b.Draw(gun, p + grip, null, C.White, ang, new V(5, left ? gun.Height-9 : 9), .81f, left ? SpriteEffects.FlipVertically : SpriteEffects.None, 0);
         Part(armor, arm, 0); Part(armor, 0, 1);
     }
     void Enemy()

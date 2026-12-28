@@ -1,10 +1,18 @@
-// 只画一次静态布景，留出中央空域。FNA 导出的所有活动层由播放器原样合成。
-function corruptionValley(grounded,worldWidth,worldHeight,canvas=document.createElement('canvas')) {
+// 只生成一次布景。追逐镜头把天幕、远山和近景分层缓存，按实际显示帧移动。
+function corruptionValley(grounded,worldWidth,worldHeight,canvas=document.createElement('canvas'),layers=null) {
   const w = canvas.width = worldWidth/2, h = canvas.height = worldHeight/2;
-  const c = canvas.getContext('2d', {alpha:false});
+  let c = canvas.getContext('2d', {alpha:false,willReadFrequently:!!layers});
   // 布景一格占两个世界像素。保留中央战斗区的落脚点，向四周延伸峡谷。
   const left=240-w/2, top=128-h/2, right=left+w, bottom=top+h;
   c.translate(-left,-top);
+  function nextLayer() {
+    if (!layers) return;
+    const tile = document.createElement('canvas');
+    tile.width=w; tile.height=h;
+    layers.push(tile);
+    c=tile.getContext('2d',{willReadFrequently:true});
+    c.translate(-left,-top);
+  }
   let seed = 1619;
   const rand = () => ((seed = Math.imul(1664525, seed) + 1013904223 >>> 0) / 4294967296);
   const roll = n => Math.floor(rand() * n);
@@ -54,6 +62,7 @@ function corruptionValley(grounded,worldWidth,worldHeight,canvas=document.create
     const x=left+roll(w),y=top+roll(119-top)+14;
     for(let k=0;k<6;k++) rect(x-18+roll(31),y+roll(6),roll(46)+4,1+roll(2),i%3?'#f7bbd50a':'#241b4d0c');
   }
+  nextLayer();
   // 远处裂谷的岩柱与雾带。细节集中在两侧，保证暗色虫身有足够的衬底。
   for(let layer=0;layer<3;layer++) {
     const col=['#826199','#64538b','#493e73'][layer];
@@ -126,16 +135,19 @@ function corruptionValley(grounded,worldWidth,worldHeight,canvas=document.create
     for(const [a,b] of [[53,-98],[43,-84],[25,-110],[69,-119],[24,-143]])
       hanging(...point(a,b),roll(29)+12,shade);
   }
+  nextLayer();
   const back=['#322854','#493569','#423265'];
-  for (const [x,y,size,d] of [[-200,185,1.35,1],[-120,185,1.04,-1],[-40,194,1.34,1],[532,218,1.36,1],[640,184,1.06,-1]])
+  const groves=layers ? [[-148,185,.86,1],[-75,194,.79,-1],[571,215,.95,1],[642,187,.73,-1]] :
+    [[-200,185,1.35,1],[-120,185,1.04,-1],[-40,194,1.34,1],[532,218,1.36,1],[640,184,1.06,-1]];
+  for (const [x,y,size,d] of groves)
     tree(x,y,size,d,'#30264d','#46335b',back);
   tree(40,188,.7,1,'#30264d','#46335b',back);
   tree(488,221,.88,-1,'#302653','#493566',back);
   const near=['#201937','#322250','#41275d'];
-  tree(-146,151,1.72,1,'#211734','#382350',near);
-  tree(617,167,1.65,-1,'#1b172f','#30204a',near);
-  tree(15,178,1.25,1,'#1e1834','#382350',near);
-  tree(516,207,1.42,-1,'#1b172f','#30204a',near);
+  tree(-146,151,layers ? .92 : 1.72,1,'#211734','#382350',near);
+  tree(617,167,layers ? 1.06 : 1.65,-1,'#1b172f','#30204a',near);
+  tree(15,178,layers ? .81 : 1.25,1,'#1e1834','#382350',near);
+  tree(516,207,layers ? 1.03 : 1.42,-1,'#1b172f','#30204a',near);
   function ledge(left,right,top,depth) {
     const middle=(right+left)/2, base=(right-left)/2;
     for(let y=0;y<depth;y++){
@@ -192,5 +204,36 @@ function corruptionValley(grounded,worldWidth,worldHeight,canvas=document.create
     oval(x-1,y-v-1,4,2,'#ae54b5');rect(x-3,y-v-2,3,1,'#eea8cf');
   }
   return canvas;
+}
+// 相邻谷地在边界镜像拼接，横移时树冠和地表没有断缝。月亮和星空保持远景。
+function movingValley(width,height) {
+  const layers=[];
+  const sky=corruptionValley(false,width,height,undefined,layers);
+  return (context,[x,y,scale])=>{
+    context.save();
+    context.imageSmoothingEnabled=false;
+    context.drawImage(sky,0,0,width,height);
+    function strip(tile,parallax) {
+      const dx=2*Math.round(x*parallax/2), dy=2*Math.round(y*parallax/2);
+      const z=1+(scale-1)*parallax;
+      const margin=width*(1/z-1)/2;
+      const first=Math.floor((dx-margin)/width), last=Math.ceil((dx+width+margin)/width);
+      for(let i=first;i<last;++i) {
+        context.save();
+        context.translate(width/2,height/2);
+        context.scale(z,z);
+        context.translate(i*width-dx-width/2,-dy-height/2);
+        if(i%2) { context.translate(width,0); context.scale(-1,1); }
+        context.drawImage(tile,0,0,width,height);
+        // 镜头拉远时，沿下沿的地表颜色补齐远山和谷底。
+        const extra=Math.ceil(height*(1/z-1)/2+dy);
+        if (extra>0) context.drawImage(tile,0,tile.height-1,tile.width,1,0,height,width,extra);
+        context.restore();
+      }
+    }
+    strip(layers[0],.2);
+    strip(layers[1],1);
+    context.restore();
+  };
 }
 if (typeof module !== 'undefined') module.exports = corruptionValley;

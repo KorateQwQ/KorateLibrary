@@ -462,7 +462,7 @@ async function verifyFrames(browser) {
   const total = await page.evaluate(async () => {
     let loaded=0;
     const image = new Image();
-    for (const e of catalog.effects) for (const t of e.targets ? catalog.targets : [{id:'idle'}]) {
+    for (const e of catalog.effects) for (const t of e.targets ? enemyOptions(e) : [{id:'idle'}]) {
       const columns = e.columns ?? catalog.columns;
       const size = catalog.rows*columns;
       for (const v of e.variants ?? [null]) {
@@ -484,8 +484,8 @@ async function checkFan(browser) {
   const page=await browser.newPage({viewport:{width:1920,height:1080},reducedMotion:'reduce'});
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(web+'#prismFan');
-  const wait=t=>page.waitForFunction(t=>typeof previousFrame!=='undefined' && previousFrame==='prismCrown/idle/'+(start()+t),t);
+  await page.goto(web+'?target=group#prismFan');
+  const wait=t=>page.waitForFunction(t=>typeof previousFrame!=='undefined' && previousFrame==='prismCrown/group/'+(start()+t),t);
   await wait(0);
   assert.equal(await page.locator('#effect').inputValue(),'prismCrown');
   assert.equal(await page.locator('#effect option[value=prismFan]').count(),0);
@@ -519,6 +519,9 @@ async function checkFan(browser) {
     }
     return {shown:shown.size,length,gap,ms:performance.now()-start,duration};
   });
+  // 像素读回可能触发 Chrome 切换画布后端，单独用干净画布验原速，再对照回看结果。
+  await page.reload();
+  await wait(0);
   const motion=await playback();
   console.log('实时折射',motion,'第 85 帧出屏光束',edge);
   assert.ok(Math.abs(motion.ms-motion.duration)<250 && motion.shown>=motion.length*.7 && motion.gap<180);
@@ -541,7 +544,7 @@ async function checkFan(browser) {
     let initial;
     for(const t of [first,first+1,first+2,first+3,first]) {
       await page.evaluate(t=>seek(t),t);
-      await page.waitForFunction(t=>previousFrame==='prismCrown/idle/'+t,t);
+      await page.waitForFunction(t=>previousFrame==='prismCrown/group/'+t,t);
       const plume=await page.evaluate(x=>{
         const p=ctx.getImageData(x,356,120,69).data;
         let area=0, rows=0;
@@ -635,6 +638,8 @@ async function checkLive(browser) {
   assert.equal(await page.evaluate(()=>previousFrame),'blackSun/idle/12');
   await page.screenshot({path:path.join(output,'live-sun.png')});
   await page.locator('#effect').selectOption('starPatrol');
+  await wait(0);
+  await page.getByRole('button',{name:'训练靶'}).click();
   await wait(0);
   await page.evaluate(()=>{setView(2); setBackground('腐化');});
   const playPatrol=()=>page.evaluate(async()=>{

@@ -67,7 +67,11 @@ sealed class PatrolFlight(Scene scene, KL.Drawing.DrawSystem bloom, PatrolRig ri
 
 sealed partial class Scene
 {
-    public readonly record struct Travel(V Center, V Velocity, V Acceleration, int Facing, bool Airborne, float Lift, float Cushion, float Clearance);
+    public readonly record struct Travel(V Center, V Velocity, V Acceleration, int Facing, bool Airborne, float Lift, float Cushion, float Clearance)
+    {
+        public float? Fold { get; init; }
+        public bool Dashing { get; init; }
+    }
     readonly record struct Thruster(Wing Wing, float Power, float Stretch, float Leading);
     static float CruiseSpeed => 10;
     static float ClimbSpeed => 4.5f;
@@ -96,6 +100,9 @@ sealed partial class Scene
     static V NearRoot => new(26, 6);
     static V FarRoot => new(40, -19);
     static float FarPower => .69f;
+    static float DashStretch => 1.28f;
+    static float DashWake => 1.6f;
+    internal static float FoldAt(float speed) => S(SweepStart, SweepEnd, Abs(speed) / CruiseSpeed);
 
     // 前翼沿深度方向绕过肩后。各铰链在 PatrolRig 中相对这条轨迹错峰转动。
     // 移速只决定收拢幅度。倒飞时仍收向角色背后，不能用位移的正负判断朝向。
@@ -121,45 +128,46 @@ sealed partial class Scene
         float vx = Math.Clamp(flight.Velocity.X / CruiseSpeed, -1, 1);
         float ax = Math.Clamp(flight.Acceleration.X * Response, -1, 1);
         float drive = Math.Clamp(vx + ax, -1, 1);
-        float sweep = S(SweepStart, SweepEnd, Abs(vx));
+        float fold = flight.Fold ?? flight.Facing * FoldAt(flight.Velocity.X);
+        float sweep = Abs(fold);
         float leading = Lin(side * drive, -Abs(vx), sweep);
         float power = Max(0, -leading), glide = Max(0, leading);
         float up = Max(flight.Lift, Sat(-flight.Velocity.Y / ClimbSpeed));
         float fall = Sat(flight.Velocity.Y / ClimbSpeed) * (1 - flight.Cushion);
         float thrust = Max(up, flight.Cushion);
         float pitch = ClimbPitch * thrust * flight.Clearance + BrakePitch * glide + .14f * fall - .1f * power;
-        float rush = Max(power, thrust * .69f);
+        float rush = flight.Dashing ? 1 : Max(power, thrust * .69f);
         float open = (1 - rush) * Max(fall, flight.Cushion) * flight.Clearance;
         Wing wing = Assemble(rig, flight.Center, side, pitch, 0, open, rush, 0);
-        wing = SweepBehind(wing, flight.Center, flight.Facing, sweep);
+        wing = SweepBehind(wing, flight.Center, Sign(fold), sweep);
         // 俯冲、拉起和制动时，装甲侧壁的可见宽度也随迎角变化。
         wing = wing with {
             Pitch = wing.Pitch - DivePitch * sweep * Math.Clamp(flight.Velocity.Y / ClimbSpeed, -1, 1),
             Bank = wing.Bank + TurnBank * sweep * ax * side
         };
+        float stretch = IdleStretch + .24f * thrust + .23f * power - .08f * glide - .12f * fall;
         return new(wing, IdlePower + .21f * rush - .09f * glide - .16f * fall,
-            IdleStretch + .24f * thrust + .23f * power - .08f * glide - .12f * fall, leading);
+            flight.Dashing ? stretch * DashStretch : stretch, leading);
     }
 
-    void FlightWake(PatrolRig rig, Travel now, int side, Func<int,Travel> history)
+    void FlightWake(PatrolRig rig, Wing current, Func<int,(Travel flight, Wing wing)> history)
     {
-        for (int row = 0; row < 2; ++row)
+        for (int j = 1; j <= WakeTicks && j <= f; ++j)
         {
-            V a = rig.Tip(Engine(rig, now, side).Wing, row == 0);
-            for (int j = 1; j <= WakeTicks && j <= f; ++j)
+            var (old, wing) = history((int)f - j);
+            float life = 1 - j / (WakeTicks + 1f);
+            float alpha = life * wing.Rush * S(2, CruiseSpeed, old.Velocity.Length());
+            float width = life * (old.Dashing ? DashWake : 1);
+            if (alpha > .01f)
             {
-                Travel old = history((int)f - j);
-                Wing wing = Engine(rig, old, side).Wing;
-                V z = rig.Tip(wing, row == 0);
-                float life = 1 - j / (WakeTicks + 1f);
-                float alpha = life * wing.Rush * S(2, CruiseSpeed, old.Velocity.Length());
-                if (alpha > .01f)
+                for (int row = 0; row < 2; ++row)
                 {
-                    Bar(a, z, WakeWidth * life, Light(ice, alpha * .52f), streak);
-                    Bar(a, z, life * 1.6f, Light(C.Lerp(violet, snow, life), alpha * .8f));
+                    V a = rig.Tip(current, row == 0), z = rig.Tip(wing, row == 0);
+                    Bar(a, z, WakeWidth * width, Light(ice, alpha * .52f), streak);
+                    Bar(a, z, width * 1.6f, Light(C.Lerp(violet, snow, life), alpha * .8f));
                 }
-                a = z;
             }
+            current = wing;
         }
     }
     void GroundWash(Travel flight, Func<int,Travel> history)
@@ -178,9 +186,10 @@ sealed partial class Scene
             Bar(p - new V(dir*10, -2), p, 2, Light(i%3 == 0 ? snow : ice, warm*(1-u)), plume);
         }
     }
+    static float Lean(Travel pilot) => Tilt * Math.Clamp(pilot.Velocity.X / CruiseSpeed + pilot.Acceleration.X, -1, 1);
     void Pilot(Travel pilot)
     {
-        float angle = Tilt * Math.Clamp(pilot.Velocity.X / CruiseSpeed + pilot.Acceleration.X, -1, 1);
+        float angle = Lean(pilot);
         void Part(Texture2D texture, int x, int y) => b.Draw(texture, pilot.Center,
             new Rectangle(x*40, y*56, 40, 56), C.White, angle, new V(20,28), 1,
             pilot.Facing < 0 ? SpriteEffects.FlipHorizontally : SpriteEffects.None, 0);
@@ -197,7 +206,10 @@ sealed partial class Scene
             int side = i * 2 - 1;
             Thruster jet = Engine(rig, pilot, side);
             Wing w = wings[i] = jet.Wing;
-            FlightWake(rig, pilot, side, history);
+            FlightWake(rig, w, t => {
+                Travel old = history(t);
+                return (old, Engine(rig, old, side).Wing);
+            });
             WingJets(rig, w, jet.Power, jet.Stretch, jet.Leading, 0);
         }
         BeginLayer(V.Zero, SamplerState.PointClamp);

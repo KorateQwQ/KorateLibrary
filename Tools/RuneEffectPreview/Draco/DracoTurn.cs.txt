@@ -1,0 +1,67 @@
+// 绕竖直轴朝屏幕内转身，腰部与尾梢按离龙首的距离依次跟随。
+sealed partial class DracoPose
+{
+    static int SweepTicks => 24;
+    static int TravelTicks => 34;
+    public static int TurnTicks => SweepTicks+TravelTicks;
+    static int CrestTick => 19;
+    static int HalfStroke => 16;
+    static int SettleTick => TravelTicks+CrestTick+3*HalfStroke;
+    static float Crest => 48;
+    static float Dive => 24;
+    static float Rebound => 12;
+    static float TailDrop => 15;
+    static float TailCurl => 13;
+    static float NodStrength => .68f;
+    static float NosePitch => .58f;
+    static float FaceAway => .39f;
+    static float LookBack => .79f;
+    static float FarShade => .38f;
+    public int Facing { get; private set; }
+    public bool Back { get; private set; }
+    public bool Quarter { get; private set; }
+    public float Pitch { get; private set; }
+    public float Visibility(int i)
+    {
+        float far=Math.Clamp(Bone[i].Z/(Length*.42f),0,1);
+        V p=Spine[i]-Root;
+        float behind=Ease(Bone[i].Z/40)*(1-Ease((Abs(p.X)-12)/28))*(1-Ease((Abs(p.Y)-19)/24));
+        return (1-FarShade*far)*(1-.64f*behind);
+    }
+    public V HeadLocal(V v)
+    {
+        V axis=new(Cos(Pitch),Sin(Pitch));
+        return Head+new V(Facing*(axis.X*v.X-axis.Y*v.Y),axis.X*v.Y+axis.Y*v.X)*Size[0];
+    }
+    // 每节重走龙首的转弯动作。时间差由弧长决定，不随屏幕投影缩短。
+    static float LocalAge(float s,int age) => age-TravelTicks*(1-s)*.5f;
+    static float Yaw(float age,int facing)
+    {
+        float u=Ease(age/SweepTicks);
+        return PI*(facing==1 ? 1-u : u);
+    }
+    static float Pulse(float age,float peak,float width) => Ease(1-Abs(age-peak)/width);
+    // 昂首越过骑手，探低加速，最后以较小的起伏接回平飞。
+    static float Stroke(float age) => -Crest*Pulse(age,CrestTick,HalfStroke)
+        +Dive*Pulse(age,CrestTick+HalfStroke,HalfStroke-1)
+        -Rebound*Pulse(age,CrestTick+2*HalfStroke,HalfStroke-1);
+    static float Coil(int age) => Ease((age-SweepTicks*.5f)/14)*(1-Ease((age-TurnTicks+4)/18f));
+    static float TurnHeight(float s,float age,float y,float seatWave,float coil)
+    {
+        // 扣掉背甲处的位移，保留波峰穿过腰部时的斜率。尾梢从下方绕过龙首再回弹。
+        float wave=Stroke(age)-seatWave*(1-Ease(Abs(s)));
+        if(s>=0) return y+wave;
+        float tail=Ease(-s);
+        float curl=TailDrop-TailCurl*Cos(Tau*age/SweepTicks+PI/4);
+        return MathHelper.Lerp(y,curl*tail,coil)+wave*(1-.5f*tail);
+    }
+    void SetHead(float angle,float phase,float rise,float age)
+    {
+        float x=Cos(angle);
+        Facing=x<0 ? -1 : 1;
+        Back=Abs(x)<FaceAway;
+        Quarter=!Back && Abs(x)<LookBack;
+        float nod=Atan2(Stroke(age+1)-Stroke(age-1),2*CruiseSpeed);
+        Pitch=(NosePitch*rise+.07f*Cos(phase+1)+NodStrength*nod)*Abs(x);
+    }
+}

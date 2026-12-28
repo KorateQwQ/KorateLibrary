@@ -136,7 +136,7 @@ sealed partial class SwordDance(float screenHeight)
     readonly HomeArc?[] returning = new HomeArc?[Count];
     bool recallingFlight;
     int started, nextWeave, nextCourt, duration, previousWaveGap;
-    float air;
+    float air, wingSide;
 
     void Begin(SwordForm form)
     {
@@ -201,12 +201,14 @@ sealed partial class SwordDance(float screenHeight)
         else if (Form != SwordForm.Rain) Begin(SwordForm.Rain);
     }
 
-    public void Advance(V player, int facing, bool flying, V? attackTarget)
+    public void Advance(V player, int facing, bool flying, V? attackTarget) => Advance(player,facing,flying,attackTarget,1);
+    public void Advance(V player, int facing, bool flying, V? attackTarget, float sweep)
     {
         ++Tick;
         V velocity = Tick == 0 ? V.Zero : player - Player;
         Player = player;
         Back = -facing;
+        wingSide = Back*sweep;
         if (attackTarget.HasValue) Target = attackTarget.Value;
         Schedule(attackTarget.HasValue);
         air = Math.Clamp(air + (flying ? 1 : -1)/(float)RideFade, 0, 1);
@@ -237,9 +239,11 @@ sealed partial class SwordDance(float screenHeight)
         bool inner = (i & 1)!=0;
         float a = Tick * FloatSpeed - row*.62f;
         float angle = Incline(row) + (inner ? CovertAngle : 0) + .025f*Sin(a) - air*(.063f+.015f*row);
-        if (Back < 0) angle = PI - angle;
+        // 错身时剑翼经竖直方向换肩，离翼的剑仍沿各自原有光路飞行。
+        if (wingSide == -1) angle = PI - angle;
+        else if (wingSide != 1) angle = -PI/2 + (angle+PI/2)*wingSide;
         float size = BladeLength(row)*(inner ? CovertScale : 1);
-        V root = Player + (inner ? CovertRoot(row) : Root(row))*new V(Back,1) + V.UnitY*(Sin(a)*2.5f - air*5);
+        V root = Player + (inner ? CovertRoot(row) : Root(row))*new V(wingSide,1) + V.UnitY*(Sin(a)*2.5f - air*5);
         return new(root + Unit(angle)*(size*.5f + Cos(a)*2.4f), angle, size, 1);
     }
 
@@ -261,9 +265,9 @@ sealed partial class SwordDance(float screenHeight)
         if (age < Fall)
         {
             float rise = Min(1,age/(float)Rise);
-            V lifted = home.Center + new V(Back*ClimbFlick*rise, -flight*rise*rise);
+            V lifted = home.Center + new V(wingSide*ClimbFlick*rise, -flight*rise*rise);
             float turn = Ease(0, Rise*.42f, age);
-            return new(lifted, home.Angle + MathHelper.WrapAngle(-PI/2+Back*.055f-home.Angle)*turn,
+            return new(lifted, home.Angle + MathHelper.WrapAngle(-PI/2+wingSide*.055f-home.Angle)*turn,
                 MathHelper.Lerp(home.Length,size,turn), 1, turn);
         }
         if (age < Rejoin)

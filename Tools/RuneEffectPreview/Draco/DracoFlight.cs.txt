@@ -1,0 +1,125 @@
+using static KL.Drawing.LayerDrawRequestSystem;
+
+// 只演示空中的常态。沿用巡星的镜头和同一套玩家素材，独立于攻击、输入或装备逻辑。
+sealed partial class DracoFlight(Stage stage, KL.Drawing.DrawSystem bloom, DracoInk ink)
+{
+    static int Depart => 76;
+    static int Coast => 154;
+    static int Brake => 248;
+    static int Return => 326;
+    public static int Length => 360;
+    static float Gain => .53f;
+    static int Levels => 4;
+    static float Drift => 6;
+    static float Lead => 4;
+    static float Progress(int t) => DracoPose.Ease((t-Depart)/(float)(Coast-Depart))*(1-DracoPose.Ease((t-Brake)/(float)(Return-Brake)));
+    static V Pilot(int t) => new(Stage.Width*.5f+Round(Lead*Progress(t)), Stage.Height*.5f+Round(Drift*Sin(Tau*t/Length*3)));
+    readonly DracoPose pose = new();
+    readonly DracoPose past = new();
+    readonly DracoWake wake = new();
+    public static int[] Samples => [0,40,80,100,117,130,153,180,195,213,239,268,285,305,320,359];
+    public static object Catalog => new {
+        id="draco",title="天龙座 · 飞行",group="棱彩",icon="棱彩铭牌",targets=false,
+        width=Stage.Width,height=Stage.Height,length=Length,additive=true,initialZoom=4,backdrop=1,
+        shots=new[]{new {name="悬停",start=0,end=Depart},new {name="加速",start=Depart,end=Coast},
+            new {name="横飞",start=Coast,end=Brake},new {name="减速",start=Brake,end=Return}}
+    };
+    public static DracoInk Prepare(SpriteBatch batch,Texture2D image)
+    {
+        var pixels=new C[image.Width*image.Height];
+        image.GetData(pixels);
+        C sample=pixels[31*image.Width+215];
+        if (sample.A is 0 or 255 || sample.R!=sample.A && sample.R!=255) throw new InvalidDataException($"星光透明度异常 {sample}");
+        if (sample.R==255) {
+            for(int i=0;i<pixels.Length;i++) {
+                var c=pixels[i];
+                pixels[i]=C.FromNonPremultiplied(c.R,c.G,c.B,c.A);
+            }
+            image.SetData(pixels);
+        }
+        return new DracoInk(batch,image);
+    }
+    static V Frame(DracoPose sample,int tick,bool steer)
+    {
+        int t=(tick%Length+Length)%Length;
+        if(steer) return Steering(sample,t);
+        V velocity=V.UnitX*(Progress(t)*DracoPose.CruiseSpeed);
+        sample.Set(Pilot(t),t,velocity,1,-1);
+        return velocity;
+    }
+    public void Draw(int tick) => DrawAt(tick,false);
+    public void Corner(int tick) => DrawAt(tick,true);
+    void DrawAt(int tick,bool steer)
+    {
+        Frame(pose,tick,steer);
+        V shift=V.Zero;
+        // 预览支持任意定位，倒推当前相机到各粒子出生时的位移，绘制器只接收已发生的点。
+        for(int age=0;age<DracoWake.Life;age++) {
+            V velocity=Frame(past,tick-age,steer);
+            wake.Capture(age,past,shift+past.Root-pose.Root);
+            shift+=velocity;
+        }
+        ink.Trail(wake);
+        ink.Body(pose);
+        RequestBloom("Draco.Flight",DrawTargetLayer.Projectiles,DrawTiming.After,()=>ink.Lights(pose));
+        bloom.Flush(Gain,Levels);
+        stage.DrawPlayer(pose.Root,1,2,false,showFace:true,
+            facing:steer && Side(tick)<0 ? SpriteEffects.FlipHorizontally : SpriteEffects.None);
+    }
+    public static void Check()
+    {
+        var sample=new DracoPose();
+        V mount=default;
+        float near=1, far=1, stride=0;
+        int rear=0;
+        foreach(bool steer in new[]{false,true}) {
+            V last=V.Zero,lastTail=V.Zero;
+            int headTurn=-1, waistTurn=-1, tailTurn=-1;
+            for(int t=0;t<=Length;t++) {
+                Frame(sample,t,steer);
+                var p=sample.Spine;
+                V offset=p[DracoPose.Seat]-sample.Root;
+                if(!steer && t==0) mount=offset;
+                if(mount!=offset || sample.Bone[DracoPose.Seat]!=Vector3.Zero || sample.Saddle!=p[DracoPose.Seat])
+                    throw new InvalidDataException($"第 {t} 帧角色离开中段背甲");
+                for(int i=1;i<p.Length;i++) {
+                    float link=Vector3.Distance(sample.Bone[i],sample.Bone[i-1]);
+                    if(i==1 && t==0 && !steer) stride=link;
+                    if(Abs(link-stride)>.001f) throw new InvalidDataException($"第 {t} 帧第 {i} 节长度改变");
+                }
+                if(t>0 && V.Distance(last,p[0])>26) throw new InvalidDataException($"第 {t} 帧龙首跳变");
+                if(t>0 && V.Distance(lastTail,p[^1])>26) throw new InvalidDataException($"第 {t} 帧尾尖跳变");
+                last=p[0];
+                lastTail=p[^1];
+                if(!steer) continue;
+                near=Max(near,sample.Size[^1]);
+                far=Min(far,sample.Size[0]);
+                if(sample.Back) {
+                    if(sample.Bone[0].Z<=0 || sample.Size[0]>=1)
+                        throw new InvalidDataException($"第 {t} 帧龙首没有向内转");
+                    ++rear;
+                }
+                // 分别看三处骨节的朝向。尾梢进入前景时，龙首已离开背面。
+                int age=Age(t);
+                if(age>DracoPose.TurnTicks) continue;
+                if(age==0) headTurn=waistTurn=tailTurn=-1;
+                var b=sample.Bone;
+                int side=Side(t);
+                if(headTurn<0 && side*(b[0].X-b[1].X)>.01f) headTurn=t;
+                if(waistTurn<0 && side*(b[DracoPose.Seat-1].X-b[DracoPose.Seat+1].X)>.01f) waistTurn=t;
+                if(tailTurn<0 && side*(b[^2].X-b[^1].X)>.01f) tailTurn=t;
+                if(Abs(p[^1].X-sample.Saddle.X)<16 && (b[^1].Z>=0 || sample.Size[^1]<=1 || p[^1].Y<sample.Saddle.Y+30))
+                    throw new InvalidDataException($"第 {t} 帧尾尖未从背甲下方前景通过");
+                if(V.Distance(sample.HeadLocal(new V(34,8)),p[^1])<36)
+                    throw new InvalidDataException($"第 {t} 帧龙吻与尾尖相撞");
+                if(age==DracoPose.TurnTicks) {
+                    if(headTurn<0 || waistTurn-headTurn<10 || tailTurn-waistTurn<10)
+                        throw new InvalidDataException($"第 {t} 帧转身缺少逐段跟随");
+                    Console.WriteLine($"天龙座：龙首、腰、尾依次换向 {headTurn} / {waistTurn} / {tailTurn} 帧");
+                }
+            }
+        }
+        if(rear==0) throw new InvalidDataException("未经过背面");
+        Console.WriteLine($"天龙座：{Length*2} 帧，背甲固定 {mount}，后视 {rear} 帧，头尾倍率 {far:F2} / {near:F2}");
+    }
+}

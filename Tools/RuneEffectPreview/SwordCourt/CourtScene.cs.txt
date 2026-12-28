@@ -2,6 +2,7 @@ using Microsoft.Xna.Framework.Content;
 using Terraria.ID;
 using static KL.Drawing.LayerDrawRequestSystem;
 using static SwordDance;
+using static FishronPursuit;
 
 // 仅预览器知道舞台、靶的运动及网页片段。倒放重演已经过去的游戏拍，不索取未来的敌人位置。
 sealed class CourtScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bloom, GlassInk ink, ContentManager content)
@@ -28,16 +29,17 @@ sealed class CourtScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bl
     static float Gain => .55f;
     static int Levels => 5;
     static V Takeoff => new(-54,-51);
-    static V Travel => new(88,-14);
-    static V Drift => new(29,12);
-    static V Surge => new(64,37);
-    static V Cast => new(-54,-28);
-    static V Far => new(210,-80);
-    static V Sidestep => new(-163,65);
-    static V Dash => new(107,-36);
-    static V Reverse => new(-131,27);
-    static float TurnHalfTicks => 5.5f;
-    static V AimOffset => new(34,26);
+    static int Valleys => 10;
+    static int ChargeAt => Pass+6;
+    static int DepartTicks => 16;
+    static FishronPursuit Pursuit => new(Lift+34,Land,Start,ChargeAt,Width*Valleys,
+        ChargeAt-3*RushPeriod,ChargeAt-RushPeriod);
+    static float DetailLead => .24f;
+    static float DropHeadroom => 102;
+    static float ArrayScale => .76f;
+    static int ZoomBackTicks => 41;
+    static float ArrayLead => 160;
+    static V Center => new(Width*.5f,Height*.5f);
     public static int[] Samples => [0,Lift-1,Lift+8,108,Start+7,Start+Pierce,Start+76,Pass+15,Pass+39,Pass+69,
         ArrayAt+Gather,ArrayAt+Release,ArrayAt+Plant,ArrayAt+Plant+3,ArrayAt+Burst,ArrayAt+Burst+3,ArrayAt+(Burst+Settle)/2,ArrayAt+Settle,ArrayAt+DrawStart-1,
         ArrayAt+Slice-PullTicks,ArrayAt+Slice,ArrayAt+Slice+Contact,..Enumerable.Range(ArrayAt+Slice+OpenCut,4),
@@ -48,7 +50,8 @@ sealed class CourtScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bl
         id="swordCourt",title="万仞",group="棱彩",icon="棱彩铭牌",targets=false,
         width=Width,height=Height,length=Length,columns=1,additive=true,smooth=true,
         initialZoom=2, track=Enumerable.Range(0,Length).Select(Camera), samples=Samples,
-        courtDrop=ArrayAt+Drop, courtPlant=ArrayAt+Plant,
+        scroll=Enumerable.Range(0,Length).Select(Scroll),
+        courtDrop=ArrayAt+Drop, courtPlant=ArrayAt+Plant, courtFirstHit=ArrayAt+Slice+Contact,
         courtCut=ArrayAt+Slice+Cut(7).Beat+OpenCut, courtFinish=ArrayAt+FinishHit,
         shots=new[] {
             new {name="剑翼",start=0,end=Lift}, new {name="御剑",start=Lift,end=Start},
@@ -80,19 +83,37 @@ sealed class CourtScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bl
 
     static V Pilot(int t)
     {
-        float move = Window(Lift,Lift+48,Stop+15,Land,t);
-        V p = V.Lerp(Ground,Hover,move);
-        p += Takeoff*Window(Lift,Lift+28,Lift+29,Lift+54,t);
-        p += Travel*Window(Lift+28,Lift+56,Lift+59,Start+16,t);
-        p += Drift*new V(Sin(t*.028f),Sin(t*.057f))*move;
-        p += Surge*Window(Pass-41,Pass+10,Pass+51,Pass+93,t);
-        p += Cast*Window(ArrayAt-27,ArrayAt+Plant,ArrayAt+Slice+Cut(7).Beat,ArrayAt+CourtLength+8,t);
-        return p;
+        float move=Window(Lift,Lift+48,Pursuit.BrakeAt,Land,t);
+        V p=V.Lerp(Ground,Hover,move)+Takeoff*Window(Lift,Lift+28,Lift+29,Lift+54,t);
+        return p+Pursuit.Motion(t);
+    }
+    static V Enemy(int t) => Pursuit.Fish(t,Pilot(t),Pilot(t-FollowDelay));
+    // 聚束时抬高取景，连斩前平滑拉远，给惯性前冲和留在身后的剑痕留出空间。
+    readonly record struct Lens(V Origin,float Scale)
+    {
+        public V Project(V p) => (p-Origin-Center)*Scale+Center;
+        public Matrix World => Matrix.CreateTranslation(-Origin.X-Center.X,-Origin.Y-Center.Y,0)
+            *Matrix.CreateScale(Scale,Scale,1)*Matrix.CreateTranslation(Center.X,Center.Y,0);
+    }
+    static Lens View(int t)
+    {
+        int age=t-ArrayAt;
+        float drop=Window(-Gather,Drop,Plant,Burst+Gather,age);
+        float wide=Window(Settle,Slice,CourtHome,CourtHome+ZoomBackTicks,age);
+        V pan=Pursuit.Camera(t)+new V(ArrayLead*wide,-DropHeadroom*drop);
+        return new(pan,MathHelper.Lerp(1,ArrayScale,wide));
+    }
+    static float[] Scroll(int t)
+    {
+        Lens view=View(t);
+        return [view.Origin.X,view.Origin.Y,view.Scale];
     }
     static float[] Camera(int t)
     {
-        float focus = Window(Start,Start+Pierce,Stop-18,Stop+12,t);
-        V p = V.Lerp(Pilot(t)-V.UnitY*46,Enemy(t)-V.UnitY*30,focus);
+        float focus=Window(Start,Start+Pierce,Stop-18,Stop+12,t);
+        Lens view=View(t);
+        V detail=V.Lerp(view.Project(Enemy(t)),Center,DetailLead);
+        V p=V.Lerp(view.Project(Pilot(t))-V.UnitY*46,detail-V.UnitY*30,focus);
         return [p.X,p.Y];
     }
     static bool Flying(int t) => t>=Lift && t<Land;
@@ -107,68 +128,57 @@ sealed class CourtScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bl
             t>=Stop-WeaveLength && t<Stop-WeaveLength+SweepTicks) return 5;
         return 2;
     }
-    static V Enemy(int t)
-    {
-        V p = Aim + AimOffset*new V(Sin(t*.035f),Cos(t*.051f));
-        p += Far*(1-Window(Start-46,Start,Stop,Stop+47,t));
-        int age = t-ArrayAt;
-        // 在落剑、切割和最后一刀之间高速折返，故意不向特效发速度或预告。
-        p += Sidestep*Window(Drop-3,Gather+4,Settle+4,DrawStart-4,age);
-        int turn=Slice+Cut(6).Beat;
-        float turnAmount=Ease(turn-TurnHalfTicks,turn+TurnHalfTicks,age);
-        p += Dash*Ease(Slice+Contact+4,Slice+Contact+15,age)*(1-turnAmount);
-        p += Reverse*turnAmount*(1-Ease(Sever-12,Sever-2,age));
-        return p;
-    }
     static void Step(SwordDance state)
     {
         int t = state.Tick+1;
-        state.Advance(Pilot(t),1,Flying(t),t>=Start && t<Stop ? Enemy(t) : null);
+        state.Advance(Pilot(t),Pursuit.Facing(t),Flying(t),t>=Start && t<Stop ? Enemy(t) : null,Pursuit.Sweep(t));
     }
     void Seek(int tick)
     {
         if (dance.Tick>tick) dance = new(Height);
         while (dance.Tick<tick) Step(dance);
     }
-    void Target(int tick)
+    void Target(int tick,Lens view)
     {
-        float visible = Window(Start-46,Start-17,Stop+6,Stop+47,tick);
+        float visible = Window(Start-46,Start-17,Stop,Stop+DepartTicks,tick);
         if (visible<=0) return;
-        V p = Enemy(tick);
-        p = new(Round(p.X),Round(p.Y));
+        V velocity = Enemy(tick)-Enemy(tick-1);
         int h = enemy.Height/8;
         Rectangle source = new(0,tick/6%6*h,enemy.Width,h);
-        float tilt = .08f*Sin(tick*.052f);
+        float tilt = Pitch(velocity);
+        var flip=Flip(Math.Sign(velocity.X));
         float contact = dance.Hits.Count>0 ? 1-Ease(0,4,tick-dance.Hits[^1].Birth) : 0;
         if (dance.Form == SwordForm.Court)
         {
-            ink.Refract(enemy,source,p,tilt,EnemyTint,dance.Age,Matrix.Identity);
+            ink.Refract(enemy,source,Enemy(tick),tilt,flip,EnemyTint,dance.Age,view.World);
             return;
         }
-        batch.Draw(enemy,p,source,C.Lerp(EnemyTint,C.White,contact)*visible,tilt,
-            new V(enemy.Width*.5f,h*.5f),1,SpriteEffects.FlipHorizontally,0);
+        V p=view.Project(Enemy(tick));
+        batch.Draw(enemy,new V(Round(p.X),Round(p.Y)),source,C.Lerp(EnemyTint,C.White,contact)*visible,tilt,
+            new V(enemy.Width*.5f,h*.5f),view.Scale,flip,0);
     }
 
     public void Draw(int tick)
     {
         Seek(tick);
+        Lens view=View(tick);
         if (dance.Form == SwordForm.Court)
         {
             batch.End();
             ink.Back(dance);
-            ink.Paint(Matrix.Identity);
-            Target(tick);
+            ink.Paint(view.World);
+            Target(tick,view);
             batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.PointClamp,DepthStencilState.None,RasterizerState.CullNone);
         }
-        else Target(tick);
+        else Target(tick,view);
         RequestBloom("SwordCourt",DrawTargetLayer.Projectiles,DrawTiming.After,()=> {
             batch.End();
             ink.Front(dance);
-            ink.Paint(Matrix.Identity);
+            ink.Paint(view.World);
         });
         bloom.Flush(Gain,Levels);
-        V p = dance.Player;
-        stage.DrawPlayer(new(Round(p.X),Round(p.Y)),1,Arm(tick),Flying(tick),showFace:true);
+        V p = view.Project(dance.Player);
+        stage.DrawPlayer(new(Round(p.X),Round(p.Y)),view.Scale,Arm(tick),Flying(tick),showFace:true,facing:Flip(Pursuit.Facing(tick)));
     }
 
     public static void Check()
@@ -187,10 +197,30 @@ sealed class CourtScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bl
                     int local=run.LocalAge(i);
                     if (local<Rush || local>=PairLength) continue;
                     var path=run.Blades[i];
-                    if (path[0].Opacity!=1 || V.Distance(path[0].Center,path[1].Center)>55 ||
+                    V step=path[0].Center-path[1].Center;
+                    V dock=path[0].Center-run.Wing(i).Center;
+                    // 保留原来的跳变阈值，扣掉换向和归翼时移动终点对 Hermite 插值的贡献。
+                    if (local>ReturnStart)
+                    {
+                        int begin=t-(local-ReturnStart);
+                        V anchor=Pilot(begin-Cross); // 第二刀命中后剑已离靶，玩家仍在撤退。
+                        V offset=Pilot(t)-anchor;
+                        float blend=Ease(begin,begin+ReturnTicks,t);
+                        step-=offset*blend-(Pilot(t-1)-anchor)*Ease(begin,begin+ReturnTicks,t-1);
+                        dock+=offset*(1-blend);
+                    }
+                    else if (local>Rush+2*Cross && local<=Rush+Second)
+                    {
+                        int hit=t-(local-Rush-Cross);
+                        V Follow(int frame) => (Enemy(frame)-Enemy(hit))*Ease(hit+Cross,hit+Second-Cross,frame);
+                        step-=Follow(t)-Follow(t-1);
+                    }
+                    else if (local<=Rush+Cross || local>Rush+Second && local<=Rush+Second+Cross)
+                        step-=Enemy(t)-Enemy(t-1);
+                    if (path[0].Opacity!=1 || step.Length()>55 ||
                         Abs(MathHelper.WrapAngle(path[0].Angle-path[1].Angle))>.4f ||
-                        local==PairLength-1 && V.Distance(path[0].Center,run.Wing(i).Center)>6)
-                        throw new InvalidDataException($"万仞：移动中第 {t} 帧第 {i} 剑断开或跳变");
+                        local==PairLength-1 && dock.Length()>6)
+                        throw new InvalidDataException($"万仞：移动中第 {t} 帧第 {i} 剑断开或跳变，相对位移 {step.Length()}，距翼 {dock.Length()}");
                 }
             if (t==ArrayAt+CourtLength)
                 for (int i=0;i<Count;++i)
@@ -203,8 +233,8 @@ sealed class CourtScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bl
                     int age = run.RainAge(i);
                     var pose = run.WorldBlade(i);
                     float half = pose.Length*.5f;
-                    if (age<Rejoin && pose.Opacity!=1 || (age==Rise || age==Fall) && pose.Center.Y+half>=0 ||
-                        age==Through && pose.Center.Y-half<=Height ||
+                    if (age<Rejoin && pose.Opacity!=1 || (age==Rise || age==Fall) && View(t).Project(pose.Center).Y+half>=0 ||
+                        age==Through && View(t).Project(pose.Center).Y-half<=Height ||
                         (age==Fall || age==Rejoin) && run.Blades[i].Count!=1)
                         throw new InvalidDataException($"万仞：第 {t} 帧剑 {i} 在画内换道或淡出");
                     if (age>=Rejoin && (pose.Center!=run.Wing(i).Center || pose.Angle!=run.Wing(i).Angle ||
@@ -255,11 +285,19 @@ sealed class CourtScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bl
                 {
                     V tip=run.WorldBlade(i).Tip-(run.Age>=Plant && run.Age<=Burst ? run.PlungePoint : Enemy(t));
                     if (run.Age>=Drop && run.Age<=Burst && (Abs(tip.X)>48 ||
-                        run.Age==Drop && run.WorldBlade(i).Tip.Y>=0 || run.Age==Plant && Abs(tip.Y)>25 ||
+                        run.Age==Drop && View(t).Project(run.WorldBlade(i).Tip).Y>=0 || run.Age==Plant && Abs(tip.Y)>25 ||
                         run.Age==Burst && (tip.Y<PlungeDepth-20 || tip.Y>PlungeDepth)))
                         throw new InvalidDataException($"万仞：第 {t} 帧剑 {i} 落剑未聚拢贯穿");
                     if (run.Age>=Settle && run.Age<=CourtHome && run.ActiveCut(i)<0 && V.Distance(tip,Anchor(run.Station(i)))>.01f)
                         throw new InvalidDataException($"万仞：阵脚 {i} 在第 {t} 帧偏移");
+                    if (run.Age>=Gather)
+                    {
+                        var blade=run.WorldBlade(i);
+                        var view=View(t);
+                        V a=view.Project(blade.Tip), b=view.Project(blade.Center-blade.Axis*blade.Length*.51f);
+                        static bool InView(V p) => p.X>0 && p.X<Width && p.Y>0 && p.Y<Height;
+                        if (!InView(a) || !InView(b)) throw new InvalidDataException($"万仞：第 {t} 帧剑 {i} 被裁切，{a} → {b}");
+                    }
                     if (run.Age>CourtHome) CheckHome(run,i);
                 }
             }
@@ -269,13 +307,45 @@ sealed class CourtScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bl
         }
         if (launched!=(WeavePeriod-1)/RainGap+1 || shots!=(WeavePeriod-1-Pierce)/RainGap+1 || passes!=3*Count*2 || waves!=3 || speed<30 ||
             run.Form!=SwordForm.Wings || run.Hits.Count!=0 || run.Board[0].Opacity!=0)
-            throw new InvalidDataException($"万仞：首轮 {shots} 剑，穿斩 {waves} 轮 {passes} 刀，折返 {speed}，结束 {run.Form}，余击 {run.Hits.Count}，脚下剑 {run.Board[0].Opacity}");
+            throw new InvalidDataException($"万仞：首轮 {shots} 剑，穿斩 {waves} 轮 {passes} 刀，追击 {speed}，结束 {run.Form}，余击 {run.Hits.Count}，脚下剑 {run.Board[0].Opacity}");
+        CheckChase();
         CheckPairs();
         CheckRecall();
         CheckCutProgress();
         CheckCourtMotion();
         CheckTracking();
-        Console.WriteLine($"万仞：首轮落剑 {shots}，穿斩 {waves} 轮 {passes} 刀，聚束穿刺后散阵，阵位随靶最高 {speed:F1} px/帧，{Seams+1} 刀独立追击及留痕通过。");
+        Console.WriteLine($"万仞：首轮落剑 {shots}，穿斩 {waves} 轮 {passes} 刀，聚束穿刺后散阵，剑阵追击最高 {speed:F1} px/帧，{Seams+1} 刀独立追击及留痕通过。");
+    }
+
+    static void CheckChase()
+    {
+        Pursuit.CheckTurns(Pilot,Enemy);
+        float slowest=float.MaxValue,fastest=0;
+        int rushes=0;
+        for (int t=Start;t<Stop;++t)
+        {
+            V player=Pilot(t), fish=Enemy(t);
+            Lens view=View(t);
+            int side=Pursuit.Facing(t);
+            float gap=Abs(fish.X-player.X), speed=(Enemy(t-1).X-fish.X)*side;
+            float retreat=(Pilot(t-1).X-player.X)*side;
+            if (!Pursuit.Turning(t)) slowest=Min(slowest,retreat);
+            fastest=Max(fastest,speed);
+            if (!Pursuit.Turning(t) && (retreat<10 || speed<5 || gap<150 || gap>500 || (view.Origin.X-View(t-1).Origin.X)*side>=0))
+                throw new InvalidDataException($"万仞：第 {t} 帧追逐中断，撤退 {retreat}，追击 {speed}，间距 {gap}");
+            // 2× 应始终同时看到两者，且每次冲锋在屏幕上确实缩短距离。
+            if (Abs(view.Project(player).X-Center.X)>Width*.25f-60 || Abs(view.Project(fish).X-Center.X)>Width*.25f-110 ||
+                Abs(view.Project(player).Y-Height*.5f)>Height*.25f-80 || Abs(view.Project(fish).Y-Height*.5f)>Height*.25f-90)
+                throw new InvalidDataException($"万仞：第 {t} 帧追逐超出 2× 视野");
+            if ((t-ChargeAt-ChargeTicks)%RushPeriod!=0 || t-Start<ChargeTicks) continue;
+            int from=t-ChargeTicks;
+            float before=Abs(Enemy(from).X-Pilot(from).X);
+            if (before-gap<220 || before*View(from).Scale-gap*view.Scale<200)
+                throw new InvalidDataException($"万仞：第 {t} 帧冲锋未逼近玩家");
+            ++rushes;
+        }
+        if (rushes<10) throw new InvalidDataException("万仞：持续追击次数不足");
+        Console.WriteLine($"万仞：撤退最低 {slowest:F1} px/帧，猪鲨最高 {fastest:F1} px/帧，{rushes} 次冲锋，2× 全程同框。");
     }
 
     static void CheckCutProgress()

@@ -77,22 +77,34 @@ sealed class Stage
         DrawPlayer(Player, 1, arm, false);
     }
 
-    public void DrawPlayer(Vector2 center, float scale, int arm, bool airborne, Action? heldItem = null, bool showFace = false)
+    static float HipY => 5;
+    static float NeckY => -7;
+    static float HeadTurn => .52f;
+    static float LegSwing => 1.42f;
+    public void DrawPlayer(Vector2 center, float scale, int arm, bool airborne, Action? heldItem = null, bool showFace = false,
+        SpriteEffects facing = SpriteEffects.None, float lean = 0)
     {
-        void Part(Texture2D tex, int x, int y, Color? tint = null) => batch.Draw(tex, center, new Rectangle(x * 40, y * 56, 40, 56),
-            tint ?? Color.White, 0, new Vector2(20, 28), scale, SpriteEffects.None, 0);
+        // 头和腿分别绕随躯干移动的颈、髋转动。脸和头盔共用颈点，两臂与胸甲共用原点。
+        Vector2 down = new(-MathF.Sin(lean), MathF.Cos(lean));
+        void Part(Texture2D tex, int x, int y, Color? tint = null, float joint = 0, float turn = 1)
+        {
+            if (lean == 0) joint = 0;
+            batch.Draw(tex, center + down * (joint * scale), new Rectangle(x * 40, y * 56, 40, 56),
+                tint ?? Color.White, lean * turn, new Vector2(20, 28 + joint), scale, facing, 0);
+        }
+        void Head(Texture2D tex, Color? tint = null) => Part(tex, 0, 0, tint, NeckY, HeadTurn);
         Part(armor, arm, 2);
         Part(armor, 1, 1);
-        Part(legs, 0, airborne ? 5 : 0);
+        Part(legs, 0, airborne ? 5 : 0, joint: HipY, turn: LegSwing);
         Part(armor, 0, 0);
         if (airborne || showFace)
         {
             // 飞行展示时光翼从背后通过，头盔开口沿原版顺序绘制脸、眼白和瞳孔。
-            Part(face, 0, 0, FaceTint);
-            Part(whites, 0, 0);
-            Part(eyes, 0, 0, EyeTint);
+            Head(face, FaceTint);
+            Head(whites);
+            Head(eyes, EyeTint);
         }
-        Part(helmet, 0, 0);
+        Head(helmet);
         heldItem?.Invoke();
         Part(armor, arm, 0);
         Part(armor, 0, 1);

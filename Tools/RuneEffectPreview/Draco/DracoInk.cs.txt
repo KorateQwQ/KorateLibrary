@@ -1,0 +1,136 @@
+using static DracoPose;
+
+// 体节先画到每格一个像素的局部画布。转动、龙须和小星都保持同一格距，柔光在世界坐标中单独合成。
+sealed partial class DracoInk(SpriteBatch batch, Texture2D atlas) : IDisposable
+{
+    readonly record struct Part(int X,int Y,int W,int H,float Ox,float Oy)
+    {
+        public Rectangle Crop => new(X*2,Y*2,W*2,H*2);
+        public V Pivot => new(Ox*2,Oy*2);
+    }
+    static Part Head => new(0,0,45,31,21,16);
+    static Part Rear => new(0,33,39,34,19.5f,18);
+    static Part Quarter => new(41,33,31,32,15,17);
+    static Part Plate => new(46,0,19,16,11.5f,9.5f);
+    static Part Scale => new(82,0,15,12,8.5f,6.5f);
+    static Part Link => new(66,0,15,12,7.5f,6);
+    static Part Tail => new(46,17,25,15,19,7.5f);
+    static Part Saddle => new(74,33,24,12,12,6);
+    static Rectangle Pixel => new(197,0,1,1);
+    internal static Rectangle Glow => new(200,4,56,56);
+    static C Amber => new(255,179,62);
+    static C Silk => new(255,234,163);
+    static C White => new(255,255,235);
+    static C Sky => new(84,216,255);
+    static C Sea => new(38,116,255);
+    static C Violet => new(110,80,255);
+    static float CorePulse => .23f;
+    static float HeadScale => 1;
+    static float SaddleScale => 1;
+    static int Stars => 7;
+    static int First => Seat-Stride*(Stars/2);
+    static int Stride => 19;
+    static float Taper(int i) => 1-.4f*Ease((i-92)/68f);
+    static float TailScale => .86f;
+    static float Beat => 120;
+    static V GridCenter => new(144,80);
+    static float Pitch => 2;
+    static V Snap(V p) => new(Round(p.X),Round(p.Y));
+    static float Angle(V a) => Atan2(a.Y,a.X);
+    static float Pulse(float t, int i) => Pow(.5f+.5f*Cos(Tau*t/Beat-i*.68f),6);
+    readonly RenderTarget2D grid = new(atlas.GraphicsDevice,288,160);
+    public void Dispose() => grid.Dispose();
+    V anchor;
+    V Point(V p) => (p-anchor)/Pitch+GridCenter;
+    void PartAt(Part part,V p,float tilt,float scale,C tint,bool flipped=false)
+    {
+        var pivot=part.Pivot;
+        if(flipped) pivot.X=part.Crop.Width-pivot.X;
+        batch.Draw(atlas,Snap(Point(p)),part.Crop,tint,tilt,pivot,scale/Pitch,
+            flipped ? SpriteEffects.FlipHorizontally : SpriteEffects.None,0);
+    }
+    void Dot(V p, C color) => batch.Draw(atlas,Snap(Point(p)),Pixel,color);
+    void Whisker(DracoPose pose,int side)
+    {
+        V nose=pose.Quarter ? new V(23,0) : new V(40,0);
+        float length=side>0 ? 49 : 34;
+        for(int i=0;i<=60;i++)
+        {
+            float u=i/60f;
+            float bend=Sin(Tau*pose.Time/Beat-5*u+side*.8f);
+            V d=new(9*Sin(PI*u)-length*u*u, 3+u*(36+side*6+6*bend)-14*u*u);
+            if(pose.Quarter) d=new V(9*Sin(PI*u)-length*u*u*.55f,u*(16+side*4+5*bend)-7*u*u);
+            Dot(pose.HeadLocal(nose+d),C.Lerp(Silk,side>0 ? Amber : Sky,u)*(1-.61f*u*u)*pose.Visibility(0));
+        }
+    }
+    // 侧头原画的颌缝在第 18 行。分开前颌、后鬃和下颌，以下颌根为铰点。
+    void OpenMouth(DracoPose pose,C tint)
+    {
+        bool left=pose.Facing<0;
+        float tilt=pose.Pitch*pose.Facing, size=HeadScale*pose.Size[0];
+        PartAt(new(0,0,29,31,21,16),pose.Head,tilt,size,tint,left);
+        PartAt(new(29,0,16,18,21-29,16),pose.Head,tilt,size,tint,left);
+        float jaw=tilt+pose.Breath.OpenAngle*pose.Facing;
+        PartAt(new(29,18,16,7,0,.5f),pose.Hinge,jaw,size,tint,left);
+        if(pose.Breath.Jaw>.45f) {
+            Dot(pose.HeadLocal(new V(35,4)),Silk);
+            Dot(pose.HeadLocal(new V(35,6)),White);
+            Dot(pose.HeadLocal(new V(29,4)),White);
+        }
+        V axis=pose.Breath.Axis;
+        for(int j=0;j<7;j++) Dot(pose.Hinge+axis*(j*2),C.Lerp(Amber,White,j/6f)*pose.Breath.Jaw);
+    }
+    public void Body(DracoPose pose)
+    {
+        var device=atlas.GraphicsDevice;
+        var bindings=device.GetRenderTargets();
+        batch.End();
+        device.SetRenderTarget(grid);
+        device.Clear(C.Transparent);
+        batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.PointClamp,DepthStencilState.None,RasterizerState.CullNone);
+        anchor=pose.Root;
+        var p=pose.Spine;
+        // 向远处的头在先，近处的尾节在后。密集重叠时不能把远处的星点画回前景。
+        C Shade(int i) => C.Lerp(new C(56,77,149),C.White,pose.Visibility(i));
+        void Section(Part part,int i,float size) {
+            V d=pose.Axis[i];
+            bool left=d.X<0;
+            PartAt(part,p[i],Atan2(d.Y,Abs(d.X))*(left ? -1 : 1),size*pose.Size[i],Shade(i),left);
+        }
+        for(int i=3;i<Count-1;i+=3) Section(Link,i,Taper(i));
+        void DrawHead() {
+            if(!pose.Back) Whisker(pose,-1);
+            if(pose.Breath.Jaw>0) OpenMouth(pose,Shade(0));
+            else PartAt(pose.Back ? Rear : pose.Quarter ? Quarter : Head,pose.Head,pose.Pitch*pose.Facing,
+                HeadScale*pose.Size[0],Shade(0),pose.Facing<0);
+            if(!pose.Back) Whisker(pose,1);
+        }
+        if(pose.Back || pose.Quarter) DrawHead();
+        for(int n=0;n<Stars;n++) {
+            int i=First+n*Stride;
+            int j=i+Stride/2;
+            if(i!=Seat) {
+                Section(Plate,i,Taper(i));
+                float strength=pose.Visibility(i);
+                for(int dir=0;dir<2;dir++) {
+                    V step=(dir==0 ? V.UnitX : V.UnitY)*Pitch;
+                    Dot(p[i]+step,Silk*strength);
+                    Dot(p[i]-step,Silk*strength);
+                    if(n<Stars-1) {
+                        Dot(p[i]+2*step,Amber*strength);
+                        Dot(p[i]-2*step,Amber*strength);
+                    }
+                }
+                Dot(p[i],White*strength);
+            }
+            if(j<Count) Section(Scale,j,Taper(j));
+        }
+        Section(Tail,Count-1,TailScale);
+        if(!pose.Back && !pose.Quarter) DrawHead();
+        PartAt(Saddle,p[Seat],0,SaddleScale,C.White);
+        batch.End();
+        device.SetRenderTargets(bindings);
+        batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.PointClamp,DepthStencilState.None,RasterizerState.CullNone);
+        batch.Draw(grid,Snap(anchor),null,C.White,0,GridCenter,Pitch,SpriteEffects.None,0);
+    }
+}

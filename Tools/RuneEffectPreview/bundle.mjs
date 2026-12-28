@@ -18,7 +18,7 @@ const catalog = JSON.parse(source.slice(source.indexOf('=')+1,-1));
 for (const target of catalog.targets) include(root+target.id+'.png');
 for (const effect of catalog.effects) {
   include('../../RoguelikeSystem/RunePlaques/Assets/'+effect.icon+'.png');
-  const targets = effect.targets ? catalog.targets.map(t => t.id) : ['idle'];
+  const targets = effect.targets ? (effect.enemies ?? catalog.targets).map(t => t.id) : ['idle'];
   for (const target of targets) for (const variant of effect.variants ?? [null]) {
     const base = root+effect.id+'/'+target+(variant ? '-'+variant.id : '')+'/';
     const pages = Math.ceil(effect.length / ((effect.columns ?? catalog.columns) * catalog.rows));

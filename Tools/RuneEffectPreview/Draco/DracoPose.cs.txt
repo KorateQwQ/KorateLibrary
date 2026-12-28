@@ -1,0 +1,88 @@
+// 局部 X 向右，Y 向下，Z 远离镜头。以同一节背甲为原点，沿脊柱分别向头、尾积分。
+sealed partial class DracoPose
+{
+    public const int Seat = 80;
+    public const int Count = Seat*2+1;
+    public static float CruiseSpeed => 10;
+    static float Beat => 120;
+    static float Length => 322;
+    static float Lift => 51;
+    static float Swing => 21;
+    static float Incline => 52;
+    static float Perch => 33;
+    static float Breathe => 8;
+    static float EyeLevel => .29f;
+    static float FocalLength => 680;
+    static float Bow => .25f;
+    public readonly V[] Spine = new V[Count];
+    public readonly V[] Axis = new V[Count];
+    public readonly float[] Size = new float[Count];
+    public readonly Vector3[] Bone = new Vector3[Count];
+    public V Root { get; private set; }
+    public V Saddle => Root+V.UnitY*Perch;
+    public V Head => Spine[0];
+    public float Drive { get; private set; }
+    public float Time { get; private set; }
+    public static float Ease(float t) => MathHelper.SmoothStep(0,1,Math.Clamp(t,0,1));
+    static float Height(float s,float phase,float rise,float drive)
+    {
+        float t=Abs(s),free=Ease((t-.09f)/.58f);
+        float y=s>0 ? -Lift*Ease((s-.08f)/.84f)+Breathe*Sin(phase+5*s)*free :
+            (Swing*Sin(phase-5.4f*t)-6)*free;
+        return y+(Incline*s*rise+Sin(phase+4*s)*Breathe*(1-drive))*free;
+    }
+    void Project(int i)
+    {
+        Vector3 p=Bone[i];
+        float zoom=Size[i]=FocalLength/(FocalLength+p.Z);
+        Spine[i]=Saddle+new V(p.X,p.Y-p.Z*EyeLevel)*zoom;
+    }
+    public void Set(V root,float tick,V velocity,int facing,int turnAge,DracoBreath breath=default)
+    {
+        Breath=breath;
+        if(breath.Facing!=0) { facing=breath.Facing; if(turnAge<TurnTicks) turnAge=-1; }
+        Root=root;
+        Time=tick;
+        Drive=Math.Clamp(velocity.Length()/CruiseSpeed,0,1);
+        float rise=Math.Clamp(velocity.Y/CruiseSpeed,-1,1), phase=Tau*tick/Beat;
+        rise*=1-breath.Control;
+        float heading=Yaw(turnAge<0 ? SweepTicks : turnAge,facing);
+        bool turning=turnAge>=0 && turnAge<SettleTick;
+        float coil=Coil(turnAge);
+        float seatWave=Stroke(LocalAge(0,turnAge));
+        float pitchStep=Length/(Count-1);
+        Bone[Seat]=Vector3.Zero;
+        Project(Seat);
+        for(int side=-1;side<=1;side+=2) {
+            float previous=0;
+            for(int j=1;j<=Seat;j++) {
+                int i=Seat-side*j;
+                float s=side*j/(float)Seat;
+                Vector3 last=Bone[i+side];
+                float y=Height(s,phase,rise,Drive);
+                if(breath.Control>0) y+=breath.Bend(s,phase);
+                float yaw=heading;
+                if(turning) {
+                    float age=LocalAge(s,turnAge);
+                    y=TurnHeight(s,age,y,seatWave,coil);
+                    yaw=Yaw(age,facing);
+                }
+                // 高度曲线决定局部倾角，倾角过陡也不能拉长骨节或把相邻两节压到同一列。
+                float tilt=Atan2(y-previous,pitchStep);
+                previous=y;
+                float flat=pitchStep*Cos(tilt),dy=pitchStep*Sin(tilt);
+                float angle=yaw+Bow*(1-Drive)*Sin(phase*.5f+4*s)*Abs(s);
+                Bone[i]=last+new Vector3(side*flat*Cos(angle),dy,side*flat*Sin(angle));
+                Project(i);
+            }
+        }
+        if(breath.Control>0) SupportHead(pitchStep);
+        for(int i=0;i<Count;i++) {
+            V d=Spine[Math.Max(i-1,0)]-Spine[Math.Min(i+1,Count-1)];
+            Axis[i]=V.Normalize(d);
+            if(!float.IsFinite(Axis[i].X)) throw new InvalidDataException($"天龙座体节重合，帧 {tick}，节 {i}");
+        }
+        SetHead(heading,phase,rise,turnAge);
+        if(breath.Control>0) Pitch=MathHelper.Lerp(Pitch,breath.Pitch,breath.Control);
+    }
+}

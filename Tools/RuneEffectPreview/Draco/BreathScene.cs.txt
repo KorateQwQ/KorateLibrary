@@ -1,0 +1,236 @@
+using Microsoft.Xna.Framework.Content;
+using Terraria.ID;
+using static KL.Drawing.LayerDrawRequestSystem;
+
+// 预览里的双向追逐。轨迹、靶、镜头和跳帧重放留在宿主，龙炎只读取已喷出的热流。
+sealed class BreathScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bloom, DracoInk ink,
+    Starfire fire, ContentManager content, string mode)
+{
+    static int Half => 300;
+    static int Start => 8;
+    static int Turn => Start+DracoBreath.End+2;
+    static int Ignite => Start+DracoBreath.Charge;
+    static int Stop => Ignite+DracoBreath.Burn;
+    static float Lead => 166;
+    static float Altitude => 204;
+    static int DashStart => Ignite+56;
+    static int DashEnd => DashStart+40;
+    static float Dash(int t) => Ease(Phase(t),DashStart,DashEnd);
+    static float Gain => .44f;
+    static int Levels => 5;
+    public static int Width => Stage.Width*2;
+    public static int Height => Stage.Height*2;
+    public static int Length => Half*2;
+    public static string[] Modes => ["fishron","pass","group"];
+    public string Id => mode;
+    bool Group => Id=="group";
+    bool Pass => Id=="pass";
+    readonly DracoBreath[] breaths=new DracoBreath[Half];
+    int Targets => Group ? 5 : 1;
+    readonly Texture2D fish=content.Load<Texture2D>($"Images/NPC_{NPCID.DukeFishron}");
+    readonly Texture2D eater=content.Load<Texture2D>($"Images/NPC_{NPCID.EaterofSouls}");
+    readonly Texture2D corruptor=content.Load<Texture2D>($"Images/NPC_{NPCID.Corruptor}");
+    readonly DracoPose pose=new(), past=new();
+    readonly DracoWake wake=new();
+    readonly FireSeed[] jets=new FireSeed[FireSeed.Life+FireSeed.Afterglow];
+    static int Cycle(int tick) => (tick%Length+Length)%Length;
+    static int Side(int t) => Cycle(t)<Half ? 1 : -1;
+    static int Phase(int t) => Cycle(t)%Half;
+    static float Ease(float t,float a,float b) => DracoPose.Ease((t-a)/(b-a));
+    static float Cross(int t) => Ease(Phase(t),Turn,Half);
+    static V Pilot(int t)
+    {
+        float angle=PI*Cycle(t)/Half;
+        return new(590*Cos(angle-PI*82/Half)+140*Sin(5*(angle-PI*14/Half)),
+            56*Sin(4*angle-.2f)+14*Sin(8*angle));
+    }
+    V Camera(int t) => new(Pilot(t).X+Lead*Side(t)*(1-Cross(t)-(Pass ? Dash(t) : Cross(t))),Pilot(t).Y*.53f-18);
+    V View(int t) => Camera(t)-new V(Width,Height)*.5f;
+    float[] Scroll(int t) => [Camera(t).X,Camera(t).Y-Altitude,1,1];
+    float[] Track(int t) {
+        V p=Pilot(t)-View(t);
+        return [p.X+Side(t)*142*(1-2*Cross(t)),p.Y-15];
+    }
+    V Target(int t,int i=0)
+    {
+        float phase=Tau*Cycle(t)/Half;
+        float arc=PI*(Pass ? Dash(t) : Cross(t));
+        float dx=Group ? 458 : 464+76*Cos(phase*3-.6f);
+        float dy=Group ? 0 : 63*Sin(phase*3+1.1f);
+        if(Pass) {
+            // 冲到身后后停留到收火，给逆向喷吐和随后的游动转身留出取景空间。
+            dx=MathHelper.Lerp(dx,302,Dash(t)*(1-Cross(t)));
+            dy*=1-Sin(arc);
+        }
+        if(i>0) {
+            dx+=(i<=2 ? -65 : 69)+18*Cos(phase*3+i);
+            dy+=(i%2==0 ? 1 : -1)*(i<=2 ? 83 : 132)+15*Sin(phase*4+i);
+        }
+        return Pilot(t)+new V(Side(t)*dx*Cos(arc),dy-142*Sin(arc));
+    }
+    // 从起势重放至当前时刻，任意拖动时间轴也能保留退到身后的上一帧瞄准。
+    void ReplayAim(int t)
+    {
+        int start=t-Phase(t)+Start;
+        if(t<start) return;
+        var aim=DracoAim.Begin(Pilot(start),Target(start));
+        for(int at=start;at<=t && at<start+DracoBreath.End;at++) {
+            if(at>start) aim=aim.Advance(Pilot(at),Target(at));
+            breaths[Phase(at)]=DracoBreath.At(at-start,aim);
+        }
+    }
+    V Frame(DracoPose p,int t,V view)
+    {
+        V root=Pilot(t), velocity=root-Pilot(t-1);
+        int phase=Phase(t);
+        var breath=breaths[phase];
+        int facing=phase<Turn ? Side(t) : -Side(t);
+        p.Set(root-view,Cycle(t),velocity,facing,(phase+Half-Turn)%Half,breath);
+        return velocity;
+    }
+    void History(int t,V view)
+    {
+        for(int i=0;i<jets.Length;i++) {
+            int birth=t-i, a=Phase(birth);
+            jets[i]=default;
+            if(i>=DracoWake.Life && (a<Ignite || a>=Stop)) continue;
+            V v=Frame(past,birth,V.Zero);
+            if(i<DracoWake.Life) wake.Capture(i,past,view);
+            if(past.Breath.Force>0) jets[i]=FireSeed.From(past,v,Cycle(birth));
+        }
+    }
+    bool Hit(int t,int i,int age)
+    {
+        V center=Target(t-age,i);
+        for(int s=age;s<jets.Length;s++)
+            if(jets[s].Touches(center,s-age,Group ? 19 : 41)) return true;
+        return false;
+    }
+    void Enemy(int t,int i,V view,bool foreground=false)
+    {
+        var tex=!Group ? fish : i==0 ? corruptor : eater;
+        int frames=!Group ? 8 : i==0 ? 3 : 2;
+        int height=tex.Height/frames;
+        var frame=new Rectangle(0,(t/5+i)%(Group ? frames : 6)*height,tex.Width,height);
+        V p=Target(t,i), v=p-Target(t-1,i);
+        int face=Pass && Phase(t)>=DashStart && Phase(t)<DashEnd ? -Side(t) : p.X>Pilot(t).X ? -1 : 1;
+        float tilt=Math.Clamp(v.Y*.021f,-.55f,.55f)*face;
+        if(Group) tilt=face*(-PI/2+Sin(t*.08f+i)*.12f);
+        bool hit=Hit(t,i,0);
+        C tint=hit ? C.White : new C(211,221,254);
+        V center=new(tex.Width*.5f,height*.5f);
+        var flip=Group ? SpriteEffects.None : FishronPursuit.Flip(face);
+        if(foreground) {
+            if(hit) batch.Draw(tex,p-view,frame,new C(172,159,224)*.37f,tilt,center,1,flip,0);
+            return;
+        }
+        for(int j=2;j>=0;j--) {
+            float opacity=j==0 ? 1 : .14f*(3-j)*DracoPose.Ease(v.Length()/22);
+            batch.Draw(tex,Target(t-j,i)-view,frame,tint*opacity,tilt,center,1,flip,0);
+        }
+    }
+    public void Draw(int t)
+    {
+        ReplayAim(t);
+        V view=View(t);
+        V v=Frame(pose,t,view);
+        History(t,view);
+        fire.Prepare(jets,view);
+        for(int i=0;i<Targets;i++) Enemy(t,i,view);
+        ink.Trail(wake);
+        ink.Body(pose);
+        RequestBloom("Draco.Starfire",DrawTargetLayer.Projectiles,DrawTiming.After,()=> {
+            ink.Lights(pose);
+            fire.Draw(view,t,Side(t));
+            batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearClamp,DepthStencilState.None,RasterizerState.CullNone);
+            for(int i=0;i<Targets;i++) Enemy(t,i,view,true);
+            ink.Kindle(pose,Phase(t)-Start);
+            ink.Muzzle(jets,view);
+            ink.Cinders(jets,view);
+            for(int i=0;i<Targets;i++) for(int age=0;age<18;age++) {
+                int at=t-age;
+                if(((at+i*3)%14==0 || !Hit(t,i,age+1)) && Hit(t,i,age)) ink.Scorch(Target(at,i)-view,age,at+i*17);
+            }
+            batch.End();
+        });
+        bloom.Flush(Gain,Levels);
+        stage.DrawPlayer(pose.Root,1,2,false,showFace:true,facing:FishronPursuit.Flip(v.X<0 ? -1 : 1));
+    }
+    public void Check()
+    {
+        // 突然换边、目标丢失、在颌下反复横跳，都不能拉动原先的瞄准角。
+        var locked=DracoAim.Begin(V.Zero,new V(380,160));
+        var held=locked.Advance(V.Zero,new V(-300,-480)).Advance(V.Zero,null).Advance(V.Zero,new V(200,-120));
+        var resumed=held.Advance(V.Zero,new V(400,-180));
+        if(held.Tracking || held.Pitch!=locked.Pitch || !resumed.Tracking || resumed.Facing!=1 ||
+            resumed.Pitch>=held.Pitch || held.Pitch-resumed.Pitch>PI/90)
+            throw new InvalidDataException("星辰龙炎：穿身后的俯仰保持或重新跟随异常");
+        // 递推一份真实发射记录，与预览任意跳转重建出的同龄热流对照。
+        var history=new FireSeed[jets.Length];
+        for(int start=0;start<Length;start+=Half) {
+            var hit=new int[Targets];
+            int facing=Side(start),forward=0,reverse=0,behind=0;
+            float low=0, high=0, maxBend=0;
+            V last=default;
+            for(int t=start;t<start+Half;t++) {
+                ReplayAim(t);
+                int age=Phase(t);
+                V velocity=Frame(pose,t,V.Zero);
+                if(pose.Spine[DracoPose.Seat]!=pose.Saddle || (t>start && V.Distance(last,pose.Head-pose.Root)>26))
+                    throw new InvalidDataException($"星辰龙炎：{t} 帧背甲偏移或龙首跳变");
+                last=pose.Head-pose.Root;
+                Array.Copy(history,0,history,1,history.Length-1);
+                history[0]=pose.Breath.Force>0 ? FireSeed.From(pose,velocity,t) : default;
+                if(age>=Start && age<Start+DracoBreath.End && pose.Facing!=facing)
+                    throw new InvalidDataException($"星辰龙炎：{t} 帧随移动提前转向");
+                if(age>=Ignite && age<Stop) {
+                    if(velocity.X*facing>1) forward++;
+                    if(velocity.X*facing< -1) reverse++;
+                    var a=pose.Breath;
+                    float bend=Abs(Atan2(pose.Axis[0].Y,pose.Axis[0].X*facing)-pose.Pitch)*180/PI;
+                    maxBend=Max(maxBend,bend);
+                    if(bend>15) throw new InvalidDataException($"星辰龙炎：{Id} 第 {t} 帧头颈折角 {bend:F1}°");
+                    if(Pass && (Target(t).X-pose.Root.X)*facing<0) {
+                        behind++;
+                        if(a.Axis.X*facing<=0 || (pose.Head.X-pose.Root.X)*facing<=0 ||
+                            history.Any(j=>j.Power>0 && j.Axis.X*facing<=0))
+                            throw new InvalidDataException($"星辰龙炎：第 {t} 帧穿身时回头");
+                    }
+                    low=Min(low,a.Aim); high=Max(high,a.Aim);
+                    if(a.Force<=0 || a.Jaw<.85f || a.Axis.X*facing<=0 || V.Distance(pose.Hinge,pose.Mouth)>26)
+                        throw new InvalidDataException($"星辰龙炎：{t} 帧焰根偏离龙口");
+                    // 强制输入相反朝向和掉头进度，检验锁向优先级。
+                    past.Set(pose.Root,t,-velocity,-facing,18,a);
+                    if(past.Facing!=facing || past.Back || past.Quarter || Abs(past.Pitch-a.Pitch)>.001f)
+                        throw new InvalidDataException($"星辰龙炎：{t} 帧未锁住龙首");
+                }
+                if(age==Turn+DracoPose.TurnTicks && pose.Facing!=-facing)
+                    throw new InvalidDataException("星辰龙炎：收火后未恢复转向");
+                if(t%23==0) {
+                    History(t,View(t));
+                    if(!history.SequenceEqual(jets)) throw new InvalidDataException($"星辰龙炎：第 {t} 帧离口后轨迹改变");
+                }
+                for(int i=0;i<hit.Length;i++) {
+                    V p=Target(t,i);
+                    for(int j=0;j<FireSeed.Life;j++) if(history[j].Touches(p,j,Group ? 19 : 41)) { hit[i]++; break; }
+                }
+            }
+            Console.WriteLine($"星辰龙炎 {Id} 朝向 {facing}：同向 {forward} 帧，逆向 {reverse} 帧，敌在身后 {behind} 帧，扫幅 {(high-low)*180/PI:F1}°，头颈最大折角 {maxBend:F1}°，触及各靶 {string.Join('/',hit)} 帧");
+            if(Pass && behind<60) throw new InvalidDataException("星辰龙炎：未覆盖持续背向喷吐");
+            if(forward<10 || reverse<30 || high-low<.75f || hit.Any(x=>x==0))
+                throw new InvalidDataException("星辰龙炎：扫掠或逆向飞行不足");
+        }
+    }
+    public static int[] Samples => [0,26,49,55,59,66,75,96,110,134,152,176,196,206,212,225,245,264,298,362,411,470,539,599];
+    object Option => new {
+        id=Id,name=Pass ? "猪鲨穿身" : Group ? "群怪" : "猪鲨",
+        scroll=Enumerable.Range(0,Length).Select(Scroll),track=Enumerable.Range(0,Length).Select(Track)
+    };
+    public static object Catalog(BreathScene[] scenes) => new {
+        id="dracoFlame",title="天龙座 · 星辰龙炎",group="棱彩",icon="棱彩铭牌",targets=true,
+        width=Width,height=Height,length=Length,columns=1,additive=true,initialZoom=2,
+        enemies=scenes.Select(scene=>scene.Option),
+        shots=new[]{new {name="引星",start=0,end=Ignite},new {name="喷吐",start=Ignite,end=Stop},
+            new {name="收势",start=Stop,end=Half},new {name="向右扫掠",start=0,end=Half},new {name="向左扫掠",start=Half,end=Length}}
+    };
+}

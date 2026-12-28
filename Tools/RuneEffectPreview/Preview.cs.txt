@@ -159,22 +159,53 @@ sealed class Preview : Game
             new Vector2(w, h) / 2, (float)t / Stage.Fps, 0, PlaqueScale, Color.White, w, h), [1, 80, 150], additive: true);
         Register("blackSun/idle", BlackSun.Width, Stage.Height, BlackSun.Length, sun.Draw, BlackSun.Samples,
             additive: true, pageColumns: BlackSun.Columns, crop: BlackSun.Crop);
-        Register("starPatrol/idle", Stage.Width, Stage.Height, StarPatrolScene.Length,
-            sequence.Draw, StarPatrolScene.Samples, additive: true);
+        using var pursuit = Scene.Pursuit(batch, Content, Path.Combine(assets, "StarPatrol/Original/art"), rig,
+            Content.Load<Texture2D>($"Images/NPC_{Terraria.ID.NPCID.DukeFishron}"));
+        var chase = new StarPatrolScene(pursuit, bloom, rig);
+        chase.Check();
+        if (probe)
+        {
+            // 穷举单次按键，包括导弹离架前后与折返当帧。重建弹道时未追上会直接报错。
+            for (int t = 1; t < StarPatrolScene.Length; ++t) pursuit.Replay(rig, [t]);
+            pursuit.Replay(rig, []);
+            Console.WriteLine("巡星：所有可按帧的单次冲刺弹道通过。");
+        }
+        Register("starPatrol/idle", StarPatrolScene.Width, StarPatrolScene.Height, StarPatrolScene.Length,
+            sequence.Draw, StarPatrolScene.Samples, additive: true, pageColumns: 1);
+        Register("starPatrol/fishron", StarPatrolScene.Width, StarPatrolScene.Height, StarPatrolScene.Length,
+            chase.Draw, StarPatrolScene.Samples, additive: true, pageColumns: 1);
+        live?.BindInputs("starPatrol/fishron", chase.Replay);
         Register("starPatrolFlight/idle", Stage.Width, Stage.Height, PatrolFlight.Length,
             flight.Draw, PatrolFlight.Samples, additive: true);
         using var optics = Load("Tools/RuneEffectPreview/PrismCrown/Optics.png");
         using var light = new PrismLight(optics);
-        var crown = new CrownScene(batch, stage, bloom, light, Content);
-        CrownScene.Check();
-        Register("prismCrown/idle", CrownScene.Width, CrownScene.Height, CrownScene.Length,
-            crown.Draw, CrownScene.Samples, additive: true, pageColumns: CrownScene.Columns);
+        CrownScene[] crowns = [new(batch, stage, bloom, light, Content, pursuit: true),
+                               new(batch, stage, bloom, light, Content, pursuit: false)];
+        foreach (var crown in crowns)
+        {
+            crown.Check();
+            Register($"prismCrown/{crown.TargetId}", CrownScene.Width, CrownScene.Height, CrownScene.Length,
+                crown.Draw, CrownScene.Samples, additive: true, pageColumns: CrownScene.Columns);
+        }
         using var glass = Load("Tools/RuneEffectPreview/SwordCourt/Glass.png");
         using var ink = CourtScene.Prepare(glass);
         var court = new CourtScene(batch, stage, bloom, ink, Content);
         CourtScene.Check();
         Register("swordCourt/idle", CourtScene.Width, CourtScene.Height, CourtScene.Length,
             court.Draw, CourtScene.Samples, additive: true, pageColumns: 1);
+        using var stars = Load("Tools/RuneEffectPreview/Draco/Draco.png");
+        using var dragon = DracoFlight.Prepare(batch, stars);
+        var draco = new DracoFlight(stage, bloom, dragon);
+        DracoFlight.Check();
+        Register("draco/idle", Stage.Width, Stage.Height, DracoFlight.Length, draco.Draw, DracoFlight.Samples, additive: true);
+        Register("dracoTurn/idle", Stage.Width, Stage.Height, DracoFlight.Length, draco.Corner, DracoFlight.Corners, additive: true);
+        using var starfire = new Starfire(batch, shaders.Load<Effect>("Draco/Starfire"), noise, stars);
+        var breaths = BreathScene.Modes.Select(mode => new BreathScene(batch,stage,bloom,dragon,starfire,Content,mode)).ToArray();
+        foreach (var breath in breaths) {
+            breath.Check();
+            Register($"dracoFlame/{breath.Id}", BreathScene.Width, BreathScene.Height, BreathScene.Length,
+                breath.Draw, BreathScene.Samples, additive: true, pageColumns: 1);
+        }
         writer.Complete();
         CheckHidden();
         if (!probe)
@@ -199,7 +230,8 @@ sealed class Preview : Game
                         focusX = BlackSun.Focus.X, focusY = BlackSun.Focus.Y },
                     new { id = "plaque", title = "铭牌悬浮", group = "腐化", icon = "腐化铭牌", targets = false,
                         width = w, height = h, length, additive = true },
-                    StarPatrolScene.Catalog, PatrolFlight.Catalog, CrownScene.Catalog, CourtScene.Catalog
+                    chase.Catalog, PatrolFlight.Catalog, CrownScene.Catalog(crowns), CourtScene.Catalog,
+                    DracoFlight.Catalog, DracoFlight.TurnCatalog, BreathScene.Catalog(breaths)
                 }
             };
             File.WriteAllText(Path.Combine(output, "catalog.js"), "window.previewCatalog = " + JsonSerializer.Serialize(catalog) + ";\n");

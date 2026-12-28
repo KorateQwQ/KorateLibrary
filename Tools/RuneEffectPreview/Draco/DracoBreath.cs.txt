@@ -1,0 +1,118 @@
+// 每口龙炎只确定一次左右朝向。敌人冲入颌下或越过骑手时保留上次仰角，扫掠照常推进。
+readonly record struct DracoAim(int Facing,float Pitch,bool Tracking)
+{
+    static float MouthReach => 190;
+    static float Reacquire => MouthReach+40;
+    static float MaxStep => PI/120;
+    static float Elevation(V delta,float ahead) => Atan2(delta.Y+18,Max(160,ahead-135));
+    public static DracoAim Begin(V root,V target)
+    {
+        V d=target-root;
+        return new(d.X<0 ? -1 : 1,Elevation(d,Abs(d.X)),Abs(d.X)>MouthReach);
+    }
+    public DracoAim Advance(V root,V? target)
+    {
+        if(target is not V p) return this with { Tracking=false };
+        V d=p-root;
+        float ahead=Facing*d.X;
+        if(ahead<(Tracking ? MouthReach : Reacquire)) return this with { Tracking=false };
+        float step=Math.Clamp(Elevation(d,ahead)-Pitch,-MaxStep,MaxStep);
+        return new(Facing,Pitch+step,true);
+    }
+}
+
+readonly record struct DracoBreath(int Facing, float Aim, float Control, float Inhale, float Jaw, float Force, float Kick)
+{
+    public static int Charge => 48;
+    public static int Burn => 150;
+    public static int Release => 16;
+    public static int End => Charge+Burn+Release;
+    static float Top => -.54f;
+    static float Bottom => .47f;
+    static float SecondLift => -.34f;
+    static float Limit => .79f;
+    static float Track => .72f;
+    static float JawArc => .78f;
+    public float OpenAngle => Jaw*JawArc;
+    public float Pitch => Aim-OpenAngle*.44f;
+    public V Axis => new(Facing*Cos(Aim),Sin(Aim));
+    static float Ease(float t,float a,float b) => DracoPose.Ease((t-a)/(b-a));
+    public static DracoBreath At(int age,DracoAim aim)
+    {
+        if(age<0 || age>=End) return default;
+        int t=age-Charge;
+        float control=Ease(age,0,Charge*.8f)*(1-Ease(t,Burn,Burn+Release));
+        float inhale=Ease(age,0,Charge-3)*(1-Ease(t,-3,9));
+        float jaw=Ease(t,-20,3)*(1-Ease(t,Burn-2,Burn+Release-2));
+        float force=Ease(t,-1,4)*(1-Ease(t,Burn-9,Burn));
+        float last=Ease(t,Burn*.78f,Burn*.90f)*(1-Ease(t,Burn-8,Burn));
+        force*=1+.30f*last;
+        float kick=Ease(t,-2,4)*(1-Ease(t,4,21))+.42f*last;
+        float sweep=MathHelper.Lerp(Top,Bottom,Ease(t,5,Burn*.42f));
+        sweep=MathHelper.Lerp(sweep,SecondLift,Ease(t,Burn*.42f,Burn*.76f));
+        sweep=MathHelper.Lerp(sweep,.09f,Ease(t,Burn*.76f,Burn*.90f));
+        return new(aim.Facing,Math.Clamp(Track*aim.Pitch+sweep,-Limit,Limit),control,inhale,jaw,force,kick);
+    }
+    // 吸气时收颈，起喷时从颈根发力。骑手脚下的骨节不参与俯仰。
+    public float Bend(float s,float phase)
+    {
+        if(s<0) return DracoPose.Ease(-s)*(11*Sin(phase*2+5*s)*Force+14*Inhale);
+        float arch=Sin(PI*s)*s;
+        return DracoPose.Ease(s)*(Aim*52*Control-15*Inhale+10*Kick)
+            -arch*(55*Inhale+27*Force+56*Kick)+8*s*Force*Sin(phase*4+s*5);
+    }
+}
+
+sealed partial class DracoPose
+{
+    public DracoBreath Breath { get; private set; }
+    public V Hinge => HeadLocal(new V(16,3));
+    public V Mouth => Hinge+Breath.Axis*(19*Size[0]);
+
+    static float SaddleHandle => .40f;
+    static float NeckHandle => .33f;
+    static float MinHandle => 8;
+    static float HandleGain => 2.5f;
+    static int DepthSteps => 15;
+
+    // 保留后坐力算出的头部位置。颈根从鞍座平滑伸出，颈末沿上颌方向接入头部。
+    void SupportHead(float step)
+    {
+        Vector3 head=Bone[0];
+        float length=Seat*step, slack=length-head.Length();
+        var forward=new Vector3(Breath.Facing*Cos(Breath.Pitch),Sin(Breath.Pitch),0);
+        var a=new Vector3(head.X,0,head.Z)*SaddleHandle;
+        var b=head-forward*Min(NeckHandle*length,MinHandle+slack*HandleGain);
+        Span<Vector3> curve=stackalloc Vector3[Seat+1];
+        Span<float> bow=stackalloc float[Seat+1];
+        for(int i=0;i<=Seat;i++) {
+            float s=i/(float)Seat, r=1-s;
+            curve[i]=Vector3.Lerp(Bone[Seat-i],3*r*s*(r*a+s*b)+head*(s*s*s),Breath.Control);
+            bow[i]=16*r*r*s*s;
+        }
+        // 向镜头方向拱起以容纳剩余弧长。两端的偏移及其导数都为零。
+        float low=0,high=length;
+        Span<Vector3> path=stackalloc Vector3[Seat+1];
+        path[0]=Vector3.Zero;
+        for(int k=0;k<DepthSteps;k++) {
+            float depth=(low+high)*.5f, total=0;
+            for(int i=1;i<=Seat;i++) {
+                path[i]=curve[i]-Vector3.UnitZ*(depth*bow[i]);
+                total+=Vector3.Distance(path[i-1],path[i]);
+            }
+            if(total>length) high=depth; else low=depth;
+        }
+        int at=1;
+        float start=0,segment=path[1].Length();
+        for(int i=1;i<Seat;i++) {
+            float dist=step*i;
+            while(dist>start+segment && at<Seat) {
+                start+=segment;
+                at++;
+                segment=Vector3.Distance(path[at-1],path[at]);
+            }
+            Bone[Seat-i]=Vector3.Lerp(path[at-1],path[at],(dist-start)/segment);
+            Project(Seat-i);
+        }
+    }
+}

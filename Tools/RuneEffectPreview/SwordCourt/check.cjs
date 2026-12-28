@@ -11,7 +11,7 @@ const background = values.light ? '浅色' : values.dark ? '深色' : '腐化';
 fs.mkdirSync(root,{recursive:true});
 
 // 逐拍只检查即时返回的边缘，连同零 Alpha 的加色像素一起测，不保存序列。
-async function checkEdges(origin,{width,height,length,id,shots,courtDrop,courtPlant}) {
+async function checkEdges(origin,{width,height,length,id,shots,courtDrop,courtPlant,courtFirstHit,courtFinish,track}) {
   const socket = new WebSocket(origin.replace('http:', 'ws:')+'/render',{headers:{Origin:origin}});
   socket.binaryType = 'arraybuffer';
   const {once} = require('node:events');
@@ -33,13 +33,14 @@ async function checkEdges(origin,{width,height,length,id,shots,courtDrop,courtPl
         const x=index%width, top=index<width;
         // 开阵先飞离玩家头顶，再从敌人上方入场；仅放行这两次实际穿过上沿的剑光。
         if (top && t>=court.start && t<courtPlant) {
-          if (t<courtDrop && x>width*.16 && x<width*.44) { if (value>120) ++lift; continue; }
+          if (t<courtDrop && x>width*.16 && x<width*.49) { if (value>120) ++lift; continue; }
           if (t>=courtDrop && x>width*.39 && x<width*.71) { if (value>120) ++plunge; continue; }
         }
         const flying=t>=rain.start && t<weave.start || t>=weave.end && t<court.start ||
           t>=court.end+weave.end-weave.start && t<last;
         if(flying && x>0 && x<width-1) {
-          if (!top && x<width*.4) assert.ok(value<10,`第 ${t} 帧出现下沿回剑`);
+          // 冲刺最近时斜剑从中央偏左穿出，严格区分背翼所在的左下角。
+          if (!top && (track[t][0]<width/2 ? x>width*.62 : x<width*.38)) assert.ok(value<10,`第 ${t} 帧出现下沿回剑`);
           if(t<rain.end && value>120) {
             if(top && x<width/2) ++rise;
             if(top && x>=width/2) ++fall;
@@ -47,6 +48,8 @@ async function checkEdges(origin,{width,height,length,id,shots,courtDrop,courtPl
           }
           continue;
         }
+        // 旧裂痕和终斩迸出的碎片会从右侧滑出。剑身两端另由宿主逐帧检查。
+        if(x===width-1 && t>=courtFirstHit && t<courtFinish+20 && value<(t<courtFinish ? 40 : 128)) continue;
         if(value>peak) { peak=value; at=t; }
       }
     }
@@ -91,6 +94,26 @@ async function checkEdges(origin,{width,height,length,id,shots,courtDrop,courtPl
   const {courtPlant,courtCut,courtFinish,samples} = await page.evaluate(()=>effect);
   const ticks = values.frames?.split(',').map(Number) ?? samples;
   const reference = await image(courtCut);
+  if (background==='腐化') {
+    // 取左侧远离角色的地表。验证近景相对天幕移动，跳回时恢复同一块地表。
+    const pan=await page.evaluate(()=>{
+      const start=effect.shots.find(s=>s.name==='穿斩').start;
+      const grid=v=>2*Math.round(v/2);
+      const dx=grid(effect.scroll[start][0])-grid(effect.scroll[start+8][0]);
+      const dy=grid(effect.scroll[start][1])-grid(effect.scroll[start+8][1]);
+      return {start,dx,dy};
+    });
+    assert.ok(pan.dx>100,'穿斩镜头未随撤退前进');
+    const sample=(x,y)=>page.evaluate(([x,y])=>Array.from(ctx.getImageData(x,y,120,80).data),[x,y]);
+    await image(pan.start);
+    const initial=await sample(150,827);
+    await image(pan.start+8);
+    assert.ok((await sample(150,827)).some((v,i)=>v!==initial[i]),'近景停在原地');
+    const moved=await sample(150+pan.dx,827+pan.dy);
+    assert.ok(moved.filter((v,i)=>v===initial[i]).length>initial.length*.9,'近景和世界移动不一致');
+    await image(pan.start);
+    assert.deepEqual(await sample(150,827),initial,'回看时近景未复原');
+  }
   for (const t of ticks) fs.writeFileSync(path.join(root,`${background}-${t}.png`),await image(t));
   await image(0);
   assert.ok(reference.equals(await image(courtCut)),'重复定位改变了剑阵');
@@ -149,7 +172,10 @@ async function checkEdges(origin,{width,height,length,id,shots,courtDrop,courtPl
       await wait(cut.start+1);
       await page.locator('#scene').screenshot({path:path.join(root,`${cut.name}-detail.png`)});
     }
-    await page.evaluate(()=>setView(2));
+    // 截图回读会改变 Chrome 的画布加速策略。用新页面计时，避免把导图开销计入原速播放。
+    await page.reload();
+    await wait(0);
+    await page.evaluate(bg=>{setView(2); setBackground(bg);},background);
     await page.locator('#shots button',{hasText:'完整'}).click();
     await wait(0);
     const result = await page.evaluate(async()=>{

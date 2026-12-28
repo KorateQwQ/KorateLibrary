@@ -8,7 +8,7 @@ sealed partial class Scene : IDisposable
         : this(batch, content, System.IO.Path.Combine(AppContext.BaseDirectory, "art"), V.Zero, null) { }
     readonly V targetShift;
     public Scene(SpriteBatch batch, Microsoft.Xna.Framework.Content.ContentManager content, string art,
-        V targetShift, Func<int,int,int,(V point, float angle)> rack)
+        V targetShift, Func<int,int,int,(V point, float angle)> rack, Func<int,V,float,List<V>> trajectory = null)
     {
         this.targetShift = targetShift;
         b = batch; Texture2D Art(string n) { using var s = File.OpenRead(System.IO.Path.Combine(art, n + ".png")); return Texture2D.FromStream(b.GraphicsDevice, s); }
@@ -20,7 +20,7 @@ sealed partial class Scene : IDisposable
             hub = Art("hub"); drone = Art("drone"); missile = Art("missile");
             InitFlames();
         }
-        BuildMissiles(rack); soft = Art("soft"); streak = Art("streak"); plume = Art("plume");
+        BuildMissiles(rack,trajectory); soft = Art("soft"); streak = Art("streak"); plume = Art("plume");
         white = new(b.GraphicsDevice, 1, 1); white.SetData(new[] { C.White });
     }
     public void Dispose()

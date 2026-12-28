@@ -1,0 +1,81 @@
+using static StarPatrolScene;
+
+sealed partial class Scene
+{
+    static int SwimTicks => 5;
+    static float TrailAlpha => .18f;
+    static int WakeCount => 3;
+    static float LaunchSpeed => 8;
+    static float MissileSpeed => 42;
+    static float MissileTurn => .33f;
+    static int BurnTicks => 15;
+    static int MaxAge => 90;
+    static float Inherit => .85f;
+    static float ImpactRadius => 15;
+    static C FishTint => new(213,206,239);
+    internal PatrolRoute Route { get; private init; } = null!;
+    internal static Scene Pursuit(SpriteBatch batch, Microsoft.Xna.Framework.Content.ContentManager content,
+        string art, PatrolRig rig, Texture2D fishron)
+    {
+        var route = new PatrolRoute();
+        return new Scene(batch, content, art, TargetShift,
+            (side,row,t) => ChaseRack(rig,route,side,row,t),
+            (t,p,a) => ChaseMissile(route,t,p,a)) { Fishron = fishron, Route = route };
+    }
+    internal void Replay(PatrolRig rig, int[] keys)
+    {
+        if (!Route.Replay(keys)) return;
+        rockets.Clear();
+        BuildMissiles((side,row,t) => ChaseRack(rig,side,row,t), (t,p,a) => ChaseMissile(Route,t,p,a));
+    }
+    static Thruster ChaseEngine(PatrolRig rig, Travel pilot, int side, int tick)
+    {
+        var jet = Engine(rig, pilot, side);
+        return jet with { Wing = jet.Wing with { Fold = Tuck(tick), Open = Max(jet.Wing.Open, Eject(tick)) } };
+    }
+    (V point,float angle) ChaseRack(PatrolRig rig,int side,int row,int tick) => ChaseRack(rig,Route,side,row,tick);
+    static (V point,float angle) ChaseRack(PatrolRig rig,PatrolRoute route,int side,int row,int tick)
+    {
+        var wing=ChaseEngine(rig,route.At(tick),side,tick).Wing;
+        var (upper,lower)=rig.Angles(wing);
+        float angle=row==1 ? lower*.58f : upper*(.55f+.055f*row);
+        var (port,axis)=PatrolRig.Nozzle(wing,row-1,V.Zero,Dir(angle));
+        return (port+axis*RackDistance,Arg(axis));
+    }
+    // 复用两轮的发射拍与舱位。先保留玩家惯性，点火后按当帧目标限速转向。
+    static List<V> ChaseMissile(PatrolRoute route,int tick,V p,float angle)
+    {
+        V drift=route.At(tick).Velocity*Inherit;
+        var trail=new List<V>{p};
+        for(int age=1;age<=MaxAge;age++)
+        {
+            V delta=route.Fish(tick+age)-p;
+            float power=S(IgnitionDelay,BurnTicks,age);
+            float turn=MissileTurn*S(0,IgnitionDelay,age);
+            angle+=Math.Clamp(MathHelper.WrapAngle(Arg(delta)-angle),-turn,turn);
+            float speed=Lin(LaunchSpeed,MissileSpeed,power);
+            if (delta.Length()<=speed+ImpactRadius)
+            {
+                trail.Add(delta.Length()<=speed ? p+delta : p+V.Normalize(delta)*speed);
+                return trail;
+            }
+            p+=Dir(angle)*speed+drift*(1-power);
+            trail.Add(p);
+        }
+        throw new InvalidDataException($"巡星：第 {tick} 帧发射的导弹未追上目标");
+    }
+    void DrawFishron(int tick)
+    {
+        var tex=Fishron!;
+        int h=tex.Height/8;
+        var source=new Rectangle(0,tick/SwimTicks%6*h,tex.Width,h);
+        for(int i=WakeCount;i>=0;i--)
+        {
+            int t=tick-i;
+            V p=Route.Fish(t),v=p-Route.Fish(t-1);
+            float fade=i==0 ? 1 : TrailAlpha*(1-i/(WakeCount+1f))*S(6,18,v.Length());
+            b.Draw(tex,p,source,FishTint*fade,FishronPursuit.Pitch(v),new V(tex.Width/2,h/2),1,
+                FishronPursuit.Flip(Math.Sign(v.X)),0);
+        }
+    }
+}

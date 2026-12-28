@@ -1,0 +1,94 @@
+// 预览舞台共用的连续追逐轨迹。角色、镜头与猪鲨分开求值，特效只接收当拍的世界位置。
+readonly record struct FishronPursuit(int RunFrom,int Land,int ClimbAt,int ChargeAt,float Distance,int TurnOut,int TurnBack)
+{
+    internal static int Ramp => 32;
+    internal static int RushPeriod => 90;
+    internal static int ChargeTicks => 22;
+    internal static int FollowDelay => 16;
+    static float NearGap => 176;
+    static float FarGap => 462;
+    static V Evasion => new(55,92);
+    static int ClimbPeriod => 158;
+    static float PitchLimit => .66f;
+    static float PitchGain => .84f;
+    static float CameraBob => .52f;
+    static float FlightHeight => 168;
+    public int BrakeAt => Land-Ramp;
+    static float Ease(float a,float b,float t) => MathHelper.SmoothStep(0,1,Math.Clamp((t-a)/(b-a),0,1));
+    public static SpriteEffects Flip(int direction) => direction<0 ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
+    public static float Pitch(V velocity) => Math.Clamp(Atan2(velocity.Y,Abs(velocity.X))*PitchGain,-PitchLimit,PitchLimit)*(velocity.X>0 ? 1 : -1);
+    static int TurnLead => 7;
+    static int TurnRamp => 18;
+    static int Overshoot => 14;
+    static int PassTicks => ChargeTicks+Overshoot;
+    static float DodgeHeight => 134;
+    static float CameraLead => 212;
+    static int Pan => 34;
+    static int PassAt => ChargeTicks+2;
+    static int Brake => ChargeTicks-TurnLead;
+    public float Sweep(int t) => Ease(0,NearGap,Abs(Gap(t)));
+    public int Facing(int t) => Gap(t)<0 ? -1 : 1;
+    public bool Turning(int t) => IsTurn(t-TurnOut) || IsTurn(t-TurnBack);
+    static bool IsTurn(int age) => age>=0 && age<=PassTicks;
+    static float Bank(int age) => Ease(PassAt-Pan,PassAt+Pan,age);
+    // 玩家先急停换向，猪鲨沿旧航向冲过头，再从另一侧追近。
+    internal float Gap(int t)
+    {
+        int phase=((t-ChargeAt)%RushPeriod+RushPeriod)%RushPeriod;
+        int rush=t-phase;
+        bool pass=rush==TurnOut || rush==TurnBack;
+        int side=rush>TurnOut && rush<=TurnBack ? -1 : 1;
+        if (pass) return side*(phase<PassTicks ? MathHelper.Lerp(FarGap,-NearGap,Ease(0,PassTicks,phase))
+            : -MathHelper.Lerp(NearGap,FarGap,Ease(PassTicks,RushPeriod,phase)));
+        return side*(phase<ChargeTicks ? MathHelper.Lerp(FarGap,NearGap,Ease(0,ChargeTicks,phase))
+            : MathHelper.Lerp(NearGap,FarGap,Ease(ChargeTicks,RushPeriod,phase)));
+    }
+    float Dodge(int t,int start)
+    {
+        int age=t-start;
+        float sign=Cos(Tau*(start+PassAt-ClimbAt)/ClimbPeriod)>=0 ? 1 : -1;
+        return sign*DodgeHeight*Ease(0,Brake,age)*(1-Ease(PassAt,PassTicks+FollowDelay,age));
+    }
+    float Dodge(int t) => Dodge(t,TurnOut)+Dodge(t,TurnBack);
+    // 对匀加速段积分，拖动时间轴时无需累积镜头位移。
+    float Travel(int t)
+    {
+        static float RampDistance(int age,int span) => age<=0 ? 0 : age<span ? age*age/(2f*span) : age-span*.5f;
+        static float TurnDistance(int age) => 2*RampDistance(age-Brake+TurnRamp/2,TurnRamp);
+        return Distance/(BrakeAt-RunFrom)*(RampDistance(t-RunFrom,Ramp)-TurnDistance(t-TurnOut)
+            +TurnDistance(t-TurnBack)-RampDistance(t-BrakeAt,Ramp));
+    }
+    float Flight(int t) => Ease(RunFrom,RunFrom+Ramp,t)*(1-Ease(BrakeAt,Land,t));
+    float Altitude(int t) => Evasion.Y*Sin(Tau*(t-ClimbAt)/ClimbPeriod);
+    public V Motion(int t)
+    {
+        V dodge=new(Evasion.X*Cos(Tau*(t-ChargeAt)/RushPeriod),Altitude(t)+Dodge(t)-FlightHeight);
+        return Flight(t)*dodge-V.UnitX*Travel(t);
+    }
+    public V Camera(int t) => new(-Travel(t)-2*CameraLead*(Bank(t-TurnOut)-Bank(t-TurnBack)),
+        Flight(t)*(-FlightHeight+CameraBob*(Altitude(t)+Dodge(t))));
+    public V Fish(int t,V player,V delayed) => new(player.X+Gap(t),delayed.Y-Dodge(t-FollowDelay));
+
+    public void CheckTurns(Func<int,V> pilot,Func<int,V> fish)
+    {
+        foreach (int start in new[]{TurnOut,TurnBack})
+        {
+            if ((start-ChargeAt)%RushPeriod!=0) throw new InvalidDataException("折返须从冲锋开始");
+            int side=Facing(start), across=start+PassAt;
+            float clearance=float.MaxValue;
+            for(int t=start;t<=start+RushPeriod;t++)
+            {
+                V p=pilot(t),q=fish(t);
+                clearance=Min(clearance,V.Distance(p,q));
+                if (V.Distance(p,pilot(t-1))>32 || V.Distance(q,fish(t-1))>52 || V.Distance(Camera(t),Camera(t-1))>34)
+                    throw new InvalidDataException($"追逐：第 {t} 帧角色、目标或镜头跳变");
+            }
+            int next=start+RushPeriod;
+            if (clearance<110 || side*(pilot(across).X-pilot(across-1).X)<5 || side*(fish(across).X-fish(across-1).X)>=0 ||
+                side*(pilot(next).X-fish(next).X)<FarGap-1 || side*(fish(next).X-fish(next-1).X)<5 ||
+                side*(Camera(next).X-Camera(next-1).X)<5)
+                throw new InvalidDataException($"追逐：第 {start} 帧折返异常，最近间距 {clearance}");
+            Console.WriteLine($"追逐：第 {across} 帧错身，最近间距 {clearance:F0}px，反向拉开至 {FarGap}px。");
+        }
+    }
+}

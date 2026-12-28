@@ -176,13 +176,30 @@ sealed partial class PrismLight : IDisposable
     static (V bend,V tip,float width,float depth) LowFeather => (new(394,129),new(676,82),.55f,.59f);
     static (V bend,V tip,float width,float depth) TailFeather => (new(211,79),new(427,236),.42f,.88f);
     // 翼根共点，长羽先翻、下羽后随。弧深以羽长为单位，倾角为弧度。
-    static (float lead,float cant,float bow) UpperSweep => (-.1f,.28f,-.02f);
-    static (float lead,float cant,float bow) LowerSweep => (-.28f,-.25f,-.04f);
-    static (float lead,float cant,float bow) SilkSweep => (-.11f,.04f,.01f);
+    static (float lead,float cant,float bow,float fan) UpperSweep => (-.1f,.28f,-.02f,-1);
+    static (float lead,float cant,float bow,float fan) LowerSweep => (-.28f,-.25f,-.04f,1);
+    static (float lead,float cant,float bow,float fan) SilkSweep => (-.11f,.04f,.01f,0);
 
-    public void Wings(V center, float scale, float age, float cycle, float open, float side, float power)
+    static float BrakeFan => .32f;
+    static float ThrustFold => .14f;
+    static float DiveAngle => .29f;
+    static float ThrustReach => .12f;
+    static float BrakeReach => .05f;
+    static float TipLag => .72f;
+    static float ThrustSheen => .24f;
+    public void Wings(ReadOnlySpan<CrownFlight> trail, float scale, int age, float cycle, float open, float side, float power, int facing)
     {
-        V root = center + Shoulder*scale;
+        var now=trail[0];
+        var past=trail[CrownFlight.TipDelay];
+        FlightWake(trail,age);
+        // 先迎风撑开，再翻过肩，羽尖稍后才压回横飞姿态。
+        float brake=MathHelper.Lerp(now.Brake,past.Brake,TipLag);
+        float thrust=MathHelper.Lerp(now.Thrust,past.Thrust,TipLag);
+        float fan=BrakeFan*now.Brake-ThrustFold*now.Thrust;
+        float tipFan=BrakeFan*brake-ThrustFold*thrust;
+        float pitch=DiveAngle*now.Dive,tipPitch=DiveAngle*MathHelper.Lerp(now.Dive,past.Dive,TipLag);
+        V mirror = new(facing,1);
+        V root = now.Center + now.Offset(Shoulder*scale*new V(facing*side,1));
         float breath = cycle*Breaths;
         Glow(root,195*scale,Blue,.24f);
         for (int k=0;k<2;++k)
@@ -192,26 +209,27 @@ sealed partial class PrismLight : IDisposable
             float sweep = far && side>0 && side<1 ? Sin(PI*side) : 0;
             float perspective = far ? 1-side*FarReach : 1;
             float alpha = WingOpacity*(far ? 1-FarFade*side : 1);
-            V pivot = root + new V((far?18:-6)*(1-side),far ? -9*side : 0)*scale;
+            V pivot = root + new V((far?18:-6)*(1-side),far ? -9*side : 0)*scale*mirror;
             pivot.Y -= ShoulderLift*scale*sweep*sweep;
             float fold = 1-open;
-            float length = scale * (.36f + .64f*open) * perspective;
+            float length = scale * (.36f + .64f*open) * perspective * (1+ThrustReach*thrust+BrakeReach*brake);
             float baseAngle = FoldAngle*fold - .055f*open + .06f*Sin(breath) - (far ? FarLift*side : 0) - SweepLift*sweep;
-            float flap = .063f*Sin(breath*1.5f-.34f*k) + .085f*power;
-            V Project(float x, float y, float wingAngle, (float lead,float cant,float bow) layer)
+            float flap = .063f*Sin(breath*1.5f-.34f*k*side) + .085f*power;
+            V Project(float x, float y, float wingAngle, (float lead,float cant,float bow,float fan) layer)
             {
                 float f = x/FeatherSpan;
+                wingAngle+=open*MathHelper.Lerp(pitch+layer.fan*fan,tipPitch+layer.fan*tipFan,Sat(f));
                 float wave = WingFlex*f*(Sin(breath*1.25f-f*3)-.45f*open);
                 V v = Rotate(new V(x, y*(.44f+.56f*open) + wave),wingAngle)*length;
                 // 正面展开和横飞收定均沿用原投影。过肩期间羽片沿展向弯曲，羽尖比根部晚转。
-                if (sweep == 0) return pivot + new V(v.X*turn,v.Y);
+                if (sweep == 0) return pivot + new V(v.X*turn*facing,v.Y);
                 float yaw = PI*side + sweep*(layer.lead + RootBend*(1-2*f));
                 float bank = layer.cant*sweep;
                 float z = v.Y*Sin(bank) + layer.bow*FeatherSpan*length*4*f*(1-f)*sweep;
                 float depth = 1 + SpanDepth*sweep*Sat(f);
-                return pivot + new V(v.X*Cos(yaw)+z*Sin(yaw), v.Y*Cos(bank))/depth;
+                return pivot + new V(v.X*Cos(yaw)+z*Sin(yaw), v.Y*Cos(bank))*mirror/depth;
             }
-            void Plume(Rectangle tile, int baseline, float angle, float opacity, (float lead,float cant,float bow) layer)
+            void Plume(Rectangle tile, int baseline, float angle, float opacity, (float lead,float cant,float bow,float fan) layer)
             {
                 V top = default, bottom = default;
                 C last = default;
@@ -223,6 +241,8 @@ sealed partial class PrismLight : IDisposable
                     float pulse = Pow(Sat(Cos(t*Tau)),8);
                     float opacityAt = opacity * alpha * (.9f + .1f*pulse);
                     C color = new(new Vector4((.89f+.11f*pulse)*opacityAt,opacityAt,opacityAt,opacityAt*(.98f-.14f*pulse)));
+                    float rush = thrust*Ease(.15f,.84f,u);
+                    if (rush>0) color = new C(color.ToVector4()+Shine(Ice,ThrustSheen*rush).ToVector4());
                     if (sweep>0)
                     {
                         float glint = EdgeSheen*sweep*Ease(.08f,.45f,u)*Pow(Sat(1-Abs(u-side-layer.lead)*3),2);
@@ -246,7 +266,7 @@ sealed partial class PrismLight : IDisposable
                     float u = i/(float)QuillSteps;
                     V p = (2*(1-u)*rib.bend + u*rib.tip)*u;
                     V at = Project(p.X,p.Y,angle,layer);
-                    at.X += rib.depth*EdgeSeparation*length*edge*u*u;
+                    at.X += facing*rib.depth*EdgeSeparation*length*edge*u*u;
                     V dir = at-prev;
                     float taper = 4*u*(1-u);
                     float size = EdgeWidth*length*rib.width*taper*sweep;
