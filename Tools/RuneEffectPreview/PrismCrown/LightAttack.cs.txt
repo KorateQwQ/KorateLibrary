@@ -3,7 +3,7 @@
 sealed class LightDart(V origin,int seed,V launchAxis)
 {
     internal static int Lifetime => 48;
-    internal static int Afterglow => 1+LightFracture.TrailTicks+LightFracture.TrailDust;
+    internal static int Afterglow => 1+LightFracture.TrailTicks;
     internal static int TrailFill => 6;
     static float KickSpeed => 29;
     static float SprayVariation => .18f;
@@ -45,6 +45,8 @@ sealed class LightDart(V origin,int seed,V launchAxis)
 
 sealed partial class PrismLight
 {
+    internal static float CrownBloom => .55f;
+    internal static int CrownLevels => 5;
     static float TailWidth => 2.15f;
     static float TailAura => .47f;
     static float DartHalfLength => 13;
@@ -56,11 +58,21 @@ sealed partial class PrismLight
     static int ImpactAccent => 3;
     static float GlintLife => 5;
     static float BeamStep => 4;
+    static float ThreadRadius => 2.2f;
+    static C Lilac => new(203,159,255);
     static float ContactRadius => 37;
     static float ShockTicks => 15;
     internal static int ContactTicks => (int)Ceiling(ShockTicks);
     static float ShellSpeed => 9;
     static int SprayCount => 29;
+    static float SprayRange => 262;
+    static float SprayMinRange => .32f;
+    static float SprayMinLife => .52f;
+    static float SpraySpread => 1.93f;
+    static float PierceSpraySpread => MathHelper.ToRadians(28);
+    static float SprayExposure => 2.6f;
+    static float SprayHalfWidth => 1.8f;
+    static float SmallSprayScale => .52f;
     static C Corona => new(179,76,255);
 
     public void Dart(LightDart dart)
@@ -69,26 +81,41 @@ sealed partial class PrismLight
         int key=dart.Seed;
         V p=dart.Position;
         float m=.84f+.31f*Rand(key+9);
+        var trail=LightFracture.Trail(key,dart.Impact-1);
+        float distance=0;
         for (int i=0;i<dart.Steps;i++)
         {
             V a=dart.Past(i+1), b=dart.Past(i);
             // 前几帧从镜心连贯喷出，尾部按经过时间变细，不把短程新弹拉成孤立亮点。
             float l=1-(i+1)/(float)LightDart.TrailFill, r=1-i/(float)LightDart.TrailFill;
-            if (dart.Impact>0)
-            {
-                Fracture(a,b,new(key+i*11,true),dart.Impact-1,(l+r)*.44f,false);
-                continue;
-            }
+            float span=V.Distance(a,b);
+            if (span==0) continue;
             V normal=Normal(V.Normalize(b-a))*TailWidth*m;
-            void Stroke(float w,C left,C right)
+            // 只在命中后细分。沿冻结的折线从命中点累计里程，拐角两边共用同一处缺口。
+            int steps=trail.Active ? (int)Ceiling(span/BeamStep) : 1;
+            V prev=a;
+            float left=trail.Cover(distance+span),weight=l;
+            for (int j=1;j<=steps;j++)
             {
-                V x=normal*(w*(.39f+.61f*l)),y=normal*(w*(.39f+.61f*r));
-                Strip(Profile,a-x,b-y,b+y,a+x,left,right,0,1);
+                float u=j/(float)steps,right=trail.Cover(distance+span*(1-u));
+                float next=j==steps ? r : MathHelper.Lerp(l,r,u);
+                V at=j==steps ? b : V.Lerp(a,b,u);
+                if (left>0 || right>0)
+                {
+                    void Stroke(float w,C from,C to)
+                    {
+                        V x=normal*(w*(.39f+.61f*weight)*LightFracture.Width(left));
+                        V y=normal*(w*(.39f+.61f*next)*LightFracture.Width(right));
+                        Strip(Profile,prev-x,at-y,at+y,prev+x,from*left,to*right,0,1);
+                    }
+                    Stroke(3.7f,Shine(Blue,weight*TailAura),Shine(Blue,next*TailAura));
+                    Stroke(1.56f,Shine(Ice,weight*.61f),Shine(Ice,next*.61f));
+                    Stroke(1,C.White*Sqrt(weight),C.White*Sqrt(next));
+                }
+                prev=at; left=right; weight=next;
             }
-            Stroke(3.7f,Shine(Blue,l*TailAura),Shine(Blue,r*TailAura));
-            Stroke(1.56f,Shine(Ice,l*.61f),Shine(Ice,r*.61f));
-            Stroke(1,C.White*Sqrt(l),C.White*Sqrt(r));
-            if (dart.Age-i==dart.Turn+1) Glow(a,TailWidth*m,Ice,r*TurnGlow);
+            distance+=span;
+            if (dart.Age-i==dart.Turn+1) Glow(a,TailWidth*m,Ice,r*TurnGlow*trail.Cover(distance));
         }
         if (dart.Impact==0)
         {
@@ -129,7 +156,7 @@ sealed partial class PrismLight
     {
         int age=tick-beam.Fire;
         float power=beam.Strength(tick), aperture=beam.Aperture(tick);
-        V p=beam.Source, axis=beam.Axis, n=Normal(axis);
+        V p=beam.Source, axis=beam.Axis;
         if (aperture>0)
         {
             if (beam.Paired)
@@ -140,17 +167,33 @@ sealed partial class PrismLight
             }
             else Mouth(beam,tick,p,axis,aperture,power);
         }
-        if (age<0 || tick>=beam.DustEnd) return;
-        if (power>0)
+        BeamBody(beam,tick);
+        if (age<0 || age>=ShockTicks || tick>=beam.SilkEnd) return;
+        Eject(beam,p,axis,age,narrow:!beam.Paired);
+        if (beam.Paired) Eject(beam,beam.Sink,-axis,age);
+    }
+
+    // EffectLab 单独展示这一层，不提交镜面、喷发和命中反馈。
+    internal void BeamBody(CrownBeam beam,float tick)
+    {
+        if (tick<beam.Fire || tick>=beam.SilkEnd) return;
+        float age=tick-beam.Fire, power=beam.Strength(tick);
+        V p=beam.Source, axis=beam.Axis, n=Normal(axis);
+        // 双门和单挂都在原 Spectrum 束身上消融，保留靶心的透光与镜口形状。
+        var line=LightFracture.Beam(beam.Birth,tick-beam.Snap);
+        if (power>0 || line.Active)
         {
             float reach=beam.DistanceAt(tick), radius=ThreadRadius+beam.Radius*power;
             V q=p+axis*reach;
-            C edge=beam.Paired ? Corona : Blue;
-            Ray(p,q,radius*2.17f,Shine(edge,.45f*power));
-            for (int s=-1;s<=1;s+=2)
+            if (power>0)
             {
-                V side=n*radius*.66f*s;
-                Ray(p+side,q+side,radius*.51f,Shine(s<0 ? Iris : edge,.59f*power));
+                C edge=beam.Paired ? Corona : Blue;
+                Ray(p,q,radius*2.17f,Shine(edge,.45f*power));
+                for (int s=-1;s<=1;s+=2)
+                {
+                    V side=n*radius*.66f*s;
+                    Ray(p+side,q+side,radius*.51f,Shine(s<0 ? Iris : edge,.59f*power));
+                }
             }
             int steps=(int)Ceiling(reach/BeamStep);
             V a=default,b=default;
@@ -163,6 +206,12 @@ sealed partial class PrismLight
                 V w=n*radius*(.69f+Sqrt(neck*(2-neck))*(.31f+ripple));
                 V at=p+axis*x;
                 float opacity=beam.Paired ? MathHelper.Lerp(.47f,1,Ease(4,ContactRadius,Abs(x-reach/2))) : 1;
+                if (line.Active)
+                {
+                    float cover=line.Cover(x);
+                    w*=LightFracture.Width(cover);
+                    opacity*=cover;
+                }
                 C color=C.White*opacity;
                 if (i>0) Strip(Spectrum,a,at-w,at+w,b,last,color,0,1);
                 last=color;
@@ -170,10 +219,6 @@ sealed partial class PrismLight
             }
             if (reach<beam.Reach) Flash(q,radius*2.8f,Atan2(axis.Y,axis.X),Ice,1);
         }
-        if (tick>=beam.Snap) Remnants(beam,tick);
-        if (age>=ShockTicks) return;
-        Eject(beam,p,axis,age);
-        if (beam.Paired) Eject(beam,beam.Sink,-axis,age);
     }
 
     void Mouth(CrownBeam beam,int tick,V at,V axis,float open,float power)
@@ -189,9 +234,9 @@ sealed partial class PrismLight
         Arc(at,axis*radius*.32f,lens.Y*.91f,-1.34f,2.68f,2.8f,Shine(Pearl,power));
     }
 
-    void Eject(CrownBeam beam,V at,V axis,float age)
+    void Eject(CrownBeam beam,V at,V axis,float age,bool narrow=false)
     {
-        float scale=beam.Paired ? 1 : .52f;
+        float scale=beam.Paired ? 1 : SmallSprayScale;
         V n=Normal(axis);
         for (int i=0;i<2;i++)
         {
@@ -201,13 +246,24 @@ sealed partial class PrismLight
             V center=at+axis*(t*ShellSpeed*(1-.3f*i));
             Arc(center,axis*r*.29f,n*r,-PI/2,PI,3.9f*(1-u),Shine(Pearl,(1-u)*(1-u)));
         }
+        // 镜口冲量先快后慢。前尖和尾端取同一条轨迹的两个时刻，不把长芒伸到镜后。
+        if (age<=0) return;
+        float spread=narrow ? PierceSpraySpread : SpraySpread;
         for (int i=0;i<SprayCount*scale;i++)
         {
             int key=beam.Birth*53+i*11;
-            float u=Sat(age/(ShockTicks*(.52f+.48f*Rand(key))));
-            V dir=Rotate(axis,(Rand(key+3)-.5f)*1.93f);
-            float offset=(1-(1-u)*(1-u))*(34+Rand(key+6)*138)*scale;
-            Stamp(Needle,at+dir*offset,dir*(5+9*Rand(key+9)),Normal(dir)*2.4f,Shine(Ice,1-u));
+            float life=ShockTicks*MathHelper.Lerp(SprayMinLife,1,Rand(key));
+            if (age>=life) continue;
+            V dir=Rotate(axis,(Rand(key+3)-.5f)*spread);
+            float range=SprayRange*scale*MathHelper.Lerp(SprayMinRange,1,Rand(key+6));
+            float Distance(float t)
+            {
+                float remaining=1-t/life;
+                return range*(1-remaining*remaining*remaining);
+            }
+            float front=Distance(age), back=Distance(Max(0,age-SprayExposure));
+            V half=dir*((front-back)*.5f);
+            Stamp(Needle,at+dir*front-half,half,Normal(dir)*SprayHalfWidth,Shine(Ice,1-age/life));
         }
     }
 

@@ -1,4 +1,4 @@
-// 只编译当前预览目录的材质，不改正式游戏的 Shader。
+// 只编译指定的预览材质，不改正式游戏的 Shader。
 import {execFileSync} from 'node:child_process';
 import {copyFileSync, mkdirSync, readdirSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
@@ -14,7 +14,8 @@ const compile = resolve(stage,'BuildWave.exe');
 const options = {cwd:stage, stdio:'inherit', windowsHide:true, timeout:30000};
 execFileSync(resolve(process.env.WINDIR,'Microsoft.NET/Framework/v4.0.30319/csc.exe'),
     ['/nologo','/platform:x86','/out:'+compile,resolve(dir,'Shader/BuildWave.cs.txt')],options);
-const sources = process.argv.includes('--draco') ? ['Draco/Starfire'] : ['BiteWave','BlackSun'];
+const sources = process.argv.includes('--impact') ? ['../EffectLab/Assets/ImpactSpikes'] :
+  process.argv.includes('--draco') ? ['Draco/Starfire'] : ['BiteWave','BlackSun'];
 for (const name of sources) {
   execFileSync(compile,[resolve(stage,'XNBCompiler.exe'),resolve(dir,name+'.fx'),stage],options);
   copyFileSync(resolve(stage,name.split('/').at(-1)+'.xnb'),resolve(dir,name+'.xnb'));

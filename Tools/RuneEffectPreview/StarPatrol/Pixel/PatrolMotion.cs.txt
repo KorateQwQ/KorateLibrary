@@ -1,0 +1,43 @@
+// 预览以游戏帧为单位。冲刺只在起步时取方向，结束后交回逐轴加减速。
+sealed class PatrolMotion
+{
+    internal static V Limit => new(14,9);
+    internal static V Acceleration => new(.5f,.6f);
+    internal static V Brake => new(1,1.2f);
+    internal static float Boost => 1.6f;
+    internal static int Duration => 24;
+    internal static int Cooldown => 48;
+    int remaining, cooldown;
+    public V Velocity { get; private set; }
+    public bool Dashing => remaining>0;
+
+    static float Step(float v,float input,float limit,float accel,float brake)
+    {
+        if (input==0 || input*v<0) return v-Math.Clamp(v,-brake,brake);
+        return Math.Clamp(v+input*accel,-limit,limit);
+    }
+
+    public V Advance(V input,int facing,bool dash)
+    {
+        if (cooldown>0) --cooldown;
+        if (remaining>0 && --remaining==0) Velocity/=Boost;
+        if (dash && cooldown==0)
+        {
+            if (input==V.Zero)
+            {
+                V ratio=Velocity/Limit;
+                input=Velocity==V.Zero ? V.UnitX*facing : ratio/Max(Abs(ratio.X),Abs(ratio.Y));
+            }
+            Velocity=input*Limit*Boost;
+            remaining=Duration;
+            cooldown=Cooldown;
+        }
+        else if (!Dashing)
+        {
+            V v=Velocity;
+            Velocity=new(Step(v.X,input.X,Limit.X,Acceleration.X,Brake.X),
+                Step(v.Y,input.Y,Limit.Y,Acceleration.Y,Brake.Y));
+        }
+        return Velocity;
+    }
+}

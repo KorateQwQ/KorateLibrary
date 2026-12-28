@@ -32,8 +32,6 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
     static float CrossAngle => -.15f;
     static V Behind => new(151,33);
     static float HitRadius => 23;
-    static float Bloom => .55f;
-    static int Levels => 5;
     static float SpreadScale => .243f;
     static float TravelScale => .196f;
     static V Hover => new(747,516);
@@ -99,6 +97,31 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
         p+=new V(-42,-43)*Window(t,Lens+20,Lens+58,Lens+105,FanAt);
         return V.Lerp(p,FanPlayer+FanMotion(t-FanStart),FanBlend(t));
     }
+    // 预览从本帧向前取样，暂停、跨片段定位和倒放时不保留上一次绘制的状态。
+    CrownFlight FlightAt(int tick)
+    {
+        V At(int ago) => Pilot(Math.Max(0,tick-ago));
+        int span=CrownFlight.VelocityTicks,lag=CrownFlight.ResponseTicks;
+        V p=At(0);
+        return CrownFlight.Sample(p,(p-At(span))/span,(At(lag)-At(lag+span))/span);
+    }
+
+    void FlightHistory(int tick,Span<CrownFlight> trail,CrownFlight current)
+    {
+        trail[0]=current;
+        for (int i=1;i<trail.Length;i++) trail[i]=FlightAt(tick-i);
+    }
+
+    // 倒飞越快越收拢。转身后从新一侧重新累积，避免把相反朝向的收翼角度瞬间镜像过去。
+    float WingSide(int tick,ReadOnlySpan<CrownFlight> trail,float back)
+    {
+        if (!pursuit) return Side(tick);
+        int facing=Facing(tick);
+        float sum=0;
+        for (int i=0;i<CrownFlight.BankTicks && Facing(tick-i)==facing;i++) sum+=trail[i].Retreat(facing);
+        return Side(tick)*Min(back,sum/CrownFlight.BankTicks);
+    }
+
     int TargetCount => pursuit ? 1 : FanTargets;
     float TargetRadius => pursuit ? FishHitRadius : HitRadius;
     V Enemy(int t,int i)
@@ -267,7 +290,7 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
             Weapon(tick);
             light.Paint(Matrix.CreateTranslation(-view.X,-view.Y,0));
         });
-        bloom.Flush(Bloom,Levels);
+        bloom.Flush(CrownBloom,CrownLevels);
         V screen=flight.Center-view;
         Player(tick,new V(Round(screen.X),Round(screen.Y)),flight);
     }
@@ -325,13 +348,13 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
         if (V.Distance(left.Sink,fired.Source)>.01f || V.Distance(right.Sink,fired.Sink)>.01f ||
             left.Source.X>=fired.Source.X || right.Source.X<=fired.Sink.X || left.Reach!=right.Reach)
             throw new InvalidDataException("虹冕：折光外镜未对称照入双门");
-        int coast=gate.DustEnd;
+        int coast=gate.SilkEnd;
         if (gate.Open<24 || gate.Aperture(gate.Fire-12)<.9f || gate.Strength(gate.Fire-1)!=0 ||
             gate.Strength(gate.Close)!=0 || gate.Aperture(coast)<.35f || gate.Aperture(coast+9)>=gate.Aperture(coast) ||
             GateSpin(gate,coast+9)-GateSpin(gate,coast)<.35f || gate.Aperture(gate.End)!=0 ||
             fired.Source!=Response(coast).LatestPair!.Value.Source || Crossings(fired,gate.Fire).Count()!=1)
             throw new InvalidDataException("虹冕：双门蓄光、锁位、光柱断裂或旋转淡出异常");
-        Console.WriteLine($"虹冕：{gate.Birth} 起势，{gate.Fire} 爆发，{gate.Close} 断尽，{coast} 余烬消失，{gate.GateEnd} 光门消失。");
+        Console.WriteLine($"虹冕：{gate.Birth} 起势，{gate.Fire} 爆发，{gate.Close} 联动截止，{coast} 消融结束，{gate.GateEnd} 光门消失。");
         var reverse=new LightDart(V.Zero,1,V.UnitX);
         for (int t=0;t<reverse.Turn;t++) reverse.Advance(new V(-200,t*80));
         if (reverse.Position.X<100 || reverse.Position.Y!=0 || reverse.Axis!=V.UnitX)

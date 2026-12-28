@@ -1,0 +1,101 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+
+namespace EffectLab;
+
+/// <summary>一次命中或喷发。方向是攻击的去向，只有命中才反向。年龄以游戏帧计。</summary>
+public sealed class ImpactSpikes
+{
+    private readonly record struct Branch(float Angle, float Reach, float Width);
+    // 第一支是可单独追踪的主刺。两翼故意错开，避免形成等角星形。
+    private static Branch[] HitFan => [new(0, 1, 1), new(.49f, .73f, .71f), new(1.24f, .85f, .91f),
+        new(-.68f, .94f, .87f), new(-1.13f, .61f, .54f)];
+    private static Branch[] MuzzleFan => [new(0, 1, 1), new(.22f, .61f, .60f), new(.55f, .42f, .42f),
+        new(-.27f, .75f, .68f), new(-.63f, .36f, .40f)];
+    private static float HitReach => 330f;
+    private static float MuzzleReach => 428f;
+    private static float Breadth => 103f;
+    private static float DirectionJitter => .085f;
+    private static float SizeJitter => .11f;
+    private static float Drag => .385f;
+    private static float Coast => 3.4f;
+    private static float HitLength => .825f;
+    private static float MuzzleLength => .94f;
+    private static float FullLife => 22f;
+    private static float LifeJitter => .14f;
+    private static float BreakAt => .23f;
+    private static float LastFade => .88f;
+    private static float SliverAngle => .145f;
+    private static float SliverDelay => .85f;
+    private static float SliverLife => .66f;
+    private static float SliverWidth => .18f;
+    private static float SliverLength => .38f;
+
+    // 预制图集：每行 320×96 设计单位，根部和尖端距左右各 10。
+    private const int Rows = 4;
+    private const float Padding = 10f / 320f;
+    private readonly record struct Spike(Vector2 Direction, float Angle, float Reach, float Width,
+        float Length, float Delay, float Life, int Row, SpriteEffects Flip, float ClockMix);
+    private readonly Vector2 origin;
+    private readonly Spike[] spikes;
+    public int LifetimeTicks { get; }
+
+    public ImpactSpikes(Vector2 origin, Vector2 attackDirection, bool muzzle, int seed)
+    {
+        this.origin = origin;
+        var random = new Random(seed);
+        float Signed() => random.NextSingle() * 2 - 1;
+        var axis = muzzle ? attackDirection : -attackDirection;
+        float heading = MathF.Atan2(axis.Y, axis.X);
+        float reach = muzzle ? MuzzleReach : HitReach;
+        var fan = muzzle ? MuzzleFan : HitFan;
+        spikes = new Spike[fan.Length * 2];
+        float end = 0;
+        for (int i = 0; i < fan.Length; i++)
+        {
+            var branch = fan[i];
+            float angle = heading + branch.Angle + DirectionJitter * Signed();
+            float size = 1 + SizeJitter * Signed();
+            float range = reach * branch.Reach * size;
+            float width = Breadth * branch.Width * size;
+            float life = FullLife * (1 + LifeJitter * Signed());
+            Add(i, angle, range, width, muzzle ? MuzzleLength : HitLength, 0, life);
+            // 同一发力点迸出的窄片，错开出发和熄灭时刻，不沿消融缺口补发。
+            Add(i + fan.Length, angle + MathF.CopySign(SliverAngle, Signed()),
+                range * (1 + SizeJitter * Signed()), width * SliverWidth, SliverLength,
+                SliverDelay * random.NextSingle(), life * SliverLife);
+        }
+        LifetimeTicks = (int)MathF.Ceiling(end);
+
+        void Add(int index, float angle, float range, float width, float fraction, float delay, float life)
+        {
+            spikes[index] = new(new(MathF.Cos(angle), MathF.Sin(angle)), angle, range, width, range * fraction,
+                delay, life, random.Next(Rows), random.Next(2) == 0 ? SpriteEffects.None : SpriteEffects.FlipVertically,
+                random.NextSingle());
+            end = MathF.Max(end, delay + life);
+        }
+    }
+
+    /// <summary>调用方开启 ImpactSpikes 材质批次。任意跳帧只读出生快照，不重抽形状和破口。</summary>
+    public void Draw(SpriteBatch batch, Texture2D atlas, float ageTicks, bool single, int? fixedRow)
+    {
+        int h = atlas.Height / Rows;
+        Vector2 pivot = new(atlas.Width * Padding, h * .5f);
+        foreach (ref readonly Spike s in spikes.AsSpan(0, single ? 1 : spikes.Length))
+        {
+            float t = ageTicks - s.Delay;
+            if (t <= 0 || t >= s.Life) continue;
+            float u = t / s.Life;
+            float extension = 1 - MathF.Exp(-Drag * t);
+            float head = s.Reach * extension + Coast * t;
+            float length = MathF.Min(head, s.Length);
+            Vector2 tail = origin + s.Direction * (head - length);
+            Vector2 scale = new(length / (atlas.Width - 2 * pivot.X), s.Width * MathF.Sqrt(extension) / h);
+            float erosion = MathHelper.Clamp((u - BreakAt) / (1 - BreakAt), 0f, 1f);
+            float light = 1 - MathHelper.SmoothStep(0, 1, (u - LastFade) / (1 - LastFade));
+            Color material = new(erosion, s.ClockMix, light);
+            batch.Draw(atlas, tail, new Rectangle(0, h * (fixedRow ?? s.Row), atlas.Width, h), material,
+                s.Angle, pivot, scale, s.Flip, 0);
+        }
+    }
+}

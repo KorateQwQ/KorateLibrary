@@ -1,5 +1,7 @@
 # KL 肉鸽特效预览
 
+[战斗特效手册](../../Drawing/VFX_DESIGN.md) · [光线消融标准](../../Drawing/VFX/Dissolve.md) · [启动实时预览](#实时预览) · [虹冕消融回归](#虹冕的随机断裂基准)
+
 双击 [启动实时预览.cmd](启动实时预览.cmd)，浏览器会打开[本机预览](http://127.0.0.1:53174/)，默认播放「腐化 · 噬魔虫群」。右下角显示「FNA 实时渲染」与每秒实际更新的画面数。也可以直接看[黑日](http://127.0.0.1:53174/#blackSun)。
 
 [棱彩 · 巡星](http://127.0.0.1:53174/#starPatrol)默认演示猪鲨追逐。按 **X** 沿当前路线冲刺，按 **R** 恢复自动演示。第 175 帧制动后换向，第 445 帧斜向冲刺，第 583 帧从悬停起步。2× 看完整编队，4× 看局部。在「敌人」中可切回[训练靶](http://127.0.0.1:53174/?target=idle#starPatrol)。[飞行参数与回归](StarPatrol/README.md)
@@ -53,7 +55,7 @@ node Tools/RuneEffectPreview/bundle.mjs
 node Tools/RuneEffectPreview/check.cjs
 ~~~
 
-第一条只导出诊断 PNG 到 probe。第二条构建独立 FNA 宿主，导出 frames 下的图集和清单，并生成 [单文件 HTML](../../.vissandbox/rune-effect-preview/肉鸽特效预览.html)。只改网页时可以单独用第三条更新单文件版。最后一条可选，需要 Node 能解析 playwright 包并已安装 Chrome，截图在 checks 下。离线观看无需运行服务、安装 Playwright 或启动游戏。
+第一条只导出诊断 PNG 到 probe。第二条构建独立 FNA 宿主，导出 frames 下的图集和清单，并生成单文件版 `.vissandbox/rune-effect-preview/肉鸽特效预览.html`。只改网页时可以单独用第三条更新单文件版。最后一条可选，需要 Node 能解析 playwright 包并已安装 Chrome，截图在 checks 下。离线观看无需运行服务、安装 Playwright 或启动游戏。
 
 ## 天龙座 · 飞行
 
@@ -132,7 +134,7 @@ node Tools/RuneEffectPreview/SwordCourt/check.cjs --play
 
 | 片段 | 检查重点 |
 | --- | --- |
-| 展翼、单挂 | 玩家起飞、横移、制动。第 118、154、190 帧命中后在身后上方开镜。第 123 帧第一发穿过两靶向画外延伸，130 帧起断成多段，碎粒离轴。 |
+| 展翼、单挂 | 玩家起飞、横移、制动。第 118、154、190 帧命中后在身后上方开镜。第 123 帧第一发穿过两靶向画外延伸。129–132 帧沿用原 `Spectrum` 束身，收细时同步消融。`check.cjs --live --fan` 检查暗底 1× 下第一帧余光没有变粗，远端亮段逐帧缩短。 |
 | 折光 | 第 234 帧暴击，[双门](PrismCrown/RefractionGate.cs.txt)跟随目标反向加速旋转。第 263 帧左右外侧小圆镜同时向内射出细光，各前进 82 px，266 帧穿门后放大为粗光柱，279 帧起断裂。第二次暴击在 336 帧。 |
 | 折射 | 第 469 帧背镜起射，472 帧穿三角门，483 帧开始分束，542 帧完全展开，604 帧保持开度断光。525–528 帧看亮带沿白芯向外移动，556–580 帧看主靶上移后光轴如何追上。 |
 | 雪崩 | 第 812 帧积满八层，玩家身旁展开一扇五边门。824 帧圆镜射入，828–882 帧连续喷出 149 枚飞弹。68° 扇面内分区取角，直飞 5–7 帧再逐帧追踪[猪鲨](PrismCrown/FishronChase.cs.txt)。842、856、869 帧对照上冲、俯冲和飞弹折返。 |
@@ -140,7 +142,9 @@ node Tools/RuneEffectPreview/SwordCourt/check.cjs --play
 
 三角门、五边门和双门都使用 `CrownBeam.MirrorGap`。转向时保持圆镜与主门间距。雪崩每十枚匀去一枚，不缩短齐射时间；启动检查逐发核对命中位置、猪鲨纵移和余波回收。
 
-[场景](PrismCrown/CrownScene.cs.txt)模拟战斗、移动靶和跳帧重放，启动时检查两靶贯穿、连暴分离、积雪、镜距、出镜扇面、直飞后 180° 折返、两组追踪命中及余波回收。[触发与快照](PrismCrown/CrownResponse.cs.txt)保存每次出光的世界坐标；[镜阵](PrismCrown/PrismField.cs.txt)为[光路](PrismCrown/OpticalRoute.cs.txt)和[飞弹与光柱](PrismCrown/LightAttack.cs.txt)提供相同的镜位和出弹点。[断光](PrismCrown/LightFracture.cs.txt)作用于贯穿束、双镜光柱和命中时冻结的折线拖尾。与[镜面与光翼](PrismCrown/PrismLight.cs.txt)共用[透明图集](PrismCrown/Optics.png)，一次 KL Bloom 合成后再画玩家。改图集时在 KL 根目录运行 `python -B Tools/RuneEffectPreview/PrismCrown/atlas.py`（Pillow、resvg_py），再重启实时预览。旧 `design.py` 只重建早期像素稿；[旧光路演示](PrismCrown/Reference/PrismCrown.mp4)仅作对照。
+[场景](PrismCrown/CrownScene.cs.txt)模拟战斗、移动靶和跳帧重放，启动时检查两靶贯穿、连暴分离、积雪、镜距、出镜扇面、直飞后 180° 折返、两组追踪命中及余波回收。[触发与快照](PrismCrown/CrownResponse.cs.txt)保存每次出光的世界坐标；[镜阵](PrismCrown/PrismField.cs.txt)为[光路](PrismCrown/OpticalRoute.cs.txt)和[飞弹与光柱](PrismCrown/LightAttack.cs.txt)提供相同的镜位和出弹点。
+
+射线与[镜面和光翼](PrismCrown/PrismLight.cs.txt)共用[透明图集](PrismCrown/Optics.png)，一次 KL Bloom 合成后再画玩家。改图集时在 KL 根目录运行 `python -B Tools/RuneEffectPreview/PrismCrown/atlas.py`（Pillow、resvg_py），再重启实时预览。旧 `design.py` 只重建早期像素稿；[历史参考图](PrismCrown/Reference/)仅作对照。
 
 在实时服务运行时用 Node 24 和 FFmpeg 导出对照（不驱动浏览器）。输出在 `.vissandbox/prism-crown/share/`，默认六帧分别对应六个片段。`--light` 换浅色底，`--valley` 使用静态腐化布景（需能加载 `skia-canvas`），追逐滚动见实时页，`--detail` 放大中央 2× 取景，`--frames 264,265,266,267` 指定连续帧。`--port`、`--ffmpeg` 可指定本机端口及编码器路径。
 
@@ -150,9 +154,38 @@ node Tools/RuneEffectPreview/PrismCrown/share.mjs --movie --valley
 node Tools/RuneEffectPreview/PrismCrown/share.mjs --review --valley
 ~~~
 
+### 虹冕的镜口喷发
+
+在「单挂」看第二发 F162–164：细束用 `PierceSpraySpread`，长芒沿光轴两侧各展开最多 14°。对照下方双门的宽扇面；折射与雪崩也用小圆镜，不能仅凭镜子大小决定散角。
+
+![单挂 F162 同帧对照：左侧沿用双门散角，右侧只收窄细束的喷发方向。](Examples/crown-spray-angle.png)
+
+在「串联」看左门：F1126 起射，F1128–1130 细长亮痕冲出光晕，F1131–1134 前尖继续往外走，尾端追上来。按[爆炸与镜口喷发](../../Drawing/VFX/Particles.md#爆炸与镜口喷发)检查，不把发射冲量套给蓄力吸入、命中碎片或断口。
+
+![串联 F1130 同帧对照：左侧是固定长度的短火星，右侧是沿真实位移拉长的喷发亮痕。](Examples/crown-spray-speed.png)
+
+[Eject](PrismCrown/LightAttack.cs.txt) 用 `SprayRange` 控制飞行范围，`SprayExposure` 控制回看轨迹的帧数，`SprayHalfWidth` 单独控制粗细。`node Tools/RuneEffectPreview/check.cjs --live --fan` 在暗底 1× 下追踪 F1130–1133 左门右上方同一根亮痕，检查前尖逐帧减速、可见长度同时缩短。
+
+### 虹冕的随机断裂基准
+
+单挂第一发是[共用光线消融标准](../../Drawing/VFX/Dissolve.md)的基准场景。下面的帧号、材质、测量位置和命令只用于重现与验证虹冕。
+
+![单挂第一发远端原生像素截图，左至右、上至下为 F129、130、131、132、135、138。](Examples/crown-release.png)
+
+旧版在 F130 撤掉 `Spectrum`，用两层 `Profile` 重画残线。虽然中心线没动，远端发光宽度却从约 6.7 px 反弹到 9.5 px，整段亮线又停了几帧。现在 [Pulse](PrismCrown/LightAttack.cs.txt) 继续画原束身，[LightFracture](PrismCrown/LightFracture.cs.txt) 只返回覆盖率和收窄比例。`Lead` 让停供第一帧就能看到局部消融，不提前改变仍在供能的画面。沿线三种尺度的寿命由本次发射的种子确定，不能按帧重抽。
+
+| 检查片段 | 看什么 |
+| --- | --- |
+| 单挂 F129–132、135、138 | F130 两处小缺口中间仍有短芒，两侧是长段。缺口原位扩大，后续还会在长段内部开口。不要逐段匀速收短。 |
+| 双门 F278–282、串联 F1138–1144 | 主束沿用 `Spectrum`，保留靶心的透光。旧光柱消融和五边门出弹可同时发生，不能等残光清空才接招。 |
+| 折射 F603–607、619 | [FlowLine](PrismCrown/RefractionFan.cs.txt) 保留 F603 的六个投影、深度、流纹相位和各自色相。门可以继续转，缺口不跟着转。已暗下去的入射短束不重亮。 |
+| 雪崩 F895–905、串联 F1217–1227 | 末击后在原三层拖尾上消融，沿真实折线累计距离，拐点不单独起一轮消融。检查末击闪光和残线各自结束。 |
+
+在 KL 根目录运行 `node Tools/RuneEffectPreview/start.mjs`，再运行 `node Tools/RuneEffectPreview/check.cjs --live --fan`。暗底 1× 检查单挂远端亮列数、长短段共存，双门收束厚度和折射紫束保色、清空。固定截段与阈值只用于这个镜头。参考图来自 `.vissandbox/rune-effect-preview/checks/crown-release.png`，更新前先核对原速、亮暗底与连续帧，再复制到 `Examples/`。只改收束时，额外对比改动前后各次停供前的帧，确认发射与命中不变。
+
 ## 棱彩 · 黑日
 
-[共用特效设计指南](../../Drawing/VFX_DESIGN.md)解释起射、前后分层和退场的设计。[KL Bloom 渲染说明](../../Drawing/BLOOM_RENDERING.md)记录当前管线。运行 `check.cjs` 后，`checks/sun-opening.png` 和 `checks/sun-release.png` 分别展示深色背景下的发射口和残线。更新指南插图时，先确认帧号与取景仍有代表性，再将这两张图复制到本目录的 `Examples`。
+黑日用于观察[起射与前后弧](../../Drawing/VFX/Beams.md#前后弧与遮挡)，其[断口余烬](../../Drawing/VFX/Particles.md#特例黑日的断口余烬)是专属表现，不是新光束的默认退场。[KL Bloom 渲染说明](../../Drawing/BLOOM_RENDERING.md)记录当前管线。运行 `check.cjs` 后，`checks/sun-opening.png` 和 `checks/sun-release.png` 分别展示深色背景下的发射口和残线。更新指南插图时，先确认帧号与取景仍有代表性，再将这两张图复制到本目录的 `Examples`。
 
 [BlackSun.cs.txt](BlackSun.cs.txt) 和 [BlackSun.fx](BlackSun.fx) 按 120 帧主演出与 36 帧余烬延时预览，共 156 帧。第 0 帧出光，第 2 帧达到闪光峰值，前 6 帧展开，再用 12 帧回落到稳定宽度。束头沿长轴为 73 像素的半椭圆从日缘展开，远端伸到视野外。第 94 帧开始收窄，第 103 帧细线还连着时已有余烬离开光轴，第 105 帧断口张开。日面仍从第 107 帧开始收缩。没有充能、锁敌或伤害逻辑。调整 FX 后，依次运行 `node Tools/RuneEffectPreview/bake.mjs`、`node Tools/RuneEffectPreview/run.mjs` 和 `node Tools/RuneEffectPreview/check.cjs`。
 

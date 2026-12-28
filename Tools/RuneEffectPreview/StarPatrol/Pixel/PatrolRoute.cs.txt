@@ -1,0 +1,88 @@
+// 预先重放一轮输入。切换目标、倒放和导弹预演都读取同一组世界坐标。
+sealed class PatrolRoute
+{
+    static int FirstPass => 151;
+    static int SecondPass => FirstPass+3*FishronPursuit.RushPeriod;
+    static int DiagonalDash => SecondPass+24;
+    static int LastDash => 583;
+    internal static int[] DemoDashes => [DiagonalDash,LastDash];
+    static FishronPursuit Chase => new(0,StarPatrolScene.Length,0,FirstPass-FishronPursuit.RushPeriod,0,FirstPass,SecondPass);
+    static V Center => new(StarPatrolScene.Width/2,StarPatrolScene.Height/2);
+    static int WingTicks => 9;
+    static float CameraLead => .35f;
+    static float CatchUp => .12f;
+    static V MaxGap => new(616,208);
+    static int ReverseLead => 10;
+    static int HoverAt => 542;
+    static int BrakeAt => 636;
+    static int UpAt => FirstPass-3;
+    static int UpTicks => 21;
+    static int DownAt => FirstPass+30;
+    static int DiveAt => SecondPass-15;
+    static int DiveTicks => 25;
+    static int RecoverAt => DiagonalDash+37;
+    static int Index(int t) => Math.Clamp(t,0,StarPatrolScene.Length-1);
+
+    static V Input(int t)
+    {
+        bool During(int start,int length) => t>=start && t<start+length;
+        int x=t<1 ? 0 : t<FirstPass+ReverseLead ? -1 : t<SecondPass+ReverseLead ? 1 :
+            t<HoverAt ? -1 : t<LastDash ? 0 : t<BrakeAt ? -1 : 0;
+        int y=During(UpAt,UpTicks) || During(DiagonalDash,PatrolMotion.Duration) ? -1 :
+            During(DownAt,UpTicks) || During(DiveAt,DiveTicks) || During(RecoverAt,DiveTicks) ? 1 : 0;
+        return new(x,y);
+    }
+
+    readonly Scene.Travel[] flight=new Scene.Travel[StarPatrolScene.Length];
+    readonly V[] fish=new V[StarPatrolScene.Length];
+    readonly V[] view=new V[StarPatrolScene.Length];
+    int[] keys=[];
+    public Scene.Travel At(int tick) => flight[Index(tick)];
+    public V Pilot(int tick) => At(tick).Center;
+    public V Fish(int tick) => fish[Index(tick)];
+    public V View(int tick) => view[Index(tick)];
+
+    public PatrolRoute() => Build();
+    public bool Replay(int[] inputs)
+    {
+        if (keys.AsSpan().SequenceEqual(inputs)) return false;
+        keys=[..inputs];
+        Build();
+        return true;
+    }
+
+    void Build()
+    {
+        var motion=new PatrolMotion();
+        var demo=new PatrolMotion();
+        var dashes=DemoDashes;
+        V p=Center, reference=Center, correction=V.Zero;
+        var offsets=new V[flight.Length];
+        float fold=0, altitude=Center.Y;
+        int next=0, facing=1;
+        for (int t=0;t<flight.Length;t++)
+        {
+            bool auto=dashes.Contains(t), manual=next<keys.Length && keys[next]==t;
+            if (manual) ++next;
+            V input=Input(t);
+            V v=motion.Advance(input,facing,manual || next==0 && auto);
+            p+=v;
+            reference+=demo.Advance(input,Chase.Facing(t),auto);
+            offsets[t]=p-reference;
+            // 按 X 后猪鲨先沿原航线冲锋，随后才感知玩家多走的距离。
+            correction=V.Lerp(correction,offsets[Index(t-FishronPursuit.FollowDelay)],CatchUp);
+            // 两次交错时保持冲锋高度，让角色先从上方、再从下方错开猪鲨。
+            if (!(t>=UpAt && t<DownAt || t>=DiveAt && t<DiagonalDash))
+                altitude=MathHelper.Lerp(altitude,reference.Y,CatchUp);
+            V gap=new(Chase.Gap(t),altitude-reference.Y);
+            V delta=V.Clamp(gap+correction-offsets[t],-MaxGap,MaxGap);
+            fish[t]=p+delta;
+            facing=delta.X<0 ? -1 : 1;
+            float target=facing*Scene.FoldAt(v.X);
+            fold+=Math.Clamp(target-fold,-1f/WingTicks,1f/WingTicks);
+            V acceleration=(v-(t<WingTicks ? V.Zero : At(t-WingTicks).Velocity))/WingTicks;
+            flight[t]=new(p,v,acceleration,facing,true,0,0,1) { Dashing=motion.Dashing,Fold=fold };
+            view[t]=p-Center+new V(delta.X*CameraLead,delta.Y*.5f);
+        }
+    }
+}

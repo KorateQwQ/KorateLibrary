@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KL · 特效实验室</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="play" viewBox="0 0 24 24"><path d="M7 4L20 12 7 20Z" fill="currentColor"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5V19M16 5V19" stroke-width="4"/></symbol>
+    <symbol id="step" viewBox="0 0 24 24"><path d="M5 5L15 12 5 19ZM19 5V19"/></symbol>
+    <symbol id="reset" viewBox="0 0 24 24"><path d="M3 5V11H9M4 10A8.5 8.5 0 1 1 6 18"/></symbol>
+    <symbol id="full" viewBox="0 0 24 24"><path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><path d="M4 4H20V20H4ZM4 12H20M12 4V20"/></symbol>
+    <symbol id="save" viewBox="0 0 24 24"><path d="M12 3V15M7 10L12 15 17 10M4 15V20H20V15"/></symbol>
+    <symbol id="shuffle" viewBox="0 0 24 24"><path d="M3 6H6Q9 6 12 12T18 18H21M18 15L21 18 18 21M3 18H6Q8 18 9 16M15 8Q16 6 18 6H21M18 3L21 6 18 9"/></symbol>
+    <symbol id="stack" viewBox="0 0 24 24"><path d="M3 7L12 3 21 7 12 11ZM3 12L12 16 21 12M3 17L12 21 21 17"/></symbol>
+    <symbol id="tune" viewBox="0 0 24 24"><path d="M3 7H7M11 7H21M3 17H14M18 17H21"/><circle cx="9" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></symbol>
+  </svg>
+  <header>
+    <div class="brand"><svg viewBox="0 0 38 34" fill="currentColor" stroke="none"><path d="M0 28 13 5H20L7 28ZM12 28 25 5H32L19 28ZM24 28 29 19 35 28Z"/></svg>KL<span></span>特效实验室</div>
+    <div class="headright"><span class="status" id="status">连接渲染器</span><span id="fps">— FPS</span></div>
+  </header>
+  <main>
+    <section id="player">
+      <div class="topbar">
+        <nav class="options" aria-label="演示内容">
+          <button id="hit">命中火花</button>
+          <button id="strike">斩击火星</button>
+          <button id="line">光线消融</button>
+          <button id="impact">打击粒子</button>
+        </nav>
+        <div id="impactSettings" hidden>
+          <div id="directions" class="options" role="group" aria-label="发射方式">
+            <button value="hit">命中反喷</button>
+            <button value="lightning">落雷反喷</button>
+            <button value="muzzle">喷口前射</button>
+          </div>
+          <div id="details" class="options" role="group" aria-label="观察方式">
+            <button id="group">整簇</button>
+            <button id="single">单颗</button>
+            <button id="compare">消融对照</button>
+          </div>
+          <select id="texture" aria-label="尖刺贴图">
+            <option value="mix">Streak 混合</option>
+            <option value="08_05g">08_05 · G</option>
+            <option value="08b">08 · B</option>
+            <option value="08g">08 · G</option>
+            <option value="520g">520 · G</option>
+            <option value="original">原创图集</option>
+          </select>
+          <label><input type="color" id="shell">外色</label>
+        </div>
+        <div class="layers">
+          <label><input type="checkbox" checked id="bloom">KL Bloom</label>
+        </div>
+        <div class="actions">
+          <button id="saveFrame" title="保存当前帧（黑底 PNG）" aria-label="保存当前帧"><svg><use href="#save"/></svg></button>
+          <button id="fullscreen" title="全屏" aria-label="全屏"><svg><use href="#full"/></svg></button>
+        </div>
+      </div>
+      <div id="stage">
+        <canvas id="view" aria-label="FNA 特效预览"></canvas>
+        <div id="comparison" hidden><span>灰度图 · 暗处先退，<b>青线</b>标出切口</span><span>同一颗尖刺 · 消融结果</span></div>
+        <div id="fault" role="alert" hidden></div>
+      </div>
+      <div class="transport">
+        <div id="timeline">
+          <div id="markers"></div>
+          <input id="seek" type="range" aria-label="当前帧">
+        </div>
+        <div class="row playrow">
+          <button id="restart" title="从头播放" aria-label="从头播放"><svg><use href="#reset"/></svg></button>
+          <button id="back" title="上一帧 ←" aria-label="上一帧"><svg><use href="#step"/></svg></button>
+          <button id="toggle" title="播放 / 暂停（空格）" aria-label="播放或暂停"><svg><use href="#pause"/></svg></button>
+          <button id="next" title="下一帧 →" aria-label="下一帧"><svg><use href="#step"/></svg></button>
+          <output id="clock"></output>
+          <div class="options" id="speeds" aria-label="播放速度"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer><span><kbd>Space</kbd> 播放 / 暂停</span><span><kbd>←</kbd> <kbd>→</kbd> 逐帧</span><span id="caption"></span></footer>
+  <script src="lab.js"></script>
+</body>
+</html>

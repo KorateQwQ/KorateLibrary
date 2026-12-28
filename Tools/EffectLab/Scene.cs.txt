@@ -1,0 +1,254 @@
+global using Microsoft.Xna.Framework;
+global using Microsoft.Xna.Framework.Graphics;
+global using V = Microsoft.Xna.Framework.Vector2;
+global using C = Microsoft.Xna.Framework.Color;
+global using static System.MathF;
+using KL.Drawing;
+using EffectLab;
+using static KL.Drawing.LayerDrawRequestSystem;
+
+enum Study { Hit, Line, Strike, Impact }
+enum ImpactMode { Hit, Lightning, Muzzle }
+enum ImpactDetail { Group, Single, Compare }
+enum ImpactTexture { Mix, Fork08, Blade08, Flame08, Crown520, Original }
+readonly record struct ImpactView(ImpactMode Mode, ImpactDetail Detail, Color Tint, ImpactTexture Texture);
+readonly record struct Frame(int Tick, Study Study, bool Bloom, ImpactView Impact = default);
+readonly record struct Clip(int First, int Last, int Rate);
+
+sealed class Scene
+{
+    public static int Width => 1440;
+    public static int Height => 736;
+    public static int Samples => 4;
+    // 虹冕第一发 F118 的玩家与目标快照。只移动取景框，保留原光轴、种子和沿线距离。
+    public static CrownBeam Solo => CrownBeam.Pierce(118, new(838.52344f,490.2343f), new(1177.3508f,551.2102f));
+    private static Matrix Camera => Matrix.CreateTranslation(-864,-320,0);
+    private static int BeamRate => 60;
+    private static int HitRate => 150;
+    private static int HitEnd => 122;
+    private static Vector2 Contact => new(Width*.5f, Height*.54f);
+    private static float FanHeading => -.27f;
+    private static float FanSpread => 1.09f;
+    private static float VerticalScale => .72f;
+    private static float JetDelay => 3f;
+    private static float MoteDelay => 9f;
+    private static int StrikeRate => 60;
+    public static int FollowTick => 14;
+    private static float StrikeScale => 1.45f;
+    private static Vector2 StrikeOrigin => new(325,303);
+    private static float FirstHeading => -.11f;
+    private static float SecondHeading => -.28f;
+    private static Vector2 SecondOffset => new(82,71);
+    private static float SecondScale => .74f;
+    private static int StrikeSeed => 10;
+    private static int FollowSeed => 14;
+    private readonly StrikeSparks primary = new(StrikeOrigin, FirstHeading, StrikeSeed, StrikeScale);
+    private readonly StrikeSparks follow = new(StrikeOrigin + SecondOffset * StrikeScale, SecondHeading, FollowSeed, SecondScale * StrikeScale);
+    public static Color ImpactTint => new(255, 27, 14);
+    private static float ImpactBloom => .72f;
+    private static float CompareZoom(ImpactMode mode) => mode == ImpactMode.Muzzle ? 1.08f : 1.34f;
+    public static int RepeatTick => 28;
+    private static int ImpactSeed => 37;
+    private static int RepeatSeed => 82;
+    private static ImpactSpikes[] Burst(int seed) => [
+        new(new(Width * .63f, Height * .5f), Vector2.UnitX, false, seed),
+        new(new(Width * .5f, Height * .77f), Vector2.UnitY, false, seed),
+        new(new(Width * .34f, Height * .5f), Vector2.UnitX, true, seed)];
+    private readonly ImpactSpikes[] impacts = Burst(ImpactSeed), repeats = Burst(RepeatSeed);
+    public Clip[] Clips => [new(0, HitEnd, HitRate), new(Solo.Fire, Solo.SilkEnd, BeamRate),
+        new(0, Math.Max(primary.LifetimeTicks, FollowTick + follow.LifetimeTicks), StrikeRate),
+        new(0, RepeatTick + repeats.Max(b => b.LifetimeTicks), StrikeRate)];
+    private static float BloomGain => 1.55f;
+    private static int BloomLevels => 5;
+    private static int Seed => 147;
+    private static int SparkCount => 82;
+    private static float StreakGain => 1.25f;
+    private static float SparkWidth => 1.18f;
+    private static float Sway => .96f;
+    private static float Rise => .48f;
+    private static float AirSpeed => 2.55f;
+    private static float Drag => .121f;
+    private static float TurnFrames => 12f;
+    private static float Exposure => 2.35f;
+    private static float TurnResponse => .36f;
+    private static float GustGain => .38f;
+    private static float CurveBias => .95f;
+    private static float SparkFade => .57f;
+    private static float FlickerSpeed => .46f;
+    private static Color Hot => new(177,245,186,0);
+    private static Color SparkTint(int index) => (index % 7) switch {
+        0 or 1 => new(178,255,72,0), 2 => new(255,222,106,0), 3 => new(62,249,255,0),
+        4 => new(134,255,113,0), _ => new(50,255,165,0) };
+    private static (float Speed, float Size, float Life) Fine => (9f, 1.1f, 66f);
+    private static (float Speed, float Size, float Life) Jet => (30f, 4.4f, 38f);
+    private static (float Speed, float Size, float Life) Mote => (17f, 2.85f, 52f);
+    private static float LifeRange => 45f;
+    private static float Smooth(float a, float b, float t) => MathHelper.SmoothStep(0, 1, (t-a)/(b-a));
+    private readonly Texture2D atlas, strikeAtlas, impactAtlas, streakAtlas;
+    private readonly Effect impactEffect;
+    private readonly PrismLight light;
+    private readonly Spark[] sparks;
+
+    public Scene(PrismLight light, Texture2D atlas, Texture2D strikeAtlas, Texture2D impactAtlas,
+        Texture2D streakAtlas, Effect impactEffect)
+    {
+        this.light = light;
+        this.atlas = atlas;
+        this.strikeAtlas = strikeAtlas;
+        this.impactAtlas = impactAtlas;
+        this.streakAtlas = streakAtlas;
+        this.impactEffect = impactEffect;
+        Random rng = new(Seed);
+        sparks = new Spark[SparkCount];
+        for (int i = 0; i < sparks.Length; i++) sparks[i] = new Spark(Contact, i, rng);
+    }
+
+    // 在速度方向上施加持续变化的侧风，积分一次得到轨迹。每颗火星单独转弯，
+    // 从命中位置飞离后仍有惯性；不直接在直线位置上叠一组匀速正弦位移。
+    private sealed class Spark
+    {
+        private readonly Vector2[] history;
+        private readonly float birth, life, size, exposure, phase;
+        private readonly int index;
+        public Spark(Vector2 contact, int id, Random rng)
+        {
+            float R() => rng.NextSingle();
+            float Signed() => 2*R()-1;
+            index = id;
+            bool jet = id % 6 == 1;
+            var family = id % 3 == 0 ? Fine : jet ? Jet : Mote;
+            // 一次敌人受击：同一接触点，前向喷射、反向回弹和少量偏轴细屑。
+            float axis = FanHeading + (R() < .39f ? MathF.PI : 0);
+            birth = R() * (jet ? JetDelay : MoteDelay);
+            life = MathF.Min(HitEnd - birth - 1, family.Life + LifeRange * R());
+            size = family.Size * (.74f + R() * .65f);
+            exposure = Exposure * (.55f + R());
+            phase = R() * MathHelper.TwoPi;
+            float angle = id % 3 == 0 ? R()*MathHelper.TwoPi : axis + Signed()*FanSpread;
+            float speed = family.Speed * (.5f + R());
+            float drift = AirSpeed * (.29f + R());
+            float amplitude = Sway * (.48f + .78f * R());
+            float interval = TurnFrames * (.65f + .8f * R());
+            float turn = Signed() * CurveBias;
+            history = new Vector2[(int)MathF.Ceiling(life * Samples) + 1];
+            history[0] = contact;
+            float heading = angle;
+            for (int i = 1; i < history.Length; i++)
+            {
+                float t = (i-.5f) / Samples, f = t / interval;
+                float wave = MathF.Sin(phase + 2.75f*f + .67f * MathF.Sin(1.37f*f+phase));
+                float gust = GustGain * MathF.Sin(phase*3 + 4.3f*f);
+                float aim = angle + turn * Smooth(4, 38, t) + amplitude * (wave + gust) * Smooth(0, 12, t);
+                heading += (aim-heading) * (TurnResponse/Samples);
+                float v = speed * MathF.Exp(-Drag*t) + drift * (.91f+.23f*MathF.Sin(f*1.93f+phase));
+                Vector2 velocity = new(v*MathF.Cos(heading), VerticalScale*v*MathF.Sin(heading)-Rise*Smooth(0,18,t));
+                history[i] = history[i-1] + velocity / Samples;
+            }
+        }
+
+        private Vector2 At(float age)
+        {
+            float p = Math.Clamp(age * Samples, 0, history.Length-1);
+            int i = Math.Min((int)p, history.Length-2);
+            return Vector2.Lerp(history[i], history[i+1], p-i);
+        }
+
+        // 看质心轨迹而非贴图角度。连续两次转向的曲率必须异号，且排除亚像素抖动。
+        public bool Swings()
+        {
+            int previous = 0, reversals = 0;
+            for (int t = 10; t < life * .86f; t += 3)
+            {
+                Vector2 a = At(t-5)-At(t-10), b = At(t)-At(t-5);
+                if (a.LengthSquared() < 4 || b.LengthSquared() < 4) continue;
+                float cross = (a.X*b.Y-a.Y*b.X) / (a.Length()*b.Length());
+                if (MathF.Abs(cross) < .2f) continue;
+                int sign = Math.Sign(cross);
+                if (previous == -sign) reversals++;
+                previous = sign;
+            }
+            return reversals >= 2;
+        }
+
+        public void Draw(SpriteBatch batch, Texture2D atlas, float t)
+        {
+            float age = t - birth;
+            if (age <= 0 || age >= life) return;
+            Vector2 head = At(age), tail = At(age-exposure), delta = head-tail;
+            float angle = MathF.Atan2(delta.Y, delta.X);
+            Color hue = SparkTint(index);
+            float light = Smooth(0, 2, age) * (1f-Smooth(SparkFade, 1f, age/life));
+            float flutter = .81f + .19f * MathF.Sin(phase + age*FlickerSpeed);
+            float width = SparkWidth * size * (.62f+.38f*light) * flutter;
+            float length = width * 1.55f + delta.Length() * StreakGain;
+            Vector2 center = (head + tail)*.5f;
+            int w = atlas.Width, h = atlas.Height;
+            void Mark(float x, float y, Color color) => batch.Draw(atlas, center,
+                null, color, angle, new Vector2(w,h)*.5f,
+                new Vector2(x/w, y/h), SpriteEffects.None, 0);
+            Mark(length, width*1.44f, hue*light);
+            Mark(length*.73f, width*.81f, Hot * (light*flutter));
+        }
+    }
+
+    public void Paint(SpriteBatch batch, DrawSystem bloom, Frame frame)
+    {
+        float time = frame.Tick / (float)Samples;
+        bool compare = frame.Study == Study.Impact && frame.Impact.Detail == ImpactDetail.Compare;
+        void DrawImpact(bool clock)
+        {
+            int mode = (int)frame.Impact.Mode;
+            bool single = frame.Impact.Detail != ImpactDetail.Group;
+            var texture = frame.Impact.Texture;
+            var sheet = texture == ImpactTexture.Original ? impactAtlas : streakAtlas;
+            int? row = texture is ImpactTexture.Mix or ImpactTexture.Original ? null : (int)texture - 1;
+            var camera = Matrix.Identity;
+            if (compare)
+            {
+                float zoom = CompareZoom(frame.Impact.Mode);
+                camera = Matrix.CreateScale(zoom, zoom, 1) * Matrix.CreateTranslation(
+                    Width * ((clock ? .25f : .75f) - zoom * .5f), Height * .5f * (1 - zoom), 0);
+            }
+            impactEffect.CurrentTechnique = impactEffect.Techniques[clock ? "Clock" : "ImpactSpikes"];
+            impactEffect.Parameters["ShellTint"].SetValue(frame.Impact.Tint.ToVector3());
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
+                DepthStencilState.None, RasterizerState.CullNone, impactEffect, camera);
+            impacts[mode].Draw(batch, sheet, time, single, row);
+            repeats[mode].Draw(batch, sheet, time - RepeatTick, single, row);
+            batch.End();
+        }
+        void Submit()
+        {
+            if (frame.Study == Study.Impact) { DrawImpact(false); return; }
+            if (frame.Study == Study.Line)
+            {
+                var device = batch.GraphicsDevice;
+                device.BlendState = BlendState.AlphaBlend;
+                device.DepthStencilState = DepthStencilState.None;
+                light.BeamBody(Solo,time);
+                light.Paint(Camera);
+                return;
+            }
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
+                DepthStencilState.None, RasterizerState.CullNone);
+            if (frame.Study == Study.Hit)
+                foreach (var spark in sparks) spark.Draw(batch, atlas, time);
+            else
+            {
+                primary.Draw(batch, strikeAtlas, Vector2.Zero, time, localGlow:false);
+                follow.Draw(batch, strikeAtlas, Vector2.Zero, time-FollowTick, localGlow:false);
+            }
+            batch.End();
+        }
+        if (!frame.Bloom) Submit();
+        else
+        {
+            RequestBloom("EffectLab", DrawTargetLayer.Projectiles, DrawTiming.After, () => { batch.End(); Submit(); });
+            if (frame.Study == Study.Line) bloom.Flush(PrismLight.CrownBloom, PrismLight.CrownLevels);
+            else bloom.Flush(frame.Study == Study.Impact ? ImpactBloom : BloomGain, BloomLevels);
+        }
+        if (compare) DrawImpact(true);
+    }
+    public int SwingCount => sparks.Count(s=>s.Swings());
+    public int ParticleCount => sparks.Length;
+}

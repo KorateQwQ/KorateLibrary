@@ -1,0 +1,47 @@
+sealed partial class DracoInk
+{
+    static int VolleyPeriod => 8;
+    static int RecoilCount => 2;
+    static int SprayCount => 3;
+    static float RecoilSpeed => 14;
+    static float SpraySpeed => 34;
+    static float RecoilSpread => 1.2f;
+    static float SpraySpread => .58f;
+    static int RecoilLife => 10;
+    static int SprayLife => 16;
+    static float SparkExposure => 1.8f;
+    static float SparkWidth => 2.6f;
+    static float SparkLight => .86f;
+
+    public void Muzzle(ReadOnlySpan<FireSeed> jets,V view)
+    {
+        for (int age=1;age<jets.Length && age<Math.Max(RecoilLife,SprayLife);age++)
+        {
+            var jet=jets[age];
+            if (jet.Power<=0) continue;
+            Sparks(jet,view,age,true);
+            Sparks(jet,view,age,false);
+        }
+    }
+
+    // 反冲和前喷都从出生时的口沿飞出。亮痕两端取同一条减速轨迹的不同年龄。
+    void Sparks(FireSeed jet,V view,int age,bool recoil)
+    {
+        int count=recoil ? RecoilCount : SprayCount;
+        bool volley=jet.Tick%VolleyPeriod==0;
+        for (int i=0;i<(volley ? count*3 : count);i++)
+        {
+            int seed=jet.Tick*131+i*7+(recoil ? 63 : 0);
+            float life=(recoil ? RecoilLife : SprayLife)*MathHelper.Lerp(.65f,1,Random01(seed));
+            if (age>=life) continue;
+            float angle=(Random01(seed+1)*2-1)*(recoil ? RecoilSpread : SpraySpread);
+            V direction=jet.Axis*(recoil ? -Cos(angle) : Cos(angle))+jet.Normal*Sin(angle);
+            float speed=(recoil ? RecoilSpeed : SpraySpeed)*MathHelper.Lerp(.62f,1,Random01(seed+2));
+            V Travel(float t) => direction*(speed*t*(1-.5f*t/life))+jet.Drift*t;
+            V tip=Travel(age),tail=Travel(Max(0,age-SparkExposure));
+            float light=jet.Power*SparkLight*(1-age/life);
+            C color=C.Lerp(recoil ? Sky : Amber,recoil ? White : Silk,Random01(seed+3));
+            Streak(jet.Mouth-view+(tip+tail)*.5f,tip-tail,V.Distance(tip,tail)*.5f,SparkWidth,color,light);
+        }
+    }
+}

@@ -9,7 +9,9 @@ readonly record struct RefractionFan(CrownBeam Input)
     internal static int Split => Pass+11;
     internal static int Wide => Split+59;
     internal static int Cut => Wide+62;
-    internal static int End => Cut+LightFracture.BreakTicks+LightFracture.DustTicks;
+    static int ExitWindow => 28;
+    internal static int End => Cut+Math.Max(ExitWindow,LightFracture.BeamTicks);
+    internal static int BeamPose(int age) => Math.Min(age,Cut-1);
     static float HalfAngle => MathHelper.ToRadians(34);
     static float TurnPeriod => 104;
     static float Perspective => .19f;
@@ -81,20 +83,10 @@ sealed partial class PrismLight
             GateOrbits(gate,open);
             Lens(gate,open,kick,1-kick);
         }
-        if (arrival<0) return;
-        if (cut>=0)
-        {
-            // 截止帧冻结所有断口，不让散落的碎光跟着光锥继续转动。
-            b=frozen.Input;
-            Remnants(b,b.Snap+cut);
-            for (int i=0;i<RefractionFan.Count;i++)
-            {
-                var ray=b with {Source=frozen.Gate,Axis=frozen.Axis(RefractionFan.Cut,i),Reach=fan.Range,Birth=b.Birth+i+1};
-                Remnants(ray,ray.Snap+cut);
-            }
-            return;
-        }
-        float reach=fan.Reach(age);
+        if (arrival<0 || cut>=LightFracture.BeamTicks) return;
+        // 镜面继续追瞄，六束光的门心、方向、前后层次和流纹留在最后一次实际照射的位置。
+        int pose=RefractionFan.BeamPose(age);
+        float reach=frozen.Reach(pose);
         // 重合时只画一次完整白束，分开后再交给各色光带，避免六束叠白吞没门心。
         if (split<1) FlowLine(p,axis,reach,radius,Blue,1-split,arrival,-1);
         if (split>0)
@@ -102,11 +94,12 @@ sealed partial class PrismLight
             for (int side=0;side<2;side++)
             for (int i=0;i<RefractionFan.Count;i++)
             {
-                float depth=Cos(RefractionFan.Phase(age,i));
+                float depth=Cos(RefractionFan.Phase(pose,i));
                 if ((depth>0)!=(side==1)) continue;
                 float width=MathHelper.Lerp(ThreadRadius,SpokeRadius,power)*(1+DepthWidth*depth);
-                V dir=fan.Axis(age,i);
-                FlowLine(p,dir,reach,width,SpokeColor(i),split*MathHelper.Lerp(FarLight,1,(depth+1)*.5f),age-RefractionFan.Split,i);
+                V dir=frozen.Axis(pose,i);
+                FlowLine(frozen.Gate,dir,reach,width,SpokeColor(i),split*MathHelper.Lerp(FarLight,1,(depth+1)*.5f),
+                    pose-RefractionFan.Split,i,LightFracture.Beam(frozen.Input.Birth+i+1,cut));
             }
         }
         if (arrival<ShockTicks) Eject(b,p,axis,arrival);
@@ -128,7 +121,7 @@ sealed partial class PrismLight
     static float CoreMix => .83f;
 
     // 每束按世界距离推送波峰，不随屏幕移动。主光与六道出射光保持连续的白芯。
-    void FlowLine(V p,V dir,float reach,float radius,C tint,float power,int age,int key)
+    void FlowLine(V p,V dir,float reach,float radius,C tint,float power,int age,int key,LightFracture line=default)
     {
         bool primary=key<0;
         V normal=Normal(dir),prev=default,prevWidth=default;
@@ -144,6 +137,12 @@ sealed partial class PrismLight
             float energy=power*neck*MathHelper.Lerp(FlowFloor,1,crest);
             V at=p+dir*x, w=normal*(radius*(1+FlowLift*(crest-.28f)));
             C glow=Shine(tint,energy*AirGlow),color=Shine(tint,energy),core=white*(power*neck);
+            if (line.Active)
+            {
+                float cover=line.Cover(x);
+                w*=LightFracture.Width(cover);
+                glow*=cover; color*=cover; core*=cover;
+            }
             if (j>0)
             {
                 void Band(Rectangle tile,float scale,C left,C right) =>
@@ -164,6 +163,12 @@ sealed partial class PrismLight
             float side=(j%2==0 ? 1 : -1)*(1+.45f*Rand(seed+1));
             float light=power*WakeLight*Ease(0,FanNeck,travel)*(1-Ease(reach-length,reach,travel));
             float half=Min(length,travel)*.5f;
+            if (line.Active)
+            {
+                // 伴行亮丝不能跨过主体已经透底的缺口。
+                light*=Min(line.Cover(travel),Min(line.Cover(travel-half),line.Cover(travel-2*half)));
+                if (light<=0) continue;
+            }
             V center=p+dir*(travel-half)+normal*(radius*side);
             Stamp(Needle,center,dir*half,normal*WakeWidth,Shine(C.Lerp(tint,Pearl,.56f),light));
             Glow(center+dir*(half*.6f),radius,tint,light*.35f);

@@ -1,0 +1,49 @@
+static class PatrolChecks
+{
+    public static void Check(PatrolRoute route,Func<int,V> camera)
+    {
+        var motion=new PatrolMotion();
+        V direction=new(1,-1);
+        if (motion.Advance(direction,1,false)!=direction*PatrolMotion.Acceleration)
+            throw new InvalidDataException("巡星：分轴起步加速度错误");
+        static int Ticks(V rate) => (int)Ceiling(Max(PatrolMotion.Limit.X/rate.X,PatrolMotion.Limit.Y/rate.Y));
+        int cruise=Ticks(PatrolMotion.Acceleration), stop=Ticks(PatrolMotion.Brake);
+        for (int t=1;t<cruise;t++) motion.Advance(direction,1,false);
+        if (motion.Velocity!=direction*PatrolMotion.Limit) throw new InvalidDataException("巡星：分轴限速错误");
+        for (int t=0;t<stop+cruise;t++) motion.Advance(-direction,-1,false);
+        if (motion.Velocity!=-direction*PatrolMotion.Limit) throw new InvalidDataException("巡星：折返失败");
+        for (int t=0;t<stop;t++) motion.Advance(V.Zero,1,false);
+        if (motion.Velocity!=V.Zero) throw new InvalidDataException("巡星：松开后未刹停");
+        for (int t=0;t<=PatrolMotion.Cooldown;t++)
+        {
+            motion.Advance(V.UnitX,1,true);
+            if (motion.Dashing!=(t<PatrolMotion.Duration || t==PatrolMotion.Cooldown))
+                throw new InvalidDataException($"巡星：冲刺持续或冷却异常，经过 {t} 帧");
+        }
+        int passes=0;
+        for (int t=1;t<StarPatrolScene.Length;t++)
+        {
+            if (V.Distance(camera(t),camera(t-1))>34 || Abs(route.At(t).Fold!.Value-route.At(t-1).Fold!.Value)>.2f)
+                throw new InvalidDataException($"巡星：第 {t} 帧镜头或翼片跳变");
+            if (route.At(t).Facing==route.At(t-1).Facing) continue;
+            if (Abs(route.Pilot(t).Y-route.Fish(t).Y)<110)
+                throw new InvalidDataException($"巡星：第 {t} 帧换边被猪鲨遮挡");
+            ++passes;
+        }
+        if (passes!=2) throw new InvalidDataException("巡星：未完成两次换边");
+        foreach (int start in new[]{76,355})
+        {
+            int end=start+PatrolMotion.Duration-1;
+            float sign=Sign(route.At(start).Velocity.X);
+            float x=route.Pilot(end).X, screen=x-camera(end).X, gap=x-route.Fish(end).X;
+            route.Replay([start]);
+            float dash=route.Pilot(end).X;
+            float extra=sign*(dash-x), visible=sign*(dash-camera(end).X-screen);
+            if (Abs(extra-PatrolMotion.Limit.X*(PatrolMotion.Boost-1)*PatrolMotion.Duration)>.1f ||
+                visible<=0 || sign*(dash-route.Fish(end).X-gap)<=0)
+                throw new InvalidDataException($"巡星：第 {start} 帧冲刺未拉开距离");
+            route.Replay([]);
+            if (route.Pilot(end).X!=x) throw new InvalidDataException("巡星：重播未恢复默认航线");
+        }
+    }
+}

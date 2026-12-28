@@ -1,0 +1,132 @@
+using System;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+
+namespace EffectLab;
+
+/// <summary>一次斩击剥离的火花与火星。出生时构造一次，由调用方推进游戏时间并持有到 LifetimeTicks。</summary>
+public sealed class StrikeSparks
+{
+    // 每种粒子的主片与同向碎片共享发射方向，不在整圈等分角度。
+    private readonly record struct Family(int Groups, int Pairs, float Speed, float Width,
+        float Exposure, float Life, float Drag, float Gravity, float Spread, float Delay, float Turn);
+
+    // 速度为 px/tick，Exposure 是截取末段轨迹的 tick 数，Spread 是半角（弧度）。
+    private static Family Needles => new(4, 2, 46f, 9.5f, 2.65f, 18f, .061f, .16f, .45f, 1.5f, 0f);
+    private static Family Chips => new(5, 2, 31f, 12f, 1.8f, 22f, .054f, .28f, .59f, 3f, .48f);
+    private static Family Embers => new(7, 4, 22f, 5.4f, 1.35f, 29f, .066f, .33f, .72f, 5f, 0f);
+    private static float SourceHalfWidth => 35f;
+    private static float PairAngle => .068f;
+    private static float PairDelay => 1.25f;
+    private static float PairSize => .69f;
+    private static float SpeedVariation => .21f;
+    private static float SizeVariation => .22f;
+    private static float LifeVariation => .18f;
+    private static float HeatVariation => .14f;
+
+    private static float CoreFadeStart => .34f;
+    private static float CoreFadeEnd => .81f;
+    private static float ShellFadeStart => .57f;
+    private static float FinalWidth => .30f;
+    private static float CoreWidth => .79f;
+    private static float CoreLength => .84f;
+    private static float HaloWidth => 4.1f;
+    private static float HaloStrength => .24f;
+    private static Color Halo => new(255, 97, 30, 0);
+    private static Color Shell => new(255, 149, 56, 195);
+    private static Color Coal => new(237, 67, 25, 180);
+    private static Color Core => new(255, 230, 183, 225);
+
+    private readonly record struct Spark(Vector2 Origin, Vector2 Velocity, float Birth, float Life,
+        float Drag, float Gravity, float Exposure, float Width, float Turn, float CoolingOffset)
+    {
+        public Vector2 At(float t) => Origin + Velocity * (Drag == 0f ? t : (1f - MathF.Exp(-Drag * t)) / Drag)
+            + new Vector2(0f, .5f * Gravity * t * t);
+    }
+
+    private readonly Spark[] sparks;
+
+    /// <summary>从起手算起，所有余星都已熄灭的第一个整数帧。</summary>
+    public int LifetimeTicks { get; }
+
+    /// <param name="origin">脱离刀光处的世界坐标。</param>
+    /// <param name="heading">喷射方向，弧度，向右为零，Y 向下。</param>
+    /// <param name="seed">该次命中的视觉种子。</param>
+    /// <param name="scale">正数，同时缩放飞行距离与粒径，不改变寿命。</param>
+    public StrikeSparks(Vector2 origin, float heading, int seed, float scale)
+    {
+        if (!float.IsFinite(scale) || scale <= 0f) throw new ArgumentOutOfRangeException(nameof(scale));
+        var random = new Random(seed);
+        float Signed() => 2f * random.NextSingle() - 1f;
+        static Vector2 Axis(float angle) => new(MathF.Cos(angle), MathF.Sin(angle));
+        static int Count(Family f) => f.Groups + Math.Clamp(f.Pairs, 0, f.Groups);
+        Vector2 normal = Axis(heading + MathHelper.PiOver2);
+        Family needles = Needles, chips = Chips, embers = Embers;
+        sparks = new Spark[Count(needles) + Count(chips) + Count(embers)];
+        int index = 0;
+        float end = 0f;
+
+        void Emit(Family f)
+        {
+            for (int i = 0; i < f.Groups; i++)
+            {
+                Vector2 source = origin + normal * (Signed() * SourceHalfWidth * scale);
+                float angle = heading + Signed() * f.Spread;
+                float start = random.NextSingle() * f.Delay;
+                int count = i < f.Pairs ? 2 : 1;
+                for (int j = 0; j < count; j++)
+                {
+                    float birth = start + j * PairDelay * random.NextSingle();
+                    float size = (j == 0 ? 1f : PairSize) * (1f + Signed() * SizeVariation);
+                    float speed = f.Speed * (1f + Signed() * SpeedVariation);
+                    Vector2 dir = Axis(angle + (j == 0 ? 0f : Signed() * PairAngle));
+                    float life = f.Life * (1f + Signed() * LifeVariation);
+                    sparks[index++] = new(source, dir * (speed * scale), birth, life, f.Drag,
+                        f.Gravity * scale, f.Exposure * size, f.Width * size * scale, f.Turn, Signed() * HeatVariation);
+                    end = MathF.Max(end, birth + life);
+                }
+            }
+        }
+
+        Emit(needles);
+        Emit(chips);
+        Emit(embers);
+        LifetimeTicks = (int)MathF.Ceiling(end);
+    }
+
+    /// <summary>在已开启的 AlphaBlend / LinearClamp 批次中绘制。ageTicks 为本次命中后的游戏帧，可带小数。</summary>
+    public void Draw(SpriteBatch batch, Texture2D atlas, Vector2 screenPosition, float ageTicks) =>
+        Draw(batch, atlas, screenPosition, ageTicks, true);
+
+    // 历史离线研究没有后处理，保留其原始外晕；实时页只提交橙壳和白芯。
+    public void Draw(SpriteBatch batch, Texture2D atlas, Vector2 screenPosition, float ageTicks, bool localGlow)
+    {
+        int h = atlas.Height / 2;
+        Rectangle body = new(0, 0, atlas.Width, h), glow = new(0, h, atlas.Width, h);
+        Vector2 pivot = new(atlas.Width * .5f, h * .5f);
+        foreach (ref readonly Spark s in sparks.AsSpan())
+        {
+            float age = ageTicks - s.Birth;
+            if (age <= 0f || age >= s.Life) continue;
+            float u = age / s.Life;
+            // 短片翻到侧面：宽度先收，留下细长的橙边，不把两个轴一起缩成点。
+            float turn = s.Turn * (2f * u - 1f);
+            Vector2 head = s.At(age), tail = s.At(MathF.Max(0f, age - s.Exposure * (1f + turn)));
+            Vector2 delta = head - tail;
+            Vector2 center = (head + tail) * .5f - screenPosition;
+            float angle = MathF.Atan2(delta.Y, delta.X);
+            float length = delta.Length();
+            float width = MathF.Min(length, s.Width * (1f - turn) * MathHelper.Lerp(1f, FinalWidth, u * u));
+            float heat = 1f - MathHelper.SmoothStep(0f, 1f, (u + s.CoolingOffset - CoreFadeStart) / (CoreFadeEnd - CoreFadeStart));
+            float fade = 1f - MathHelper.SmoothStep(0f, 1f, (u - ShellFadeStart) / (1f - ShellFadeStart));
+            Vector2 size = new(length / atlas.Width, width / h);
+            if (localGlow)
+                batch.Draw(atlas, center, glow, Halo * (HaloStrength * fade), angle, pivot,
+                    new Vector2((length + width * HaloWidth) / atlas.Width, size.Y * HaloWidth), SpriteEffects.None, 0f);
+            batch.Draw(atlas, center, body, Color.Lerp(Coal, Shell, heat) * fade, angle, pivot, size, SpriteEffects.None, 0f);
+            if (heat > 0f)
+                batch.Draw(atlas, center, body, Core * (heat * fade), angle, pivot,
+                    size * new Vector2(CoreLength, CoreWidth), SpriteEffects.None, 0f);
+        }
+    }
+}

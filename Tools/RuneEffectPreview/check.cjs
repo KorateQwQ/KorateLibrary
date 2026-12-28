@@ -480,6 +480,98 @@ async function verifyFrames(browser) {
   console.log('完整解码',total,'页');
   await page.close();
 }
+// 深色 1× 的固定截段。只对本场景固定种子断言，不要求所有光束每帧都开新缺口。
+async function checkCrownRelease(page,wait) {
+  async function select(name) {
+    await page.getByRole('button',{name,exact:true}).click();
+    await wait(0);
+    await page.evaluate(()=>{setView(1);setBackground('深色');});
+  }
+  async function sample(t,rect) {
+    await page.evaluate(t=>seek(t),t);
+    await page.waitForFunction(t=>previousFrame==='prismCrown/group/'+t,t);
+    return page.evaluate(rect=>{
+      const {data,width,height}=ctx.getImageData(...rect);
+      let columns=0,pixels=0,violet=0,mask='';
+      for (let x=0;x<width;x++) {
+        let peak=0,span=0,purple=false;
+        for (let y=0;y<height;y++) {
+          const i=(y*width+x)*4,blue=data[i+2];
+          peak=Math.max(peak,blue);
+          if (blue>70) span++;
+          if (data[i]>data[i+1]+20 && blue>data[i+1]+30) purple=true;
+        }
+        mask+=peak>100?'1':'0';
+        if (peak>100) { columns++; pixels+=span; }
+        if (purple) violet++;
+      }
+      return {columns,thickness:columns?pixels/columns:0,violet,mask};
+    },rect);
+  }
+  await select('单挂');
+  const strip=await page.evaluateHandle(()=>Object.assign(document.createElement('canvas'),{width:900,height:600}));
+  const solo=[];
+  for (const [i,t] of [129,130,131,132,135,138].entries()) {
+    solo.push(await sample(t,[1450,630,440,182]));
+    await page.evaluate(({strip,i,t})=>{
+      const brush=strip.getContext('2d'),x=i%2*450,y=Math.floor(i/2)*200;
+      brush.fillStyle='#191a24';brush.fillRect(x,y,450,200);
+      brush.drawImage(canvas,1450,630,440,182,x+5,y+9,440,182);
+      brush.font='16px monospace';brush.fillStyle='#c2d7e8';brush.fillText('F'+t,x+12,y+180);
+    },{strip,i,t});
+  }
+  const png=await strip.evaluate(c=>c.toDataURL());
+  fs.writeFileSync(path.join(output,'crown-release.png'),Buffer.from(png.split(',')[1],'base64'));
+  await strip.dispose();
+  assert.ok(solo[1].thickness<solo[0].thickness,'单挂断光首帧不应重新变宽');
+  assert.ok(solo[0].columns===440 && solo[5].columns>0 &&
+    solo.slice(1).every((frame,i)=>frame.columns<solo[i].columns),'单挂应在收细时开始消融');
+  const runs=solo[1].mask.match(/1+/g)??[];
+  assert.ok(runs.some(s=>s.length>100) && runs.slice(1,-1).some(s=>s.length>=4 && s.length<40),
+    'F130 应同时保有长亮段和两处缺口之间的短芒');
+  await select('折光');
+  const pair=[];
+  for (const t of [278,279,282]) pair.push(await sample(t,[1060,547,90,19]));
+  assert.ok(pair[1].thickness<pair[0].thickness && pair[2].columns<pair[1].columns && pair[2].columns>0,
+    '双门主束应直接收细并露出缺口，不换成更宽的残线');
+  await select('折射');
+  const fan=[];
+  // 群怪追瞄后，F603 紫束在 y=494–525。只取最后照射的光路，避免把上方粉束算进去。
+  for (const t of [603,604,607,619]) fan.push(await sample(t,[1390,480,490,60]));
+  assert.ok(fan[0].violet>450 && fan[1].violet>200 && fan[1].violet<fan[0].violet &&
+    fan[2].violet>0 && fan[2].violet<fan[1].violet && !fan[3].columns,'折射紫束应原色消融并清空');
+  console.log('虹冕消融：单挂亮列',solo.map(s=>s.columns),'双门厚度',pair.map(s=>s.thickness.toFixed(2)),
+    '折射紫色列',fan.map(s=>s.violet));
+}
+
+async function checkCrownEject(page,wait) {
+  await page.getByRole('button',{name:'串联',exact:true}).click();
+  await wait(0);
+  await page.evaluate(()=>{setView(1);setBackground('深色');});
+  // 固定种子下左门右上方的一根长芒。沿飞行方向取窄带，避开冲击环和相邻粒子。
+  const trace=[];
+  for (const t of [1130,1131,1132,1133]) {
+    await page.evaluate(t=>seek(t),t);
+    await page.waitForFunction(t=>previousFrame==='prismCrown/group/'+t,t);
+    trace.push(await page.evaluate(()=>{
+      const {data,width,height}=ctx.getImageData(1020,405,90,91);
+      const rows=[];
+      for (let y=0;y<height;y++) {
+        const x=Math.round(46+(45-y)*.62);
+        for (let dx=-2;dx<=2;dx++) {
+          if (data[(y*width+x+dx)*4+2]>85) {rows.push(y);break;}
+        }
+      }
+      return {tip:rows[0],length:rows.length};
+    }));
+  }
+  const steps=trace.slice(1).map((p,i)=>trace[i].tip-p.tip);
+  assert.ok(trace[0].length>32 && trace.at(-1).length>0 && steps.every((v,i)=>
+    v>0 && (!i || v<steps[i-1]) && trace[i+1].length<trace[i].length),
+    '虹冕镜口应喷出细长亮痕，前尖继续向外减速，亮痕随之收短：'+JSON.stringify(trace));
+  console.log('虹冕镜口喷发：前尖纵向步长',steps,'亮痕覆盖行数',trace.map(p=>p.length));
+}
+
 async function checkFan(browser) {
   const page=await browser.newPage({viewport:{width:1920,height:1080},reducedMotion:'reduce'});
   const errors=[];
@@ -531,6 +623,8 @@ async function checkFan(browser) {
     assert.equal(await page.evaluate(()=>shot.name),name);
   }
   assert.ok(image===await page.evaluate(()=>canvas.toDataURL()),'折射回看不应改变镜面或流光相位');
+  await checkCrownRelease(page,wait);
+  await checkCrownEject(page,wait);
   // 暗底 1×，只取角色和背环上方。旧版在两个方向过肩时都会把远翼淡至全透明。
   await page.evaluate(()=>{setView(1);setBackground('深色');});
   for(const [name,first,x] of [['展翼',71,797],['串联',1264,683]]) {

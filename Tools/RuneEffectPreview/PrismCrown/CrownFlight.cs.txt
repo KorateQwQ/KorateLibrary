@@ -33,34 +33,6 @@ readonly record struct CrownFlight(V Center,V Velocity,float Lean,float Brake,fl
     public V Offset(V local) => new(local.X*Cos(Lean)-local.Y*Sin(Lean),local.X*Sin(Lean)+local.Y*Cos(Lean));
 }
 
-sealed partial class CrownScene
-{
-    // 预览从本帧向前取样，暂停、跨片段定位和倒放时不保留上一次绘制的状态。
-    CrownFlight FlightAt(int tick)
-    {
-        V At(int ago) => Pilot(Math.Max(0,tick-ago));
-        int span=CrownFlight.VelocityTicks,lag=CrownFlight.ResponseTicks;
-        V p=At(0);
-        return CrownFlight.Sample(p,(p-At(span))/span,(At(lag)-At(lag+span))/span);
-    }
-
-    void FlightHistory(int tick,Span<CrownFlight> trail,CrownFlight current)
-    {
-        trail[0]=current;
-        for (int i=1;i<trail.Length;i++) trail[i]=FlightAt(tick-i);
-    }
-
-    // 倒飞越快越收拢。转身后从新一侧重新累积，避免把相反朝向的收翼角度瞬间镜像过去。
-    float WingSide(int tick,ReadOnlySpan<CrownFlight> trail,float back)
-    {
-        if (!pursuit) return Side(tick);
-        int facing=Facing(tick);
-        float sum=0;
-        for (int i=0;i<CrownFlight.BankTicks && Facing(tick-i)==facing;i++) sum+=trail[i].Retreat(facing);
-        return Side(tick)*Min(back,sum/CrownFlight.BankTicks);
-    }
-}
-
 sealed partial class PrismLight
 {
     static float WakeStart => .42f;

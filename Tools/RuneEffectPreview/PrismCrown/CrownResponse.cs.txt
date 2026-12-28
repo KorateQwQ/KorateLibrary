@@ -100,17 +100,18 @@ readonly record struct CrownBeam(int Birth, bool Paired, V Source, V Axis, float
     public int Open => Paired ? ChargeTicks : 5;
     public int Fire => Birth+Open;
     public int Snap => Fire+(Paired ? 13 : 7);
-    // 光柱断尽后不再参与联动。余烬、光门各按自己的寿命消失。
-    public int Close => Snap+LightFracture.BreakTicks;
-    public int DustEnd => Close+LightFracture.DustTicks;
+    // 联动截止时间不由残光的可见时长决定。
+    static int LinkWindow => 9;
+    public int Close => Snap+LinkWindow;
+    public int SilkEnd => Snap+LightFracture.BeamTicks;
     public int GateEnd => Paired ? Close+CoastTicks : Close;
-    public int End => Math.Max(DustEnd,GateEnd);
+    public int End => Math.Max(SilkEnd,GateEnd);
     public float Radius => Paired ? 67 : 16;
     public float LensRadius => Paired ? 82 : 37;
     public V Sink => Source+Axis*Reach;
-    public float DistanceAt(int tick) => tick<Fire ? 0 : Paired ? Reach : Min(Reach,(tick-Fire+1)*PierceSpeed);
-    public float Strength(int tick) => tick<Fire ? 0 : (1-PrismLight.Ease(Fire+1,Snap,tick))*
-        (tick==Fire ? .82f : 1);
+    public float DistanceAt(float tick) => tick<Fire ? 0 : Paired ? Reach : Min(Reach,(tick-Fire+1)*PierceSpeed);
+    public float Strength(float tick) => tick<Fire ? 0 : (1-PrismLight.Ease(Fire+1,Snap,tick))*
+        (tick<Fire+1 ? MathHelper.Lerp(.82f,1,tick-Fire) : 1);
     public float Aperture(int tick) => Paired
         ? PrismLight.Ease(Birth,Birth+GateRise,tick)*MathHelper.Lerp(1,SpentOpacity,PrismLight.Ease(Snap-2,Close,tick))*
           (1-PrismLight.Ease(Close,GateEnd,tick))

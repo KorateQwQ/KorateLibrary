@@ -15,7 +15,7 @@ sealed partial class CrownScene
     static int DodgeAt => RefractionFan.Wide+14;
     static int DodgeTicks => 8;
     static V FanMotion(int t) => FanTravel*new V(Sin(Tau*t/FanGlide),Sin(Tau*t/FanLength));
-    // 从开门起按拍重放限速追瞄。断光时保存整束光的方向，供拆断和余烬绘制。
+    // 从开门起按拍重放限速追瞄。停供后只让镜面继续跟随，残光取最后一拍的光路。
     RefractionFan[] FanHistory(int age)
     {
         var history=new RefractionFan[Math.Max(age,0)+1];
@@ -58,7 +58,7 @@ sealed partial class CrownScene
 
     void DrawFan(RefractionFan[] history,int age)
     {
-        light.Refract(history[^1],history[Math.Min(age,RefractionFan.Cut)],age);
+        light.Refract(history[^1],history[RefractionFan.BeamPose(age)],age);
         for (int i=0;i<TargetCount;i++)
         for (int back=0;back<PrismLight.ContactTicks;back++)
             if (Swept(history,age-back,i,out V p) && !Swept(history,age-back-1,i,out _))

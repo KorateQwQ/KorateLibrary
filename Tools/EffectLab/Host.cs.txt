@@ -1,0 +1,196 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net;
+using System.Net.WebSockets;
+using System.Runtime.InteropServices;
+using KL.Drawing;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Xna.Framework.Content;
+using SDL2;
+
+using var game = new Lab(args[0], args[1], args[2]);
+game.RunOneFrame();
+if (!game.Completed) throw new InvalidOperationException("FNA 未启动。");
+
+sealed class Lab : Game
+{
+    private readonly string root, work, revision;
+    private const int Port = 53175;
+    private static string Address => $"http://127.0.0.1:{Port}";
+    private static int Capacity => Scene.Width * Scene.Height;
+    private readonly record struct Job(Frame Frame, byte[] Packet, TaskCompletionSource<int> Done);
+    private readonly BlockingCollection<Job> jobs = new();
+    private int clients;
+    public bool Completed { get; private set; }
+
+    public Lab(string root, string work, string revision)
+    {
+        this.root = root;
+        this.work = work;
+        this.revision = revision;
+        _ = new GraphicsDeviceManager(this) { PreferredBackBufferWidth = Scene.Width, PreferredBackBufferHeight = Scene.Height,
+            GraphicsProfile = GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace = false };
+        IsFixedTimeStep = false;
+        SDL.SDL_HideWindow(Window.Handle);
+        Hidden();
+    }
+
+    private void Hidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException($"离线窗口意外显示：{flags}");
+    }
+    protected override void LoadContent() => Hidden();
+
+    private WebApplication Server(Scene scene)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.SetMinimumLevel(LogLevel.Warning);
+        builder.WebHost.ConfigureKestrel(o => o.Listen(IPAddress.Loopback, Port));
+        var app = builder.Build();
+        app.Use(async (context, next) => {
+            if (context.Request.Host.Value != $"127.0.0.1:{Port}") { context.Response.StatusCode = 403; return; }
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["X-Frame-Options"] = "DENY";
+            await next(context);
+        });
+        app.UseWebSockets();
+        void Route(string url, string file, string mime) => app.MapGet(url, () => Results.File(Path.Combine(root, "Tools/EffectLab", file), mime));
+        Route("/", "index.html", "text/html; charset=utf-8");
+        Route("/lab.css", "lab.css", "text/css");
+        Route("/lab.js", "lab.js", "text/javascript");
+        var clips = scene.Clips;
+        app.MapGet("/info", () => Results.Json(new { name = "KL.EffectLab", revision, Scene.Width, Scene.Height,
+            clips, Scene.FollowTick, Scene.RepeatTick, Scene.Samples, scene.SwingCount, scene.ParticleCount,
+            impactColor = $"#{Scene.ImpactTint.R:x2}{Scene.ImpactTint.G:x2}{Scene.ImpactTint.B:x2}" }));
+        app.MapGet("/render", async (HttpContext context) => {
+            if (!context.WebSockets.IsWebSocketRequest || context.Request.Headers.Origin != Address)
+            { context.Response.StatusCode = 403; return; }
+            using var socket = await context.WebSockets.AcceptWebSocketAsync();
+            Interlocked.Increment(ref clients);
+            context.Response.OnCompleted(() => { Interlocked.Decrement(ref clients); return Task.CompletedTask; });
+            byte[] input = new byte[9], packet = new byte[Capacity * 5];
+            while (socket.State == WebSocketState.Open)
+            {
+                int size = 0;
+                ValueWebSocketReceiveResult message;
+                do {
+                    message = await socket.ReceiveAsync(input.AsMemory(size), context.RequestAborted);
+                    if (message.MessageType == WebSocketMessageType.Close)
+                    {
+                        if (socket.State == WebSocketState.CloseReceived)
+                            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+                        return;
+                    }
+                    size += message.Count;
+                } while (!message.EndOfMessage && size < input.Length);
+                int tick = input[0] | (input[1] << 8);
+                int study = input[2] & 3;
+                // 旧样例仍是 3 字节。打击粒子追加发射方式、观察方式、外色 RGB 和贴图选择。
+                bool impact = study == (int)Study.Impact;
+                if (size != (impact ? 9 : 3) || !message.EndOfMessage ||
+                    message.MessageType != WebSocketMessageType.Binary || input[2] > 7 ||
+                    (impact && (input[3] > (int)ImpactMode.Muzzle || input[4] > (int)ImpactDetail.Compare ||
+                        input[8] > (int)ImpactTexture.Original)) ||
+                    study >= clips.Length || tick < clips[study].First * Scene.Samples || tick > clips[study].Last * Scene.Samples)
+                {
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.InvalidPayloadData, "frame", CancellationToken.None);
+                    return;
+                }
+                var view = impact ? new ImpactView((ImpactMode)input[3], (ImpactDetail)input[4],
+                    new Color(input[5], input[6], input[7]), (ImpactTexture)input[8]) : default;
+                var frame = new Frame(tick, (Study)study, (input[2] & 4) != 0, view);
+                var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+                jobs.Add(new(frame, packet, done));
+                int used = await done.Task;
+                if (socket.State != WebSocketState.Open || context.RequestAborted.IsCancellationRequested) return;
+                await socket.SendAsync(packet.AsMemory(0, used), WebSocketMessageType.Binary, true, context.RequestAborted);
+            }
+        });
+        return app;
+    }
+
+    // 只传有光的横向区间。不能按 A 筛掉加色光；黑底 RGB 在网页以 screen 叠在独立背景上。
+    private static int Pack(ReadOnlySpan<uint> pixels, byte[] packet)
+    {
+        Span<uint> output = MemoryMarshal.Cast<byte, uint>(packet);
+        int used = 0;
+        for (int y = 0; y < Scene.Height; y++)
+        {
+            int offset = y * Scene.Width;
+            var row = pixels.Slice(offset, Scene.Width);
+            int a = row.IndexOfAnyExcept(0u);
+            if (a < 0) continue;
+            int count = row.LastIndexOfAnyExcept(0u) + 1 - a;
+            output[used++] = (uint)(offset + a);
+            output[used++] = (uint)count;
+            row.Slice(a, count).CopyTo(output[used..]);
+            used += count;
+        }
+        return used * 4;
+    }
+
+    protected override void Draw(GameTime gameTime)
+    {
+        Hidden();
+        Texture2D Load(string file)
+        {
+            using var stream = File.OpenRead(Path.Combine(root, "Tools", file));
+            return Texture2D.FromStream(GraphicsDevice, stream);
+        }
+        using var sparks = Load("EffectLab/Assets/Filament.png");
+        using var strike = Load("EffectLab/Assets/StrikeSparks.png");
+        using var impact = Load("EffectLab/Assets/ImpactSpikes.png");
+        using var streak = Load("EffectLab/Assets/ImpactStreaks.png");
+        using var materials = new ContentManager(Services, Path.Combine(root, "Tools/EffectLab/Assets"));
+        using var optics = Load("RuneEffectPreview/PrismCrown/Optics.png");
+        using var light = new PrismLight(optics);
+        using var batch = new SpriteBatch(GraphicsDevice);
+        using var bloom = new DrawSystem(this, batch, root);
+        using var surface = new RenderTarget2D(GraphicsDevice, Scene.Width, Scene.Height, false, SurfaceFormat.Color,
+            DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+        uint[] pixels = new uint[Capacity];
+        var scene = new Scene(light, sparks, strike, impact, streak, materials.Load<Effect>("ImpactSpikes"));
+        void Paint(Frame frame)
+        {
+            Hidden();
+            GraphicsDevice.SetRenderTarget(surface);
+            GraphicsDevice.Clear(Color.Transparent);
+            scene.Paint(batch, bloom, frame);
+            GraphicsDevice.SetRenderTarget(null);
+            surface.GetData(pixels);
+        }
+        Paint(new(Scene.Solo.Fire * Scene.Samples, Study.Line, true));
+        Paint(new(Scene.Samples, Study.Hit, true));
+        Paint(new(Scene.Samples, Study.Strike, true));
+        Paint(new(Scene.Samples, Study.Impact, true, new(ImpactMode.Hit, ImpactDetail.Compare, Scene.ImpactTint, ImpactTexture.Mix)));
+        string stop = Path.Combine(work, "stop");
+        File.Delete(stop);
+        var app = Server(scene);
+        app.StartAsync().GetAwaiter().GetResult();
+        Console.WriteLine(Address);
+        var idle = Stopwatch.StartNew();
+        while (!app.Lifetime.ApplicationStopping.IsCancellationRequested && !File.Exists(stop))
+        {
+            while (SDL.SDL_PollEvent(out _) != 0) { }
+            Hidden();
+            if (jobs.TryTake(out var job, 100))
+            {
+                Paint(job.Frame);
+                job.Done.SetResult(Pack(pixels, job.Packet));
+            }
+            if (Volatile.Read(ref clients) != 0) idle.Restart();
+            if (idle.Elapsed.TotalMinutes > 30) break;
+        }
+        jobs.CompleteAdding();
+        while (jobs.TryTake(out var pending)) pending.Done.SetCanceled();
+        app.StopAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+        app.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        Completed = true;
+    }
+}
