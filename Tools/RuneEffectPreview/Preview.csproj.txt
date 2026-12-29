@@ -14,6 +14,7 @@
              Exclude="../../Tools/RuneEffectPreview/StarPatrol/Original/Host.cs.txt" />
     <Compile Include="../../Tools/RuneEffectPreview/StarPatrol/Pixel/*.cs.txt" />
     <Compile Include="../../Tools/RuneEffectPreview/PrismCrown/*.cs.txt" />
+    <Compile Include="../../Tools/EffectLab/ImpactSpikes.cs.txt" />
     <Compile Include="../../Tools/RuneEffectPreview/SwordCourt/*.cs.txt" />
     <Compile Include="../../Tools/RuneEffectPreview/Draco/*.cs.txt" />
     <Compile Include="Bloom.g.cs" />

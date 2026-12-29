@@ -1,12 +1,12 @@
 // 一次喷吐产生若干股速度不同的热流。保存离口瞬间的位置、朝向和部分惯性，后续只按年龄推进。
-readonly record struct FireSeed(V Mouth,V Axis,V Drift,float Power,int Tick)
+readonly record struct FireSeed(V Mouth,V Axis,V Drift,float Power,int Tick,int BurnTick)
 {
     public static int Life => 36;
     public static int Afterglow => 14;
     static float Speed => 23;
     static float Spread => .22f;
-    public static FireSeed From(DracoPose pose,V velocity,int tick) =>
-        new(pose.Mouth,pose.Breath.Axis,velocity*.42f,pose.Breath.Force,tick);
+    public static FireSeed From(DracoPose pose,V velocity,int tick,int burnTick) =>
+        new(pose.Mouth,pose.Breath.Axis,velocity*.42f,pose.Breath.Force,tick,burnTick);
     public V Normal => new(-Axis.Y,Axis.X);
     public V Center(float age) => Mouth+(Speed*Axis+Drift)*(age*(1-.22f*age/Life))-V.UnitY*(.041f*age*age);
     public float Radius(float age) => 6+age*(3.55f-.025f*age);

@@ -14,6 +14,7 @@ button{font:inherit;border:0;background:transparent;color:#b6c8d4;cursor:pointer
 footer{padding:14px 4px;color:#92a5b1;gap:25px;font-size:12px}kbd{font-family:var(--mono);border:1px solid var(--edge);padding:2px 6px;border-radius:4px;margin-right:4px}
 @media(max-width:660px){.brand{font-size:15px;gap:4px}.brand svg{width:28px}.topbar,.transport{padding:10px;gap:10px}.topbar{height:auto;flex-wrap:wrap}.layers{gap:9px;font-size:12px}.actions button{padding:4px}#fps,footer{display:none}#stage{height:52vw}.playrow{flex-wrap:wrap}#speeds{width:100%}#speeds button{flex:1}#markers button{font-size:11px}#clock{margin-left:auto}}
 nav.options button::before{content:'';width:7px;height:7px;margin-right:8px;border-radius:50%;background:var(--tint)}#hit{--tint:#70f3b2}#strike{--tint:#ffac59}#line{--tint:#6added}#impact{--tint:#ff6355}
+#swaySettings[hidden]{display:none}
 #impactSettings:not([hidden]){display:flex;align-items:center;gap:12px}
 #texture{font:inherit;font-size:13px;cursor:pointer;color:#cae1e9;background:#0d1218;border:1px solid var(--edge);border-radius:7px;height:35px;padding:0 7px}
 #impactSettings button{font:13px 'Segoe UI','Microsoft YaHei UI',sans-serif;padding:0 10px}

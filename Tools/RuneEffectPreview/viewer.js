@@ -74,12 +74,13 @@ function setView(value) {
   $('viewport').classList.toggle('draggable', zoom > 1);
   redraw();
 }
-// 4× 跟随实际显示帧，而非请求中的帧。拖动保留相对于飞行员的偏移。
+// 按实际显示帧取景，拖动保留相对于跟随点的偏移。部分片段为 2× 单独提供轨迹。
 function applyCamera(tick, track = camera.track?.[tick]) {
   const w = canvas.width, h = canvas.height;
+  const mid = zoom === 2 && shot && camera.midShot?.start === shot.start && camera.midShot.track[tick-shot.start];
   const target = zoom > 2 && track;
-  const dx = target ? target[0] - (shot?.x ?? effect.focusX ?? effect.width/2) : 0;
-  const dy = target ? target[1] - (shot?.y ?? effect.focusY ?? effect.height/2) : 0;
+  const dx = mid ? mid[0]-w/2 : target ? target[0] - (shot?.x ?? effect.focusX ?? effect.width/2) : 0;
+  const dy = mid ? mid[1]-h/2 : target ? target[1] - (shot?.y ?? effect.focusY ?? effect.height/2) : 0;
   const cx = Math.max(w/(2*zoom), Math.min(w-w/(2*zoom), x+dx));
   const cy = Math.max(h/(2*zoom), Math.min(h-h/(2*zoom), y+dy));
   x = cx-dx; y = cy-dy;

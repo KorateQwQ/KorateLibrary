@@ -161,4 +161,18 @@ quarters = sheet.resize((512, 384), Image.Resampling.LANCZOS)
 eighths = sheet.resize((256, 192), Image.Resampling.LANCZOS)
 sheet.paste(quarters, (800, 1120))
 sheet.paste(eighths, (1320, 1120))
+# EffectLab 的摇曳粒子已预乘。只取遮罩，和其余光学元件一同按直通色保存。
+with Image.open(Path(__file__).resolve().parents[2] / 'EffectLab/Assets/Filament.png') as filament:
+    assert filament.size == (192, 64)
+    mark = Image.new('RGBA', filament.size, 'white')
+    mark.putalpha(filament.getchannel('A'))
+    sheet.paste(mark, (1664, 640))
+# 单发残屑的彩晕。窄峰贴着白芯，宽峰向外缓慢衰减，边界透明。
+halo = Image.new('RGBA', (192, 128), 'white')
+for y in range(halo.height):
+    for x in range(halo.width):
+        u, v = (x+.5)*2/halo.width-1, (y+.5)*2/halo.height-1
+        alpha = .68*exp(-11*u*u-54*v*v) + .32*exp(-6*(u*u+v*v))
+        halo.putpixel((x, y), (255, 255, 255, round(255*alpha)))
+sheet.paste(halo, (1664, 720))
 sheet.save(Path(__file__).with_name('Optics.png'), optimize=True)

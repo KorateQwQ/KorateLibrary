@@ -9,6 +9,9 @@ sealed partial class DracoInk
     {
         batch.Draw(atlas,point,Glow,Add(color,power),Angle(direction),new V(28),new V(length,width)/28,SpriteEffects.None,0);
     }
+    static float IgnitionSize => 29;
+    static float IgnitionLight => .68f;
+    static float JetFlashShare => .20f;
     public void Kindle(DracoPose pose,int age)
     {
         var a=pose.Breath;
@@ -40,31 +43,10 @@ sealed partial class DracoInk
         mouth+=a.Axis*(9+5*a.Jaw);
         Halo(mouth,42+21*a.Kick,Sky,.42f*a.Inhale+.21f*a.Force);
         Halo(mouth,16,Amber,.31f*a.Jaw);
-        Flash(mouth,6+11*a.Inhale+29*a.Kick,Silk,.44f*a.Inhale+.68f*a.Kick);
+        // 起喷后由白芯尖刺承担亮峰，收小原来的十字闪光，露出上下颌。
+        float flash=a.Kick*MathHelper.Lerp(1,JetFlashShare,Min(1,a.Force));
+        Flash(mouth,6+11*a.Inhale+IgnitionSize*flash,Silk,.44f*a.Inhale+IgnitionLight*flash);
     }
-    public void Cinders(ReadOnlySpan<FireSeed> jets,V view)
-    {
-        for(int age=0;age<jets.Length;age++) {
-            var j=jets[age];
-            if(j.Power<=0) continue;
-            for(int k=0;k<6;k++) {
-                int id=64*j.Tick+7*k;
-                float u=age/(19+Random01(id)*30);
-                if(u>=1) continue;
-                float turn=Random01(id+1)*2-1;
-                float speed=Random01(id+2)*12+15;
-                V v=j.Axis*speed+j.Normal*(turn*speed*.37f)+j.Drift;
-                V p=j.Mouth-view+v*(age*(1-.4f*u))-V.UnitY*(age*u*3.1f);
-                float glow=j.Power*Sin(PI*Pow(u,.74f));
-                C color=k%3==0 ? Silk : k%3==1 ? Sky : Amber;
-                float size=Random01(id+3);
-                Streak(p,v,(6+size*18)*(1-u),2+size*2,color,glow);
-                if(size>.9f) Flash(p,4+5*size,color,glow*.76f);
-                else DotWorld(p,color,glow);
-            }
-        }
-    }
-    void DotWorld(V p,C color,float power) => batch.Draw(atlas,Snap(p),Pixel,Add(color,power),0,V.Zero,2,SpriteEffects.None,0);
     public void Scorch(V p,int age,int seed)
     {
         float u=age/18f;

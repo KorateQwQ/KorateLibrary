@@ -12,7 +12,7 @@ enum ImpactMode { Hit, Lightning, Muzzle }
 enum ImpactDetail { Group, Single, Compare }
 enum ImpactTexture { Mix, Fork08, Blade08, Flame08, Crown520, Original }
 readonly record struct ImpactView(ImpactMode Mode, ImpactDetail Detail, Color Tint, ImpactTexture Texture);
-readonly record struct Frame(int Tick, Study Study, bool Bloom, ImpactView Impact = default);
+readonly record struct Frame(int Tick, Study Study, bool Bloom, ImpactView Impact = default, bool Flame = false);
 readonly record struct Clip(int First, int Last, int Rate);
 
 sealed class Scene
@@ -24,12 +24,25 @@ sealed class Scene
     public static CrownBeam Solo => CrownBeam.Pierce(118, new(838.52344f,490.2343f), new(1177.3508f,551.2102f));
     private static Matrix Camera => Matrix.CreateTranslation(-864,-320,0);
     private static int BeamRate => 60;
-    private static int HitRate => 150;
+    private static int HitRate => 60;
     private static int HitEnd => 122;
     private static Vector2 Contact => new(Width*.5f, Height*.54f);
-    private static float FanHeading => -.27f;
-    private static float FanSpread => 1.09f;
-    private static float VerticalScale => .72f;
+    private static float HitGlide => 1.5f;
+    private static float HitVerticalScale => .72f;
+    private static float HitFadeIn => 2f;
+    private static Vector2 FlameOrigin => new(Width * .46f, Height * .62f);
+    private static Vector2 FlameSpread => new(96f, 22f);
+    // 网页播放包含末帧的第一个细分步，跨界时沿用上一轮尚未熄灭的余烬。
+    private static float FlamePeriod => HitEnd + 1f / Samples;
+    private static float FlameMinLife => 76f;
+    private static float FlameFadeIn => 10f;
+    private static float FlameBlendFrames => 9f;
+    private static float FlameStreakShare => .38f;
+    private static float FlameStreakLength => 17f;
+    private static float FlameStreakWidth => 2.15f;
+    private static float FlameDotSize => 5.6f;
+    private static float FlameCoreScale => .67f;
+    private static Vector2 FlameDirection => Vector2.Normalize(new Vector2(Wind, -Rise));
     private static float JetDelay => 3f;
     private static float MoteDelay => 9f;
     private static int StrikeRate => 60;
@@ -64,30 +77,38 @@ sealed class Scene
     private static int SparkCount => 82;
     private static float StreakGain => 1.25f;
     private static float SparkWidth => 1.18f;
-    private static float Sway => .96f;
-    private static float Rise => .48f;
-    private static float AirSpeed => 2.55f;
-    private static float Drag => .121f;
-    private static float TurnFrames => 12f;
-    private static float Exposure => 2.35f;
-    private static float TurnResponse => .36f;
-    private static float GustGain => .38f;
-    private static float CurveBias => .95f;
-    private static float SparkFade => .57f;
-    private static float FlickerSpeed => .46f;
+    private static float Drag => .175f;
+    private static float LiftFrames => 14f;
+    private static float Rise => 1.7f;
+    private static float LiftVariation => .22f;
+    private static float Wind => .92f;
+    private static float Gust => .55f;
+    private static float GustFrames => 96f;
+    private static float Sway => 1.18f;
+    private static float TurnFrames => 108f;
+    private static float Exposure => 1.85f;
+    private static float EmberAspect => 1.1f;
+    private static float SparkFade => .66f;
+    private static float FlickerSpeed => .105f;
     private static Color Hot => new(177,245,186,0);
     private static Color SparkTint(int index) => (index % 7) switch {
         0 or 1 => new(178,255,72,0), 2 => new(255,222,106,0), 3 => new(62,249,255,0),
         4 => new(134,255,113,0), _ => new(50,255,165,0) };
-    private static (float Speed, float Size, float Life) Fine => (9f, 1.1f, 66f);
-    private static (float Speed, float Size, float Life) Jet => (30f, 4.4f, 38f);
-    private static (float Speed, float Size, float Life) Mote => (17f, 2.85f, 52f);
+    private static (float Reach, float Size, float Life) Fine => (84f, 1.65f, 66f);
+    private static (float Reach, float Size, float Life) Jet => (274f, 4.4f, 38f);
+    private static (float Reach, float Size, float Life) Mote => (158f, 2.85f, 52f);
     private static float LifeRange => 45f;
     private static float Smooth(float a, float b, float t) => MathHelper.SmoothStep(0, 1, (t-a)/(b-a));
     private readonly Texture2D atlas, strikeAtlas, impactAtlas, streakAtlas;
     private readonly Effect impactEffect;
     private readonly PrismLight light;
-    private readonly Spark[] sparks;
+    private readonly Spark[] sparks = CreateSparks(false), embers = CreateSparks(true);
+
+    private static Spark[] CreateSparks(bool flame)
+    {
+        Random rng = new(Seed);
+        return Enumerable.Range(0, SparkCount).Select(i => new Spark(i, rng, flame)).ToArray();
+    }
 
     public Scene(PrismLight light, Texture2D atlas, Texture2D strikeAtlas, Texture2D impactAtlas,
         Texture2D streakAtlas, Effect impactEffect)
@@ -98,66 +119,75 @@ sealed class Scene
         this.impactAtlas = impactAtlas;
         this.streakAtlas = streakAtlas;
         this.impactEffect = impactEffect;
-        Random rng = new(Seed);
-        sparks = new Spark[SparkCount];
-        for (int i = 0; i < sparks.Length; i++) sparks[i] = new Spark(Contact, i, rng);
     }
 
-    // 在速度方向上施加持续变化的侧风，积分一次得到轨迹。每颗火星单独转弯，
-    // 从命中位置飞离后仍有惯性；不直接在直线位置上叠一组匀速正弦位移。
+    // 只在出生时抽取个体差异。按年龄解析求位移，暂停、倒放和调风速时不依赖历史帧。
     private sealed class Spark
     {
-        private readonly Vector2[] history;
-        private readonly float birth, life, size, exposure, phase;
+        private readonly bool flame;
+        private readonly Vector2 axis, sourceOffset;
+        private readonly float delay, variant;
+        private readonly float buoyancy, swayScale, periodScale, windScale;
+        private readonly float extraLife, sizeScale, exposureScale, phase;
         private readonly int index;
-        public Spark(Vector2 contact, int id, Random rng)
+        private Vector2 Origin => flame ? FlameOrigin + sourceOffset * FlameSpread : Contact;
+        private float Birth => flame ? (index + delay) * FlamePeriod / SparkCount : delay * (index % 6 == 1 ? JetDelay : MoteDelay);
+        private (float Reach, float Size, float Life) Family => index % 3 == 0 ? Fine : index % 6 == 1 ? Jet : Mote;
+        private float Life => flame ? Min(FlamePeriod, FlameMinLife + LifeRange * extraLife)
+            : Min(HitEnd - Birth - 1, Family.Life + LifeRange * extraLife);
+        public Spark(int id, Random rng, bool flame)
         {
             float R() => rng.NextSingle();
-            float Signed() => 2*R()-1;
             index = id;
-            bool jet = id % 6 == 1;
-            var family = id % 3 == 0 ? Fine : jet ? Jet : Mote;
-            // 一次敌人受击：同一接触点，前向喷射、反向回弹和少量偏轴细屑。
-            float axis = FanHeading + (R() < .39f ? MathF.PI : 0);
-            birth = R() * (jet ? JetDelay : MoteDelay);
-            life = MathF.Min(HitEnd - birth - 1, family.Life + LifeRange * R());
-            size = family.Size * (.74f + R() * .65f);
-            exposure = Exposure * (.55f + R());
+            this.flame = flame;
+            float offset = 2 * R() - 1;
+            delay = R();
+            extraLife = R();
+            sizeScale = .74f + R() * .65f;
+            exposureScale = .55f + R();
             phase = R() * MathHelper.TwoPi;
-            float angle = id % 3 == 0 ? R()*MathHelper.TwoPi : axis + Signed()*FanSpread;
-            float speed = family.Speed * (.5f + R());
-            float drift = AirSpeed * (.29f + R());
-            float amplitude = Sway * (.48f + .78f * R());
-            float interval = TurnFrames * (.65f + .8f * R());
-            float turn = Signed() * CurveBias;
-            history = new Vector2[(int)MathF.Ceiling(life * Samples) + 1];
-            history[0] = contact;
-            float heading = angle;
-            for (int i = 1; i < history.Length; i++)
-            {
-                float t = (i-.5f) / Samples, f = t / interval;
-                float wave = MathF.Sin(phase + 2.75f*f + .67f * MathF.Sin(1.37f*f+phase));
-                float gust = GustGain * MathF.Sin(phase*3 + 4.3f*f);
-                float aim = angle + turn * Smooth(4, 38, t) + amplitude * (wave + gust) * Smooth(0, 12, t);
-                heading += (aim-heading) * (TurnResponse/Samples);
-                float v = speed * MathF.Exp(-Drag*t) + drift * (.91f+.23f*MathF.Sin(f*1.93f+phase));
-                Vector2 velocity = new(v*MathF.Cos(heading), VerticalScale*v*MathF.Sin(heading)-Rise*Smooth(0,18,t));
-                history[i] = history[i-1] + velocity / Samples;
-            }
+            float sample = R();
+            sourceOffset = new(offset, 2 * sample - 1);
+            float angle = sample * Tau;
+            axis = new(Cos(angle), Sin(angle));
+            variant = R();
+            buoyancy = .65f + .7f * R();
+            swayScale = .55f + .7f * R();
+            periodScale = .8f + .5f * R();
+            windScale = .7f + .6f * R();
         }
 
         private Vector2 At(float age)
         {
-            float p = Math.Clamp(age * Samples, 0, history.Length-1);
-            int i = Math.Min((int)p, history.Length-2);
-            return Vector2.Lerp(history[i], history[i+1], p-i);
+            if (age <= 0) return Origin;
+            // 漂移速度从零渐增，flow 是速度比例 1-exp(-t/L) 的积分。
+            float flow = age - LiftFrames * (1 - Exp(-age / LiftFrames));
+            // 余烬先随暖流一起升起，再逐渐显出各自的侧摆和浮速差异。两段时间之和仍为 flow。
+            float shared = flame ? FlameBlendFrames * (1 - Exp(-flow / FlameBlendFrames)) : 0;
+            flow -= shared;
+            float turnRate = Tau / (TurnFrames * periodScale);
+            float turn = phase + turnRate * flow;
+            float sway = Sway * swayScale * (Cos(phase) - Cos(turn)) / turnRate;
+            float travel = buoyancy * (flow + LiftVariation * (Sin(turn) - Sin(phase)) / turnRate);
+            if (flame)
+            {
+                float gustRate = Tau / GustFrames;
+                float breeze = Wind * flow + Gust * (1 - Cos(gustRate * flow)) / gustRate;
+                return Origin + new Vector2(Wind * shared + windScale * breeze + sway, -Rise * (shared + travel));
+            }
+
+            // 打击只在各自的出射方向上保留惯性。侧摆垂直于该方向，向下飞的粒子也不会被托回去。
+            float launch = Family.Reach * (.5f + variant) * (1 - Exp(-Drag * age));
+            Vector2 normal = new(-axis.Y, axis.X);
+            float reach = launch * MathHelper.Lerp(1, HitVerticalScale, axis.Y * axis.Y);
+            return Origin + axis * (reach + HitGlide * travel) + normal * sway;
         }
 
-        // 看质心轨迹而非贴图角度。连续两次转向的曲率必须异号，且排除亚像素抖动。
+        // 忽略亚像素抖动，统计短时间内多次明显反向弯折的轨迹。
         public bool Swings()
         {
             int previous = 0, reversals = 0;
-            for (int t = 10; t < life * .86f; t += 3)
+            for (int t = 10; t < Life * .86f; t += 3)
             {
                 Vector2 a = At(t-5)-At(t-10), b = At(t)-At(t-5);
                 if (a.LengthSquared() < 4 || b.LengthSquared() < 4) continue;
@@ -170,18 +200,58 @@ sealed class Scene
             return reversals >= 2;
         }
 
+        public float FirstFiveFrames => Vector2.Distance(At(5), Origin);
+
+        // StrikeSparks 上半是两端收尖的细芒，下半是柔边光点。形态由出生种子确定，
+        // 长轴沿最近位移转动，长度不依赖初速，避免慢飘时所有粒子都缩成粗亮块。
+        private void DrawFlame(SpriteBatch batch, Texture2D sheet, Vector2 center, float angle, float light, float flutter)
+        {
+            bool streak = variant < FlameStreakShare;
+            int h = sheet.Height / 2;
+            Rectangle mask = new(0, streak ? 0 : h, sheet.Width, h);
+            Vector2 pivot = new(sheet.Width * .5f, h * .5f);
+            float size = sizeScale * (.62f + .38f * light);
+            Vector2 extent = streak
+                ? new(FlameStreakLength * size * flutter, FlameStreakWidth)
+                : new(FlameDotSize * size);
+            Vector2 scale = extent / new Vector2(sheet.Width, h);
+            float rotation = streak ? angle : 0;
+            batch.Draw(sheet, center, mask, SparkTint(index) * light, rotation, pivot, scale, SpriteEffects.None, 0);
+            batch.Draw(sheet, center, mask, Hot * (light * flutter), rotation, pivot, scale * FlameCoreScale, SpriteEffects.None, 0);
+        }
+
+        // 比较起步和后续的实际位移，防止打击轻屑被同一股风带走，或火焰先向四周炸开。
+        public bool KeepsDirection()
+        {
+            Vector2 initial = Vector2.Normalize(At(1) - Origin);
+            if (flame && (initial.X <= 0 || initial.Y >= 0 || Vector2.Dot(initial, FlameDirection) < .999f))
+                return false;
+            for (int t = 30; t < Life * .9f; t += 4)
+            {
+                Vector2 delta = At(t) - At(t-4);
+                if (Vector2.Dot(initial, delta) <= 0) return false;
+            }
+            return true;
+        }
+
         public void Draw(SpriteBatch batch, Texture2D atlas, float t)
         {
-            float age = t - birth;
+            float age = t - Birth, life = Life;
+            if (flame && age < 0) age += FlamePeriod;
             if (age <= 0 || age >= life) return;
-            Vector2 head = At(age), tail = At(age-exposure), delta = head-tail;
+            Vector2 head = At(age), tail = At(age - Exposure * exposureScale), delta = head-tail;
             float angle = MathF.Atan2(delta.Y, delta.X);
-            Color hue = SparkTint(index);
-            float light = Smooth(0, 2, age) * (1f-Smooth(SparkFade, 1f, age/life));
+            float light = Smooth(0, flame ? FlameFadeIn : HitFadeIn, age) * (1f-Smooth(SparkFade, 1f, age/life));
             float flutter = .81f + .19f * MathF.Sin(phase + age*FlickerSpeed);
-            float width = SparkWidth * size * (.62f+.38f*light) * flutter;
-            float length = width * 1.55f + delta.Length() * StreakGain;
             Vector2 center = (head + tail)*.5f;
+            if (flame)
+            {
+                DrawFlame(batch, atlas, center, angle, light, flutter);
+                return;
+            }
+            Color hue = SparkTint(index);
+            float width = SparkWidth * Family.Size * sizeScale * (.62f+.38f*light) * flutter;
+            float length = width * EmberAspect + delta.Length() * StreakGain;
             int w = atlas.Width, h = atlas.Height;
             void Mark(float x, float y, Color color) => batch.Draw(atlas, center,
                 null, color, angle, new Vector2(w,h)*.5f,
@@ -232,7 +302,10 @@ sealed class Scene
             batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
                 DepthStencilState.None, RasterizerState.CullNone);
             if (frame.Study == Study.Hit)
-                foreach (var spark in sparks) spark.Draw(batch, atlas, time);
+            {
+                var sheet = frame.Flame ? strikeAtlas : atlas;
+                foreach (var spark in frame.Flame ? embers : sparks) spark.Draw(batch, sheet, time);
+            }
             else
             {
                 primary.Draw(batch, strikeAtlas, Vector2.Zero, time, localGlow:false);
@@ -250,5 +323,9 @@ sealed class Scene
         if (compare) DrawImpact(true);
     }
     public int SwingCount => sparks.Count(s=>s.Swings());
+    public int ForwardCount => sparks.Count(s=>s.KeepsDirection());
+    public int FlameForwardCount => embers.Count(s=>s.KeepsDirection());
+    public int FlameSwingCount => embers.Count(s=>s.Swings());
+    public float FlameMaxStartDistance => embers.Max(s=>s.FirstFiveFrames);
     public int ParticleCount => sparks.Length;
 }

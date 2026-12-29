@@ -4,7 +4,7 @@ using static KL.Drawing.LayerDrawRequestSystem;
 using static PrismLight;
 
 // 仅在此处模拟武器、换装和敌群运动。所有位置均是 1× 世界坐标，缩放交给预览镜头。
-sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bloom, PrismLight light, ContentManager content, bool pursuit)
+sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bloom, PrismLight light, MuzzleImpact muzzle, ContentManager content, bool pursuit)
 {
     public static int Width => Stage.Width*2;
     public static int Height => Stage.Height*2;
@@ -53,10 +53,20 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
         Snow+75,SnowBurst-1,SnowBurst+10,SnowBurst+22,SnowBurst+34,SnowBurst+46,SnowBurst+56,SnowBurst+62,FirstPair,Both+95,Both+138,
         LinkedBurst-1,LinkedBurst+19,LinkedBurst+33,LinkedBurst+51,LinkedBurst+64,LinkedBurst+88,LinkedBurst+105,Retreat,Length-1];
     public string TargetId => pursuit ? "fishron" : "group";
+    // 折光片段的 2× 取景只跟双门。停供后逐渐交回追靶，保留原来的世界坐标。
+    float[] GateFocus(int tick)
+    {
+        V center=Enemy(tick,0);
+        if (Response(tick).LatestPair is {} beam)
+            center=V.Lerp((beam.Source+beam.Sink)*.5f,center,Ease(beam.Snap,beam.GateEnd,tick));
+        V focus=center-View(tick);
+        return [focus.X,focus.Y];
+    }
     object EnemyOption => new {
         id=TargetId,name=pursuit ? "猪鲨" : "群怪",
         scroll=pursuit ? Enumerable.Range(0,Length).Select(Scroll) : null,
-        track=pursuit ? Enumerable.Range(0,Length).Select(Track) : null
+        track=pursuit ? Enumerable.Range(0,Length).Select(Track) : null,
+        midShot=new {start=Lens,track=Enumerable.Range(Lens,FanAt-Lens).Select(GateFocus)}
     };
     public static object Catalog(CrownScene[] scenes) => new {
         id="prismCrown",title="虹冕",group="棱彩",icon="棱彩铭牌",targets=true,
@@ -65,7 +75,8 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
         enemies=scenes.Select(scene=>scene.EnemyOption),
         shots=new[] {
             new {name="展翼",start=0,end=Solo,x=Start.X,y=Hover.Y},
-            new {name="单挂",start=Solo,end=Lens,x=Hover.X,y=Hover.Y-44},
+            // 单挂回放多留到第一次暴击前，第三发断开的粒子可以完整散开。
+            new {name="单挂",start=Solo,end=FirstCrit,x=Hover.X,y=Hover.Y-44},
             new {name="折光",start=Lens,end=FanAt,x=Aim.X-58,y=Aim.Y},
             new {name="折射",start=FanAt,end=Snow,x=FanFocus.X,y=FanFocus.Y},
             new {name="雪崩",start=Snow,end=Both,x=Hover.X+110,y=Hover.Y-46},
@@ -288,6 +299,9 @@ sealed partial class CrownScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawS
                     foreach (var hit in Crossings(beam,tick)) light.Contact(hit.Point,beam.Axis,hit.Age);
             foreach (var dart in Volley(tick,state)) light.Dart(dart);
             Weapon(tick);
+            // 520.G 与喷射细芒共用这次捕获，束芯和镜面压在尖刺上方。
+            foreach (var beam in state.Beams)
+                if (tick>=beam.Fire) muzzle.Draw(batch,beam,tick,view);
             light.Paint(Matrix.CreateTranslation(-view.X,-view.Y,0));
         });
         bloom.Flush(CrownBloom,CrownLevels);

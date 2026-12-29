@@ -92,7 +92,7 @@ readonly record struct CrownBeam(int Birth, bool Paired, V Source, V Axis, float
     internal static float TurnLimit => MathHelper.ToRadians(1.2f);
     internal static float MirrorGap => 82;
     static float PierceSpeed => 638;
-    static float HalfSpan => 217;
+    static float GateSpan => 680;
     internal static int ChargeTicks => 32;
     internal static int GateRise => 11;
     internal static int CoastTicks => 46;
@@ -105,10 +105,14 @@ readonly record struct CrownBeam(int Birth, bool Paired, V Source, V Axis, float
     public int Close => Snap+LinkWindow;
     public int SilkEnd => Snap+LightFracture.BeamTicks;
     public int GateEnd => Paired ? Close+CoastTicks : Close;
-    public int End => Math.Max(SilkEnd,GateEnd);
+    public int End => Math.Max(Snap+SwayParticle.End,GateEnd);
     public float Radius => Paired ? 67 : 16;
     public float LensRadius => Paired ? 82 : 37;
     public V Sink => Source+Axis*Reach;
+    // 两端粒子都取锁定的主镜位置。右门朝向相反，独立取样，避免两簇完全对称。
+    public int MuzzleCount => Paired ? 2 : 1;
+    public (V Origin,V Direction,int Seed) MuzzleAt(int i) =>
+        i==0 ? (Source,Axis,Birth) : (Sink,-Axis,Birth^0x1b873593);
     public float DistanceAt(float tick) => tick<Fire ? 0 : Paired ? Reach : Min(Reach,(tick-Fire+1)*PierceSpeed);
     public float Strength(float tick) => tick<Fire ? 0 : (1-PrismLight.Ease(Fire+1,Snap,tick))*
         (tick<Fire+1 ? MathHelper.Lerp(.82f,1,tick-Fire) : 1);
@@ -146,6 +150,7 @@ readonly record struct CrownBeam(int Birth, bool Paired, V Source, V Axis, float
     public static CrownBeam Pair(int birth,V center,float bearing)
     {
         V axis=new(Cos(bearing),Sin(bearing));
-        return new(birth,true,center-axis*HalfSpan,axis,2*HalfSpan);
+        float span=GateSpan;
+        return new(birth,true,center-axis*(span*.5f),axis,span);
     }
 }

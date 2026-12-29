@@ -31,31 +31,40 @@ sealed partial class Scene
     static (float Center, float Power) JetAura => (.4f, .7f);
     static (float Length, float Aspect) JetWave => (.42f, .16f);
     static float NozzleAspect => .55f;
-    static int JetParticles => 6;
-    static float JetSparkSpread => 18;
-    static (float Reach, float Width, float Glow) ColdSpark => (.04f, 2, 5);
-    static (float Reach, float Width, float Glow) HotSpark => (.25f, 7, 22);
-    static (float Power, float Aspect) SparkHalo => (.7f, .34f);
+    static int SparkInterval => 5;
+    static float SparkRate => 1.45f;
+    static float SparkSetback => 29;
+    static float SparkClearance => 12;
+    static float SparkSpread => 2;
+    static V SparkTravel => new(.39f, .21f);
+    static V BoostTravel => new(.77f, .32f);
+    static float SparkLength => .53f;
+    static float SparkSize => .84f;
+    static float SparkEdge => .32f;
 
-    void WingJets(PatrolRig rig, Wing w, float power, float stretch, float leading, float bank)
+    static (V Port, V Axis) JetNozzle(PatrolRig rig, Wing w, int row)
     {
         var (upper, lower) = rig.Angles(w);
+        float angle = row == 0 ? 0 : (row < 0 ? upper : lower) * JetSpread;
+        return PatrolRig.Nozzle(w, row, new V(WingPort, row * PortSpacing), Dir(angle));
+    }
+
+    void WingJets(PatrolRig rig, Thruster jet, Func<int, Thruster> history)
+    {
+        var (w, _, power, stretch, leading) = jet;
         float extension = w.Rush * Lin(BoostExtension, BrakeExtension, (leading + 1) / 2) + w.Open * OpenExtension;
-        float heat = Sat(w.Rush + w.Warm + BankHeat * bank);
         power *= Lin(1, FarPower, w.Far);
         stretch *= 1 - JetTrim * w.Far;
         for (int row = -1; row <= 1; ++row)
         {
             bool middle = row == 0;
             int id = 2 * (row + 1) + (w.Side + 1) / 2;
-            // 外喷口对准翼缝，中央喷口与中炮同轴。机翼翻转时先投影再沿直线拉伸。
-            float angle = middle ? 0 : (row < 0 ? upper : lower) * JetSpread;
-            var (port, axis) = PatrolRig.Nozzle(w, row, new V(WingPort, row * PortSpacing), Dir(angle));
+            var (port, axis) = JetNozzle(rig, w, row);
             float length = (middle ? MiddleJetLength : OuterJetLength) + extension;
             float width = (middle ? MiddleJetWidth : OuterJetWidth) + w.Rush * BoostWidth;
             V span = axis * (length * stretch);
             DrawJet(port, span, width, power * (middle ? MiddleJetPower : 1), id);
-            JetSparks(port, span, power, heat, id);
+            JetSparks(rig, jet, history, row, id);
         }
     }
 
@@ -85,24 +94,47 @@ sealed partial class Scene
         Glow(port, width, ice, power, NozzleAspect, angle);
     }
 
-    void JetSparks(V port, V span, float power, float heat, int id)
+    void JetSparks(PatrolRig rig, Thruster current, Func<int, Thruster> history, int row, int id)
     {
-        if (span.LengthSquared() < 1) return;
-        V normal = V.Normalize(new V(-span.Y, span.X));
-        float angle = Arg(span);
-        C tint = C.Lerp(ice, JetHot, heat);
-        float reach = Lin(ColdSpark.Reach, HotSpark.Reach, heat);
-        float width = Lin(ColdSpark.Width, HotSpark.Width, heat);
-        float size = Lin(ColdSpark.Glow, HotSpark.Glow, heat);
-        for (int i = 0; i < JetParticles; ++i)
+        Wing wing = current.Wing;
+        V back = wing.Axis(V.UnitX);
+        float depth = back.Length();
+        if (depth <= SparkEdge) return;
+        back /= depth;
+        int tick = (int)f;
+        // 每口错开起喷。常驻蓝焰在首帧已有余星，片头以前沿用起始姿态。
+        for (int t = (tick + id) % SparkInterval; t * SparkRate < SwayParticle.MaxJetLife; t += SparkInterval)
         {
-            int seed = id * JetParticles + i;
-            float u = (Rand(seed) + f * JetRate) % 1;
-            // 每粒火星使用固定的平行轨道，不随时间摆动离轴角。
-            V p = port + span * u + normal * ((Rand(seed + 71) - .5f) * JetSparkSpread);
-            float alpha = power * Sin(PI * u);
-            Bar(p - span * Min(u, reach), p, width, Light(tint, alpha), plume);
-            Glow(p, size, tint, alpha * SparkHalo.Power, SparkHalo.Aspect, angle);
+            int birth = tick - t, key = birth * 157 + id * 19;
+            var mote = new SwayParticle(key, Pierce: true);
+            float age = (t + (1 - Rand(key))) * SparkRate;
+            if (age >= mote.Life) continue;
+            Thruster source = history(Math.Max(0, birth));
+            // 在玩家局部空间重建出生喷口。只跟随玩家平移，旧火星保留当时的翼姿和射向。
+            Wing w = source.Wing with { Center = source.Wing.Center - source.PlayerCenter };
+            var (port, axis) = JetNozzle(rig, w, row);
+            float projection = axis.Length();
+            if (projection <= SparkEdge) continue;
+            V normal = new(-axis.Y, axis.X);
+            V travel = V.Lerp(SparkTravel, BoostTravel, w.Rush);
+            V head = mote.Offset(age) * travel, tail = mote.Offset(Max(0, age - mote.Trace)) * travel;
+            V delta = head - tail, p = (head + tail) * .5f;
+            V origin = port + axis * SparkSetback + normal * (SparkSpread * (2 * Rand(key + 13) - 1));
+            V center = current.PlayerCenter + (origin + axis * p.X + normal * p.Y);
+            V along = V.Normalize(axis * delta.X + normal * delta.Y);
+
+            // 收翼和过肩时只收短被翼甲追上的芒，不能让白芯或彩晕的近端越过当前翼面。
+            float room = V.Dot(center - wing.Center, back) - SparkClearance * depth;
+            if (room <= 0) continue;
+            var (length, core, radius) = PrismLight.JetSize(mote, age);
+            float scale = SparkSize * Min(1, projection);
+            length *= SparkLength * projection;
+            float extent = new V(length * PrismLight.DustHaloStretch + radius * scale, radius * scale).Length();
+            float fit = Min(1, room / extent);
+            float heat = Sat(w.Rush + w.Warm + BankHeat * source.Bank);
+            float power = source.Power * Lin(1, FarPower, w.Far) * S(SparkEdge, 1, Min(depth, projection));
+            rig.Jets.JetLight(center, along, (length * fit, core * scale * fit, radius * scale * fit),
+                C.Lerp(ice, JetHot, heat), power);
         }
     }
 }

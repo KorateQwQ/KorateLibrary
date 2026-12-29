@@ -28,11 +28,15 @@
     <section id="player">
       <div class="topbar">
         <nav class="options" aria-label="演示内容">
-          <button id="hit">命中火花</button>
+          <button id="hit">摇曳粒子</button>
           <button id="strike">斩击火星</button>
           <button id="line">光线消融</button>
           <button id="impact">打击粒子</button>
         </nav>
+        <div id="swaySettings" class="options" role="group" aria-label="摇曳粒子运动" hidden>
+          <button value="burst">受击飞散</button>
+          <button value="flame">火焰余烬</button>
+        </div>
         <div id="impactSettings" hidden>
           <div id="directions" class="options" role="group" aria-label="发射方式">
             <button value="hit">命中反喷</button>

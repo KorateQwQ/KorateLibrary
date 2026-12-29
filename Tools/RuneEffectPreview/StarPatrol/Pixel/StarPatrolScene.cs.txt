@@ -225,38 +225,40 @@ sealed partial class Scene
         b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, sampler, DepthStencilState.None,
             RasterizerState.CullNone, null, Matrix.CreateTranslation(offset.X, offset.Y, 0));
     }
+    Thruster BattleEngine(PatrolRig rig, int side, int tick)
+    {
+        Thruster jet;
+        if (Chasing) jet = ChaseEngine(rig, Route.At(tick), side, tick);
+        else
+        {
+            // 持枪后撤时仍朝向目标，历史喷口也按当时的朝向还原。
+            V player = PilotAt(tick);
+            int facing = Quarry(tick).X < player.X ? -1 : 1;
+            float retreat = S(ReturnStartSpeed, ReturnSpeed, (PilotAt(tick-1).X - player.X) * facing);
+            float sweep = Max(Boost(tick), retreat);
+            Wing w = Assemble(rig, player, side, 0, Tuck(tick), Eject(tick), Boost(tick), 0);
+            jet = new(SweepBehind(w, player, facing, sweep), player, 1, 1, Lin(side * facing, -1, sweep));
+        }
+        float warm = 0;
+        foreach (var rocket in rockets)
+            if (rocket.side == side) warm += Pulse(tick - rocket.start, -4, 0, 1, 8);
+        return jet with { Wing = jet.Wing with { Warm = Sat(warm) }, Bank = Pulse(tick, 422, 439, 505, 532) };
+    }
     public void PixelStage(PatrolRig rig, V offset, int tick)
     {
         f = tick;
         BeginLayer(offset, SamplerState.LinearClamp);
         V player = PilotAt(f);
         if (!Chasing) SpeedLines(player);
-        // Fighter 持枪瞄准目标。撤回起点时没有转身，双翼不能越过枪口。
-        int facing = Quarry(f).X < player.X ? -1 : 1;
-        float retreat = S(ReturnStartSpeed, ReturnSpeed, (PilotAt(f-1).X - player.X) * facing);
-        float sweep = Max(Boost(f), retreat);
         for (int k = 0; k < wings.Length; ++k)
         {
             int side = 2*k - 1;
-            float warm = 0;
-            foreach (var rocket in rockets)
-                if (rocket.side == side) warm += Pulse(f - rocket.start, -4, 0, 1, 8);
-            Thruster jet;
+            Thruster AtTick(int t) => BattleEngine(rig, side, t);
+            Thruster jet = AtTick(tick);
+            wings[k] = jet.Wing;
             if (Chasing)
-            {
-                jet = ChaseEngine(rig, Route.At(tick), side, tick);
-                FlightWake(rig, jet.Wing, t => {
-                    Travel old = Route.At(t);
-                    return (old, ChaseEngine(rig, old, side, t).Wing);
-                });
-            }
-            else
-            {
-                Wing w = Assemble(rig, player, side, 0, Tuck(f), Eject(f), Boost(f), 0);
-                jet = new(SweepBehind(w, player, facing, sweep), 1, 1, Lin(side * facing, -1, sweep));
-            }
-            wings[k] = jet.Wing with { Warm = Sat(warm) };
-            WingJets(rig, wings[k], jet.Power, jet.Stretch, jet.Leading, Pulse(f, 422, 439, 505, 532));
+                FlightWake(rig, jet.Wing, t => (Route.At(t), ChaseEngine(rig, Route.At(t), side, t).Wing));
+            WingJets(rig, jet, AtTick);
         }
         for (int i = 0; i < formation.Length; ++i)
         {
@@ -276,6 +278,7 @@ sealed partial class Scene
             DroneJet(i, d, speed);
         }
         BeginLayer(offset, SamplerState.PointClamp);
+        rig.Jets.Paint(Matrix.CreateTranslation(offset.X, offset.Y, 0));
         rig.DrawWings(b, wings);
         Fighter(player,Quarry(f),Chasing ? Lean(Route.At(tick)) : 0);
         Array.Sort(formation, (a, z) => a.Depth.CompareTo(z.Depth));

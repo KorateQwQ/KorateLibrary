@@ -1,0 +1,35 @@
+using EffectLab;
+
+// 复用 EffectLab 的喷口前射和 520.G 轮廓。粒子按局部 +X 生成，锁定的镜心和射向决定世界变换。
+sealed class MuzzleImpact(Texture2D streaks,Effect material)
+{
+    const int Crown520Row = 3;
+    static float Scale => .48f;
+    static float AgeRate => 2.1f;
+    static C Shell => new(24,109,255);
+    static V GateScale => new(.62f,1.14f);
+    static C GateShell => new(115,74,255);
+    readonly (int Seed,ImpactSpikes? Burst)[] outlets=new (int,ImpactSpikes?)[2];
+
+    public void Draw(SpriteBatch batch,CrownBeam beam,int tick,V view)
+    {
+        float age=(tick-beam.Fire+1)*AgeRate;
+        V scale=beam.Paired ? GateScale : new V(Scale);
+        for (int i=0;i<beam.MuzzleCount;i++)
+        {
+            var (at,dir,seed)=beam.MuzzleAt(i);
+            ref var outlet=ref outlets[i];
+            if (outlet.Burst==null || outlet.Seed!=seed)
+                outlet=(seed,new ImpactSpikes(V.Zero,V.UnitX,muzzle:true,seed));
+            if (age>=outlet.Burst.LifetimeTicks) continue;
+            var transform=Matrix.CreateScale(scale.X,scale.Y,1)*Matrix.CreateRotationZ(Atan2(dir.Y,dir.X))*
+                Matrix.CreateTranslation(at.X-view.X,at.Y-view.Y,0);
+            material.CurrentTechnique=material.Techniques["ImpactSpikes"];
+            material.Parameters["ShellTint"].SetValue((beam.Paired ? GateShell : Shell).ToVector3());
+            batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearClamp,
+                DepthStencilState.None,RasterizerState.CullNone,material,transform);
+            outlet.Burst.Draw(batch,streaks,age,single:false,fixedRow:Crown520Row);
+            batch.End();
+        }
+    }
+}

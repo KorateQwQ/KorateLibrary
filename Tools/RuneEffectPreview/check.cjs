@@ -487,32 +487,56 @@ async function checkCrownRelease(page,wait) {
     await wait(0);
     await page.evaluate(()=>{setView(1);setBackground('深色');});
   }
-  async function sample(t,rect) {
+  async function sample(t,rect,soloBeam=false) {
     await page.evaluate(t=>seek(t),t);
     await page.waitForFunction(t=>previousFrame==='prismCrown/group/'+t,t);
-    return page.evaluate(rect=>{
+    return page.evaluate(({rect,soloBeam})=>{
       const {data,width,height}=ctx.getImageData(...rect);
       let columns=0,pixels=0,violet=0,mask='';
+      const dust=[0,0,0,0],threshold=soloBeam ? 140 : 100;
       for (let x=0;x<width;x++) {
         let peak=0,span=0,purple=false;
         for (let y=0;y<height;y++) {
           const i=(y*width+x)*4,blue=data[i+2];
-          peak=Math.max(peak,blue);
+          // 群怪第一发远端。沿光轴找断口，离轴的细屑按四段分别计数。
+          const offset=soloBeam ? Math.abs(y-13-.339572*x) : 0;
+          if (offset>5 && blue>130) dust[Math.floor(x*4/width)]++;
+          if (offset<2) peak=Math.max(peak,blue);
+          if (offset>=5) continue;
           if (blue>70) span++;
           if (data[i]>data[i+1]+20 && blue>data[i+1]+30) purple=true;
         }
-        mask+=peak>100?'1':'0';
-        if (peak>100) { columns++; pixels+=span; }
+        mask+=peak>threshold?'1':'0';
+        if (peak>threshold) { columns++; pixels+=span; }
         if (purple) violet++;
       }
-      return {columns,thickness:columns?pixels/columns:0,violet,mask};
-    },rect);
+      return {columns,thickness:columns?pixels/columns:0,violet,mask,dust};
+    },{rect,soloBeam});
   }
   await select('单挂');
+  // 群怪第一发。上侧最外沿近乎水平，F124 已冲出主束，F125 后亮芒减速收短。
+  const jets=[];
+  for (const t of [124,125,126,127,128]) jets.push(await sample(t,[870,405,170,9]));
+  const tips=jets.map(j=>j.mask.lastIndexOf('1'));
+  const steps=tips.slice(1).map((x,i)=>x-tips[i]);
+  const lower=await sample(125,[890,505,36,22]);
+  assert.ok(jets[0].columns>20 && lower.columns>15,'单挂起喷后上下两侧都应有长芒冲出主束');
+  assert.ok(steps.every((v,i)=>v>0 && (!i || v<steps[i-1])) && jets[1].columns>50 &&
+    jets[4].columns<jets[2].columns,'单挂镜口长芒应快速前冲，逐帧减速并收短');
+  assert.deepEqual(await sample(124,[870,405,170,9]),jets[0],'回看不能重抽镜口喷发');
+  // 镜口上方的 520.G 侧叉。这里只取主束和喷射细芒外侧，检查根部先蚀开、前尖仍外移。
+  const spur=t=>sample(t,[783,352,75,38]);
+  const opening=await spur(124),solid=await spur(127),torn=await spur(129),gone=await spur(133);
+  assert.ok(opening.columns>15 && solid.columns>opening.columns && torn.columns<solid.columns &&
+    torn.mask.indexOf('1')>solid.mask.indexOf('1') && torn.mask.lastIndexOf('1')>solid.mask.lastIndexOf('1') &&
+    !gone.columns,'单挂镜口 520.G 侧叉应随起喷展开，根部先退，残尖前进后消失');
+  await spur(163);
+  assert.deepEqual(await spur(127),solid,'切换发射种子后回看，520.G 侧叉应保持一致');
+  console.log('虹冕单挂镜口前尖横向步长',steps,'520.G 侧叉亮列',[opening,solid,torn,gone].map(s=>s.columns));
   const strip=await page.evaluateHandle(()=>Object.assign(document.createElement('canvas'),{width:900,height:600}));
   const solo=[];
   for (const [i,t] of [129,130,131,132,135,138].entries()) {
-    solo.push(await sample(t,[1450,630,440,182]));
+    solo.push(await sample(t,[1450,630,440,182],true));
     await page.evaluate(({strip,i,t})=>{
       const brush=strip.getContext('2d'),x=i%2*450,y=Math.floor(i/2)*200;
       brush.fillStyle='#191a24';brush.fillRect(x,y,450,200);
@@ -523,23 +547,61 @@ async function checkCrownRelease(page,wait) {
   const png=await strip.evaluate(c=>c.toDataURL());
   fs.writeFileSync(path.join(output,'crown-release.png'),Buffer.from(png.split(',')[1],'base64'));
   await strip.dispose();
+  assert.ok(solo[0].dust.every(n=>n>10),'F129 完整细线上应已同时有多处粒子飞离');
   assert.ok(solo[1].thickness<solo[0].thickness,'单挂断光首帧不应重新变宽');
   assert.ok(solo[0].columns===440 && solo[5].columns>0 &&
     solo.slice(1).every((frame,i)=>frame.columns<solo[i].columns),'单挂应在收细时开始消融');
   const runs=solo[1].mask.match(/1+/g)??[];
   assert.ok(runs.some(s=>s.length>100) && runs.slice(1,-1).some(s=>s.length>=4 && s.length<40),
     'F130 应同时保有长亮段和两处缺口之间的短芒');
+  // F145 束身已退。沿原光轴两侧取样，再用窄窗追踪上侧一颗短芒的质心。
+  const above=await sample(145,[1510,621,110,47]);
+  const below=await sample(145,[1690,780,155,75]);
+  assert.ok(above.columns>0 && below.columns>0,'单挂残粒应向光轴两侧散开');
+  const trace=[];
+  for (const t of [135,138,142,146,138]) {
+    await page.evaluate(t=>seek(t),t);
+    await page.waitForFunction(t=>previousFrame==='prismCrown/group/'+t,t);
+    trace.push(await page.evaluate(t=>{
+      const left=1440+4*(t-128);
+      const {data,width}=ctx.getImageData(left,612,32,39);
+      let x=0,y=0,n=0;
+      for(let i=0;i<data.length/4;i++) if(data[i*4+2]>125) {
+        x+=left+i%width; y+=612+Math.floor(i/width); n++;
+      }
+      if(!n) throw Error('未找到单挂残屑 F'+t);
+      return {x:x/n,side:(y-.34*x)/n,area:n};
+    },t));
+  }
+  assert.deepEqual(trace.pop(),trace[1],'回看不能重抽单挂残屑');
+  assert.ok(trace[0].area>trace[1].area && trace[1].area>trace[3].area && trace[3].area<45,
+    '单发长芒应先快速收短，再收成细小亮芯');
+  const drift=trace.slice(1).map((p,i)=>p.side-trace[i].side);
+  assert.ok(trace.every((p,i)=>!i || p.x>trace[i-1].x) && drift[0]<drift[1] && drift[1]<drift[2] && drift[2]<0,
+    '这颗残屑应持续前进，向外散开时逐渐减速');
   await select('折光');
+  // 680 px 主镜间距。两侧扇面都应在开火后越出束边，收短后仍有离轴亮点。
+  // 左侧取上扇面、右侧取下扇面，避开正在穿过右上方的腐化敌群。
+  for (const rect of [[950,365,140,105],[1370,630,100,140]]) {
+    const before=await sample(265,rect);
+    const burst=await sample(268,rect);
+    const sparks=await sample(278,rect);
+    assert.ok(!before.columns && burst.columns>45 && sparks.columns>0 && sparks.columns<burst.columns,
+      '折光双镜应同时向内喷发，长芒减速后收成点');
+  }
+  // 左门外移 123 px，沿用原来距左门相同的光路截段。
   const pair=[];
-  for (const t of [278,279,282]) pair.push(await sample(t,[1060,547,90,19]));
+  for (const t of [278,279,282]) pair.push(await sample(t,[937,547,90,19]));
   assert.ok(pair[1].thickness<pair[0].thickness && pair[2].columns<pair[1].columns && pair[2].columns>0,
     '双门主束应直接收细并露出缺口，不换成更宽的残线');
   await select('折射');
   const fan=[];
   // 群怪追瞄后，F603 紫束在 y=494–525。只取最后照射的光路，避免把上方粉束算进去。
-  for (const t of [603,604,607,619]) fan.push(await sample(t,[1390,480,490,60]));
+  for (const t of [603,604,607,619,647]) fan.push(await sample(t,[1390,480,490,60]));
   assert.ok(fan[0].violet>450 && fan[1].violet>200 && fan[1].violet<fan[0].violet &&
-    fan[2].violet>0 && fan[2].violet<fan[1].violet && !fan[3].columns,'折射紫束应原色消融并清空');
+    fan[2].violet>0 && fan[2].violet<fan[1].violet,'折射紫束应原色消融');
+  assert.ok(fan[3].violet>0 && fan[3].columns<fan[2].columns && !/1{32}/.test(fan[3].mask) && !fan[4].columns,
+    'F619 紫束应只剩离散短芒，F647 余光清空');
   console.log('虹冕消融：单挂亮列',solo.map(s=>s.columns),'双门厚度',pair.map(s=>s.thickness.toFixed(2)),
     '折射紫色列',fan.map(s=>s.violet));
 }
@@ -554,10 +616,10 @@ async function checkCrownEject(page,wait) {
     await page.evaluate(t=>seek(t),t);
     await page.waitForFunction(t=>previousFrame==='prismCrown/group/'+t,t);
     trace.push(await page.evaluate(()=>{
-      const {data,width,height}=ctx.getImageData(1020,405,90,91);
+      const {data,width,height}=ctx.getImageData(1008,380,84,69);
       const rows=[];
       for (let y=0;y<height;y++) {
-        const x=Math.round(46+(45-y)*.62);
+        const x=Math.round(50+(25-y)*.976);
         for (let dx=-2;dx<=2;dx++) {
           if (data[(y*width+x+dx)*4+2]>85) {rows.push(y);break;}
         }

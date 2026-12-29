@@ -72,7 +72,10 @@ sealed partial class Scene
         public float? Fold { get; init; }
         public bool Dashing { get; init; }
     }
-    readonly record struct Thruster(Wing Wing, float Power, float Stretch, float Leading);
+    readonly record struct Thruster(Wing Wing, V PlayerCenter, float Power, float Stretch, float Leading)
+    {
+        public float Bank { get; init; }
+    }
     static float CruiseSpeed => 10;
     static float ClimbSpeed => 4.5f;
     static float Response => 2.65f;
@@ -146,7 +149,7 @@ sealed partial class Scene
             Bank = wing.Bank + TurnBank * sweep * ax * side
         };
         float stretch = IdleStretch + .24f * thrust + .23f * power - .08f * glide - .12f * fall;
-        return new(wing, IdlePower + .21f * rush - .09f * glide - .16f * fall,
+        return new(wing, flight.Center, IdlePower + .21f * rush - .09f * glide - .16f * fall,
             flight.Dashing ? stretch * DashStretch : stretch, leading);
     }
 
@@ -210,9 +213,10 @@ sealed partial class Scene
                 Travel old = history(t);
                 return (old, Engine(rig, old, side).Wing);
             });
-            WingJets(rig, w, jet.Power, jet.Stretch, jet.Leading, 0);
+            WingJets(rig, jet, t => Engine(rig, history(t), side));
         }
         BeginLayer(V.Zero, SamplerState.PointClamp);
+        rig.Jets.Paint(Matrix.Identity);
         rig.DrawWings(b, wings);
         Pilot(pilot);
     }

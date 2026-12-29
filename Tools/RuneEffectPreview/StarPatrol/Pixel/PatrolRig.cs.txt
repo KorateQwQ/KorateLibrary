@@ -40,8 +40,10 @@ sealed partial class PatrolRig : IDisposable
     public float Barrel { get; }
     public float Exhaust { get; }
 
-    public PatrolRig(Texture2D texture, string directory)
+    public PrismLight Jets { get; }
+    public PatrolRig(Texture2D texture, PrismLight jets, string directory)
     {
+        Jets = jets;
         atlas = texture;
         using var sheet = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "parts.json")));
         using var rig = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "poses.json")));

@@ -5,9 +5,12 @@ let info, clip, study, socket, rgba, pixels, tick, last, shown = 0, sample = 0;
 let current = -1, generation = 0, speed = 1, playing = true;
 const target = () => Math.floor(tick);
 const studies = ['hit','line','strike','impact'];
+const swayModes = [...$('swaySettings').children];
+let swayMode = 'burst';
 const directions = [...$('directions').children], details = [...$('details').children];
 let direction = 0, detail = 0;
-const layers = () => study + 4 * $('bloom').checked;
+const flame = () => studies[study]==='hit' && swayMode==='flame';
+const layers = () => study | ($('bloom').checked ? 4 : 0) | (flame() ? 8 : 0);
 function pump() {
   if (document.hidden || socket?.readyState !== WebSocket.OPEN || queue.length >= 2) return;
   const t = target();
@@ -89,18 +92,25 @@ function changeImpact() {
   showImpact(); impactURL();
   jump(target(),playing);
 }
-function selectStudy(index,at=null) {
+function swayURL() {
+  const query = new URLSearchParams({effect:'hit',mode:swayMode});
+  if (!playing) query.set('frame',target()/info.samples);
+  history.replaceState(null,'','?'+query);
+}
+function selectStudy(index,at=null,run=false) {
   study = index; clip = info.clips[index];
   studies.forEach((id,i)=>$(id).setAttribute('aria-pressed',i===study));
   seek.min = clip.first*info.samples; seek.max = clip.last*info.samples;
+  $('swaySettings').hidden = studies[study]!=='hit';
+  swayModes.forEach(b=>b.setAttribute('aria-pressed',b.value===swayMode));
   $('impactSettings').hidden = studies[study]!=='impact';
   if (!$('impactSettings').hidden) showImpact();
   else {
     $('comparison').hidden = true;
-    $('caption').textContent = ['敌人受击 · 单次迸射','虹冕单挂 · 第一发','双击 · 橙红余烬'][index];
+    $('caption').textContent = [flame() ? '斜向升起 · 随风飘移' : '受击迸射 · 沿各自方向飘散','虹冕单挂 · 第一发','双击 · 橙红余烬'][index];
   }
   const points = [
-    [[0,'命中'],[15,'飞散'],[45,'摇曳'],[87,'余星']],
+    flame() ? [[0,'持续飘升']] : [[0,'命中'],[15,'飞散'],[45,'摇曳'],[87,'余星']],
     [[clip.first,'起射'],[126,'收束'],[130,'断裂'],[135,'残芒']],
     [[0,'首击'],[info.followTick,'追击'],[32,'冷却']],
     [[0,'迸发'],[5,'张开'],[11,'蚀开'],[17,'残尖'],[info.repeatTick,'再发'],[info.repeatTick+11,'消融']]
@@ -111,7 +121,7 @@ function selectStudy(index,at=null) {
     b.style.left = 100*(frame-clip.first)/(clip.last-clip.first)+'%'; b.title = `第 ${frame} 帧`;
     b.onclick = () => jump(frame*info.samples); $('markers').append(b);
   }
-  if (at!==null) jump(Math.round(at*info.samples));
+  if (at!==null) jump(Math.round(at*info.samples),run);
   else jump(playing ? +seek.min : [15,130,9,5][study]*info.samples,playing);
 }
 async function init() {
@@ -122,6 +132,7 @@ async function init() {
   studies.forEach((id,i)=>$(id).onclick = () => {
     selectStudy(i);
     if (id==='impact') impactURL();
+    else if (id==='hit') swayURL();
     else history.replaceState(null,'',`?effect=${id}`);
   });
   for (const v of [.1,.25,.5,1,2]) {
@@ -138,7 +149,8 @@ async function init() {
   $('restart').onclick = () => jump(+seek.min,true);
   $('fullscreen').onclick = () => document.fullscreenElement ? document.exitFullscreen() : $('player').requestFullscreen();
   $('saveFrame').onclick = () => {
-    const link = document.createElement('a'); link.download = `${$(studies[study]).textContent}-${current/info.samples}.png`;
+    const name = studies[study]==='hit' ? swayModes.find(b=>b.value===swayMode).textContent : $(studies[study]).textContent;
+    const link = document.createElement('a'); link.download = `${name}-${current/info.samples}.png`;
     link.href = view.toDataURL(); link.click();
   };
   document.addEventListener('keydown',e=>{
@@ -152,6 +164,13 @@ async function init() {
   });
   const params = new URLSearchParams(location.search), frame = params.get('frame');
   const effect = params.get('effect') ?? (frame ? 'line' : 'hit');
+  if (effect==='hit' && params.get('mode')==='flame') swayMode='flame';
+  swayModes.forEach(b=>b.onclick = () => {
+    if (b.value===swayMode) return;
+    swayMode=b.value;
+    selectStudy(study,target()/info.samples,playing);
+    swayURL();
+  });
   direction = Math.max(0,directions.findIndex(b=>b.value===params.get('mode')));
   directions.forEach((button,i)=>button.onclick = () => {direction=i; changeImpact();});
   detail = Math.max(0,details.findIndex(b=>b.id===params.get('view')));

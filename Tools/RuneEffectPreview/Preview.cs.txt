@@ -73,8 +73,10 @@ sealed class Preview : Game
         using var batch = new SpriteBatch(GraphicsDevice);
         using var bloom = new KL.Drawing.DrawSystem(this, batch, root);
         string assets = Path.Combine(root, "Tools/RuneEffectPreview");
+        using var optics = Load("Tools/RuneEffectPreview/PrismCrown/Optics.png");
+        using var light = new PrismLight(optics);
         using var patrolAtlas = Load("Tools/RuneEffectPreview/StarPatrol/Pixel/parts.png");
-        using var rig = new PatrolRig(patrolAtlas, Path.Combine(assets, "StarPatrol/Pixel"));
+        using var rig = new PatrolRig(patrolAtlas, light, Path.Combine(assets, "StarPatrol/Pixel"));
         using var patrol = new Scene(batch, Content, Path.Combine(assets, "StarPatrol/Original/art"),
             StarPatrolScene.TargetShift, (side, row, t) => Scene.Rack(rig, side, row, t));
         var sequence = new StarPatrolScene(patrol, bloom, rig);
@@ -82,7 +84,7 @@ sealed class Preview : Game
         var flight = new PatrolFlight(patrol, bloom, rig);
         if (wingsOnly)
         {
-            WingStudy.Export(batch, output, CheckHidden, rig, sequence, flight);
+            WingStudy.Export(batch, output, CheckHidden, rig, patrol, sequence, flight);
             CheckHidden();
             Exported = true;
             return;
@@ -177,10 +179,12 @@ sealed class Preview : Game
         live?.BindInputs("starPatrol/fishron", chase.Replay);
         Register("starPatrolFlight/idle", Stage.Width, Stage.Height, PatrolFlight.Length,
             flight.Draw, PatrolFlight.Samples, additive: true);
-        using var optics = Load("Tools/RuneEffectPreview/PrismCrown/Optics.png");
-        using var light = new PrismLight(optics);
-        CrownScene[] crowns = [new(batch, stage, bloom, light, Content, pursuit: true),
-                               new(batch, stage, bloom, light, Content, pursuit: false)];
+        using var streaks = Load("Tools/EffectLab/Assets/ImpactStreaks.png");
+        using var lab = new Microsoft.Xna.Framework.Content.ContentManager(Services, Path.Combine(root, "Tools/EffectLab/Assets"));
+        var impactMaterial = lab.Load<Effect>("ImpactSpikes");
+        var muzzle = new MuzzleImpact(streaks, impactMaterial);
+        CrownScene[] crowns = [new(batch, stage, bloom, light, muzzle, Content, pursuit: true),
+                               new(batch, stage, bloom, light, muzzle, Content, pursuit: false)];
         foreach (var crown in crowns)
         {
             crown.Check();
@@ -200,7 +204,8 @@ sealed class Preview : Game
         Register("draco/idle", Stage.Width, Stage.Height, DracoFlight.Length, draco.Draw, DracoFlight.Samples, additive: true);
         Register("dracoTurn/idle", Stage.Width, Stage.Height, DracoFlight.Length, draco.Corner, DracoFlight.Corners, additive: true);
         using var starfire = new Starfire(batch, shaders.Load<Effect>("Draco/Starfire"), noise, stars);
-        var breaths = BreathScene.Modes.Select(mode => new BreathScene(batch,stage,bloom,dragon,starfire,Content,mode)).ToArray();
+        var spikes = new DracoImpact(streaks, impactMaterial);
+        var breaths = BreathScene.Modes.Select(mode => new BreathScene(batch,stage,bloom,dragon,starfire,light,spikes,Content,mode)).ToArray();
         foreach (var breath in breaths) {
             breath.Check();
             Register($"dracoFlame/{breath.Id}", BreathScene.Width, BreathScene.Height, BreathScene.Length,

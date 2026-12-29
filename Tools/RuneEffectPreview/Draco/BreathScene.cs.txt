@@ -4,7 +4,7 @@ using static KL.Drawing.LayerDrawRequestSystem;
 
 // 预览里的双向追逐。轨迹、靶、镜头和跳帧重放留在宿主，龙炎只读取已喷出的热流。
 sealed class BreathScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bloom, DracoInk ink,
-    Starfire fire, ContentManager content, string mode)
+    Starfire fire, PrismLight light, DracoImpact muzzle, ContentManager content, string mode)
 {
     static int Half => 300;
     static int Start => 8;
@@ -96,7 +96,7 @@ sealed class BreathScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem b
             if(i>=DracoWake.Life && (a<Ignite || a>=Stop)) continue;
             V v=Frame(past,birth,V.Zero);
             if(i<DracoWake.Life) wake.Capture(i,past,view);
-            if(past.Breath.Force>0) jets[i]=FireSeed.From(past,v,Cycle(birth));
+            if(past.Breath.Force>0) jets[i]=FireSeed.From(past,v,Cycle(birth),a-Ignite);
         }
     }
     bool Hit(int t,int i,int age)
@@ -142,11 +142,10 @@ sealed class BreathScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem b
         RequestBloom("Draco.Starfire",DrawTargetLayer.Projectiles,DrawTiming.After,()=> {
             ink.Lights(pose);
             fire.Draw(view,t,Side(t));
+            ink.Muzzle(jets,view,light,muzzle);
             batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearClamp,DepthStencilState.None,RasterizerState.CullNone);
             for(int i=0;i<Targets;i++) Enemy(t,i,view,true);
             ink.Kindle(pose,Phase(t)-Start);
-            ink.Muzzle(jets,view);
-            ink.Cinders(jets,view);
             for(int i=0;i<Targets;i++) for(int age=0;age<18;age++) {
                 int at=t-age;
                 if(((at+i*3)%14==0 || !Hit(t,i,age+1)) && Hit(t,i,age)) ink.Scorch(Target(at,i)-view,age,at+i*17);
@@ -180,7 +179,7 @@ sealed class BreathScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem b
                     throw new InvalidDataException($"星辰龙炎：{t} 帧背甲偏移或龙首跳变");
                 last=pose.Head-pose.Root;
                 Array.Copy(history,0,history,1,history.Length-1);
-                history[0]=pose.Breath.Force>0 ? FireSeed.From(pose,velocity,t) : default;
+                history[0]=pose.Breath.Force>0 ? FireSeed.From(pose,velocity,t,age-Ignite) : default;
                 if(age>=Start && age<Start+DracoBreath.End && pose.Facing!=facing)
                     throw new InvalidDataException($"星辰龙炎：{t} 帧随移动提前转向");
                 if(age>=Ignite && age<Stop) {

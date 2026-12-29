@@ -29,13 +29,16 @@ readonly record struct LightFracture(int Seed,float Progress,float Scale)
         return MathHelper.Lerp(Rand(key),Rand(key+37),Ease(0,1,u-i));
     }
 
-    internal float Cover(float distance)
+    float Death(float distance)
     {
-        if (!Active) return 1;
         // 种子和位置不随帧号变。大尺度留下连续长段，小尺度让长段内部稍后再蚀开。
         float x=distance*Scale;
         float height=.48f*Relief(x,LongPitch,13)+.32f*Relief(x,MidPitch,271)+.20f*Relief(x,ShortPitch,815);
-        float death=MathHelper.Lerp(TipTime,1,Sat((height-.2f)/.63f));
-        return Ease(0,TipTime,death-Progress);
+        return MathHelper.Lerp(TipTime,1,Sat((height-.2f)/.63f));
     }
+
+    internal float Cover(float distance) => Active ? Ease(0,TipTime,Death(distance)-Progress) : 1;
+
+    // 反解此处覆盖率过半的时刻，按停供后的帧数计。首帧已经断开的部分立即脱落。
+    internal float BeamReleaseAt(float distance) => Max(0,(Death(distance)-TipTime*.5f)*SilkTicks-Lead);
 }

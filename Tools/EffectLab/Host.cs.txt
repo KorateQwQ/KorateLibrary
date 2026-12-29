@@ -66,7 +66,8 @@ sealed class Lab : Game
         Route("/lab.js", "lab.js", "text/javascript");
         var clips = scene.Clips;
         app.MapGet("/info", () => Results.Json(new { name = "KL.EffectLab", revision, Scene.Width, Scene.Height,
-            clips, Scene.FollowTick, Scene.RepeatTick, Scene.Samples, scene.SwingCount, scene.ParticleCount,
+            clips, Scene.FollowTick, Scene.RepeatTick, Scene.Samples, scene.ParticleCount,
+            scene.SwingCount, scene.ForwardCount, scene.FlameSwingCount, scene.FlameForwardCount, scene.FlameMaxStartDistance,
             impactColor = $"#{Scene.ImpactTint.R:x2}{Scene.ImpactTint.G:x2}{Scene.ImpactTint.B:x2}" }));
         app.MapGet("/render", async (HttpContext context) => {
             if (!context.WebSockets.IsWebSocketRequest || context.Request.Headers.Origin != Address)
@@ -91,10 +92,12 @@ sealed class Lab : Game
                 } while (!message.EndOfMessage && size < input.Length);
                 int tick = input[0] | (input[1] << 8);
                 int study = input[2] & 3;
-                // 旧样例仍是 3 字节。打击粒子追加发射方式、观察方式、外色 RGB 和贴图选择。
+                // 摇曳粒子用第 3 字节的 0x08 选择火焰。打击粒子另有 6 字节的尖刺参数。
+                bool flame = (input[2] & 8) != 0;
                 bool impact = study == (int)Study.Impact;
                 if (size != (impact ? 9 : 3) || !message.EndOfMessage ||
-                    message.MessageType != WebSocketMessageType.Binary || input[2] > 7 ||
+                    message.MessageType != WebSocketMessageType.Binary || input[2] > 15 ||
+                    (flame && study != (int)Study.Hit) ||
                     (impact && (input[3] > (int)ImpactMode.Muzzle || input[4] > (int)ImpactDetail.Compare ||
                         input[8] > (int)ImpactTexture.Original)) ||
                     study >= clips.Length || tick < clips[study].First * Scene.Samples || tick > clips[study].Last * Scene.Samples)
@@ -104,7 +107,7 @@ sealed class Lab : Game
                 }
                 var view = impact ? new ImpactView((ImpactMode)input[3], (ImpactDetail)input[4],
                     new Color(input[5], input[6], input[7]), (ImpactTexture)input[8]) : default;
-                var frame = new Frame(tick, (Study)study, (input[2] & 4) != 0, view);
+                var frame = new Frame(tick, (Study)study, (input[2] & 4) != 0, view, flame);
                 var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
                 jobs.Add(new(frame, packet, done));
                 int used = await done.Task;

@@ -74,7 +74,9 @@ node Tools/RuneEffectPreview/StarPatrol/preview.mjs --frames 44,57,96,181,445,60
 
 [喷焰与持枪后撤对照](Reference/JetComparison.png)使用同帧 FNA 画面。主翼与龙骑兵共用 [PatrolJets](Pixel/PatrolJets.cs.txt)，导弹仍由 [Missiles](Original/Missiles.cs.txt) 单独绘制。
 
-- 每侧三个喷口：中间沿炮轴直喷，上下随翼缝开合。先投影喷口和方向，再沿同一条直线叠加蓝色外焰、冰蓝内焰和白芯。`JetSpread` 调整夹角，`JetRate` 和 `JetPulse` 控制沿轴流动和长度脉动，火星沿平行轨道飞出。
+- 每侧三个喷口：中间沿炮轴直喷，上下随翼缝开合。先投影喷口和方向，再沿同一条直线叠加蓝色外焰、冰蓝内焰和白芯。`JetSpread` 调整夹角，`JetRate` 和 `JetPulse` 控制沿轴流动和长度脉动。
+- 只有主翼从翼缝的蓝焰中喷出[虹冕单发粒子](../PrismCrown/SwayParticle.cs.txt)。每个喷口每 5 帧发射一颗，各口错峰，常态冰蓝，增推时转为橙色。沿出生帧的喷口轴后移 `SparkSetback`（29 世界像素）。火星在玩家局部坐标中独立减速，全程跟随玩家平移，保留出生时的方向，不随翼片旋转或玩家转身翻面。
+- `SparkClearance` 从当前星轴沿翼后方向量取，随透视缩短。收翼时若靠近旧火星，按彩晕包围盒收小整颗，过肩侧转时逐渐隐藏。暗底 2× 看飞行 F0–11 的翼缝、F108 的过肩、F133 和 F242 的左右横飞，再查猪鲨 F594–605 的后撤。运行 `--wings` 时固定翼姿和当前玩家位置，逐像素比较静止与斜向后撤的火星（`jet-idle.png`、`jet-retreat.png`）。
 - 复用 [plume.png](Original/art/plume.png) 和 [soft.png](Original/art/soft.png)。喷焰先画，翼甲和角色随后遮挡，翼尖亮光最后合成。像素版不分配旧版的火流图集，也不逐帧生成噪声。
 
 ## 独立旧版火焰和时机

@@ -1,0 +1,128 @@
+using static PrismLight;
+
+// 沿光轴的惯性和离轴的回摆分开计算。按年龄还原同一条轨迹，倒放时也不重抽方向。
+readonly record struct SwayParticle(int Key,bool Pierce)
+{
+    static int MaxLife => 30;
+    internal static int End => LightFracture.BeamTicks+MaxLife;
+    static float MinLife => 21;
+    static float Glide => 2.3f;
+    static float Surge => 85;
+    static float Spread => 52;
+    static float Drag => .105f;
+    static float Sway => 12;
+    static float TurnPeriod => 15;
+    static float TurnRise => 7;
+    static float PierceExtraLife => 5;
+    internal static float MaxJetLife => MaxLife+PierceExtraLife;
+    static float Exposure => 3.2f;
+    internal float Life => MathHelper.Lerp(MinLife,MaxLife,Rand(Key+1))+(Pierce ? PierceExtraLife : 0);
+    internal float Phase => Tau*Rand(Key+2);
+    internal float Size => .72f+.56f*Rand(Key+3);
+    internal float Trace => Exposure*Size;
+
+    internal V Offset(float age)
+    {
+        float travel=1-Exp(-Drag*age);
+        float forward=Glide*age+Surge*(.44f+.82f*Rand(Key+4))*travel;
+        float side=(Rand(Key+5)<.5f ? -1 : 1)*Spread*(.18f+.92f*Rand(Key+6))*travel;
+        if (!Pierce)
+        {
+            float variation=.52f+.64f*Rand(Key+8);
+            float turn=Tau*age/(TurnPeriod*(.7f+.6f*Rand(Key+7)));
+            float swing=Sin(Phase+turn+.54f*Sin(Phase+turn*.63f));
+            side+=Sway*variation*Ease(0,TurnRise,age)*swing;
+        }
+        return new(forward,side);
+    }
+}
+
+sealed partial class PrismLight
+{
+    static Rectangle Filament => new(1664,640,192,64);
+    static float ParticleSpacing => 29;
+    static float SpokeSpacing => ParticleSpacing*2.35f;
+    static float ParticleHalfWidth => 3.2f;
+    static float PierceSkipRate => .15f;
+    static int PierceLead => 4;
+    static float PierceDelayRange => 1.25f;
+    static Rectangle DustHalo => new(1664,720,192,128);
+    static float PierceDustHalfWidth => 1.4f;
+    static float DustBurstHalfLength => 34;
+    static float DustBurstDecay => .32f;
+    static float DustBurstShare => .76f;
+    static float DustPointTicks => 5;
+    static float DustCollapseTicks => 12;
+    static float DustHaloRadius => 13;
+    internal static float DustHaloStretch => 1.65f;
+    static float DustCoreLight => 1;
+    static float DustHaloLight => .94f;
+    static float ParticleFade => .55f;
+    static float ParticleRise => 2;
+    static float BaseIntensity => .82f;
+    static float FlutterSpeed => .49f;
+    static float SpokeLight => .78f;
+    static float CoreLength => .73f;
+    static float CoreWidth => .56f;
+    static float CoreLight => .84f;
+
+    // 白芯和彩晕在长芒收成点之前就开始缩小，收点后延续同一速度。
+    internal static (float Length,float Core,float Radius) JetSize(SwayParticle mote,float age)
+    {
+        float remaining=mote.Life-age;
+        float u=Sat((remaining-DustPointTicks)/(mote.Life-DustPointTicks));
+        float length=DustBurstHalfLength*mote.Size*u*u*MathHelper.Lerp(1,Exp(-DustBurstDecay*age),DustBurstShare);
+        float scale=Sat(remaining/DustCollapseTicks);
+        float radius=DustHaloRadius*(.85f+.3f*Rand(mote.Key+9))*scale;
+        return (length,PierceDustHalfWidth*scale,radius);
+    }
+
+    internal void JetLight(V center,V along,(float Length,float Core,float Radius) size,C hue,float power)
+    {
+        var (length,core,radius)=size;
+        V normal=Normal(along);
+        Stamp(DustHalo,center,along*(radius+length*DustHaloStretch),normal*radius,Shine(hue,DustHaloLight*power));
+        Stamp(Filament,center,along*(length+core),normal*core,Shine(C.White,DustCoreLight*power));
+    }
+
+    void ShedLight(V origin,V axis,float reach,int birth,int cut,C tint,bool paired,bool spoke=false)
+    {
+        bool pierce=!spoke;
+        if (cut<=(pierce ? -PierceLead : 0) || cut>=SwayParticle.End) return;
+        // 单挂和折光在束身收细时整束释出。提前取停供时的种子，跨过停供帧也不换位置。
+        var line=LightFracture.Beam(birth,Max(0,cut));
+        int count=(int)Ceiling(reach/(spoke ? SpokeSpacing : ParticleSpacing));
+        for (int i=0;i<count;i++)
+        {
+            int key=line.Seed*101+i*17;
+            // 只抽去部分落点，留下的粒子沿用原种子、位置和轨迹。
+            if (pierce && Rand(key+13)<PierceSkipRate) continue;
+            float x=reach*(i+Rand(key))/count;
+            float age=pierce ? cut+PierceLead-PierceDelayRange*Rand(key+12) : cut-line.BeamReleaseAt(x);
+            var mote=new SwayParticle(key,pierce);
+            if (age<=0 || age>=mote.Life) continue;
+
+            // 双门从各自一端向内射。出生点属于锁定的旧光路，之后不再跟随镜面。
+            V dir=paired && x>reach*.5f ? -axis : axis;
+            V head=mote.Offset(age),tail=mote.Offset(Max(0,age-mote.Trace));
+            if (head==tail) continue;
+            V delta=(head-tail)*.5f;
+            V half=dir*delta.X+Normal(dir)*delta.Y;
+            V center=origin+axis*x+dir*tail.X+Normal(dir)*tail.Y+half;
+            V along=V.Normalize(half),normal=Normal(along);
+            C hue=spoke ? tint : C.Lerp(tint,Rand(key+10)<.5f ? Ice : Lilac,Rand(key+11));
+            if (pierce)
+            {
+                JetLight(center,along,JetSize(mote,age),hue,1);
+                continue;
+            }
+            float light=Ease(0,ParticleRise,age)*(1-Ease(ParticleFade,1,age/mote.Life));
+            float flutter=BaseIntensity+.18f*Sin(mote.Phase+age*FlutterSpeed);
+            float width=ParticleHalfWidth*(.55f+.73f*Rand(key+9))*flutter;
+            width=Min(width,half.Length());
+            if (spoke) light*=SpokeLight;
+            Stamp(Filament,center,half,normal*width,Shine(hue,light));
+            Stamp(Filament,center,half*CoreLength,normal*(width*CoreWidth),Shine(Pearl,light*flutter*CoreLight));
+        }
+    }
+}

@@ -5,6 +5,31 @@ const path = require('node:path');
 const output = path.resolve(__dirname,'../../.vissandbox/effect-lab/tail');
 fs.mkdirSync(output,{recursive:true});
 
+// 关闭 Bloom 后按八邻域分离亮芯。面积除以较长边估计粗细，斜向细芒也能识别。
+function emberShapes() {
+  const w=view.width, lit=new Uint8Array(pixels.length), stack=[];
+  let dots=0, streaks=0, thick=0;
+  for(let i=0;i<pixels.length;i++) lit[i]=(pixels[i]>>>8&255)>90;
+  for(let i=0;i<lit.length;i++) if(lit[i]) {
+    let left=w, right=0, top=view.height, bottom=0, area=0;
+    stack.push(i); lit[i]=0;
+    while(stack.length) {
+      const k=stack.pop(), x=k%w, y=Math.floor(k/w);
+      left=Math.min(left,x); right=Math.max(right,x);
+      top=Math.min(top,y); bottom=Math.max(bottom,y); area++;
+      for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) {
+        const n=k+dy*w+dx;
+        if(lit[n]) {lit[n]=0; stack.push(n);}
+      }
+    }
+    const span=Math.max(right-left,bottom-top)+1;
+    if(span<=4 && area>=2) dots++;
+    if(span>=8 && area/span<=3) streaks++;
+    if(area/span>4) thick++;
+  }
+  return {dots,streaks,thick};
+}
+
 // 在 FNA 本体上数互不相连的亮片，排除抗锯齿留下的孤立像素。
 function impactPixels() {
   const w=view.width, h=view.height, core=new Uint8Array(pixels.length);
@@ -65,22 +90,25 @@ function impactPixels() {
   });
   await page.goto(url);
   await page.waitForFunction(()=>current>=0);
-  const motion = await page.evaluate(()=>[info.swingCount, info.particleCount]);
-  console.log('至少两次转向反转 / 全部火星', motion);
-  assert(motion[0] > motion[1]*.65, '火星轨迹缺少往复偏转');
+  const {swingCount,forwardCount,flameSwingCount,flameForwardCount,flameMaxStartDistance,particleCount} = await page.evaluate(()=>info);
+  console.log('摇曳粒子', {swingCount,forwardCount,flameSwingCount,flameForwardCount,flameMaxStartDistance,particleCount});
+  assert(Math.max(swingCount,flameSwingCount) < particleCount*.1, '粒子不应频繁反向扭动');
+  assert.equal(forwardCount,particleCount,'受击后每颗轻屑都应沿自己的出射方向继续前进');
+  assert.equal(flameForwardCount,particleCount,'火焰余烬应从起步就朝右上方飘移');
+  assert(flameMaxStartDistance < 3,'火焰余烬出生后 5 帧内应留在火源附近');
   const cycle = await page.evaluate(async()=>{
-    const starts=[];
+    const starts=[], start=performance.now();
     let prev=current;
     while(starts.length<3) {
       await new Promise(requestAnimationFrame);
       if (current<prev) starts.push(performance.now());
       prev=current;
-      if (performance.now()>5200) throw Error('正常播放未按期循环');
+      if (performance.now()-start>7500) throw Error('正常播放未按期循环');
     }
     return (starts[2]-starts[0])/2;
   });
   console.log('1× 实际循环 ms',cycle);
-  assert(cycle>720 && cycle<920);
+  assert(cycle>1900 && cycle<2170);
   await page.keyboard.press('Space'); await ready();
   await frame(15); const snapshot = await stats();
   await page.keyboard.press('ArrowRight'); await ready();
@@ -107,6 +135,7 @@ function impactPixels() {
   const beamOn=await coverage(); await click('bloom'); const beamOff=await coverage();
   assert(beamOn.outer>1000 && beamOff.outer===0 && beamOff.lit>0);
   await click('hit');
+  assert.equal(await page.locator('#hit').innerText(),'摇曳粒子');
   await frame(0); assert.equal((await stats()).total,0);
   await frame(1);
   const spread = () => page.evaluate(()=>{
@@ -118,7 +147,47 @@ function impactPixels() {
   });
   const start=await spread(); await frame(24); const later=await spread();
   console.log('命中点最远距离',start,later);
-  assert(start>0 && start<60 && later>200, '火花应从一个接触点向外散开');
+  assert(start>0 && start<60 && later>200, '摇曳粒子应从一个接触点向外散开');
+  const sway = async mode=>{
+    await page.locator('#swaySettings [value='+mode+']').click(); await ready();
+    assert.equal(new URL(page.url()).searchParams.get('mode'),mode);
+  };
+  // 同一时刻，受击轻屑覆盖四个象限，火焰余烬聚集在一束上升气流中。
+  const quadrants = () => page.evaluate(()=>{
+    const counts=[0,0,0,0];
+    for(let i=0;i<pixels.length;i++) if((pixels[i]>>>8&255)>48) {
+      const x=i%view.width-view.width*.5, y=Math.floor(i/view.width)-view.height*.54;
+      if(Math.abs(x)>25 && Math.abs(y)>25) counts[Number(x>0)+2*Number(y>0)]++;
+    }
+    return counts;
+  });
+  await frame(48.25); const burst=await stats();
+  assert((await quadrants()).every(n=>n>10));
+  await sway('flame');
+  assert.deepEqual(await page.evaluate(()=>[current/info.samples,playing]),[48.25,false]);
+  const flame=await stats(); assert(flame.total>0); assert.notDeepEqual(flame,burst);
+  for (const f of [0,24,48,72,96,120]) {
+    await frame(f);
+    const {dots,streaks,thick}=await page.evaluate(emberShapes);
+    assert(dots>=16 && streaks>=8 && thick<=1,
+      `火焰 F${f} 应同时看见细芒和星点，当前星点 ${dots}、细芒 ${streaks}、粗块 ${thick}`);
+  }
+  // 跨循环与正常播放都只前进 0.25 帧，比较原生像素，防止整批清空或重排。
+  await frame(122); assert((await stats()).total>0);
+  await page.evaluate(()=>{window.previousEmbers=pixels.slice();});
+  const stepDifference = async f=>{
+    await frame(f);
+    return page.evaluate(()=>{
+      let diff=0;
+      for(let i=0;i<pixels.length;i++) diff+=Math.abs((pixels[i]>>>8&255)-(previousEmbers[i]>>>8&255));
+      previousEmbers.set(pixels);
+      return diff;
+    });
+  };
+  const wrap=await stepDifference(0), next=await stepDifference(.25);
+  console.log('火焰余烬 · 跨循环与相邻帧差异',wrap,next);
+  assert(wrap>0 && wrap<next*1.5 && wrap>next*.5,'火焰循环处应保持连续漂移');
+  await frame(48.25); await sway('burst'); assert.deepEqual(await stats(),burst);
   await frame(43); const sparkOff=await coverage();
   await click('bloom'); const sparkOn=await coverage();
   assert(sparkOff.lit>0 && sparkOff.lit<6000 && sparkOn.lit>5*sparkOff.lit);
@@ -242,9 +311,13 @@ function impactPixels() {
   await page.locator('#shell').fill(await page.evaluate(()=>info.impactColor)); await ready();
   assert.deepEqual(await page.evaluate(impactPixels),bolt);
   await mode('hit');
+  await page.goto(url+'?effect=hit&mode=flame&frame=48.25'); await ready();
+  assert.equal(await page.locator('#swaySettings [aria-pressed=true]').innerText(),'火焰余烬');
+  await click('bloom'); assert.deepEqual(await stats(),flame);
+  await click('bloom'); await sway('burst');
   if (process.argv.includes('--export')) {
-    for (const id of ['hit','strike','line','impact']) {
-      await click(id);
+    for (const id of ['hit','flame','strike','line','impact']) {
+      if (id==='flame') await sway('flame'); else await click(id);
       const {first,last,rate} = await page.evaluate(()=>clip);
       for(let i=0;first+i*rate/60<=last;i++) {await frame(first+i*rate/60); await save(`${id}-${i}`);}
     }

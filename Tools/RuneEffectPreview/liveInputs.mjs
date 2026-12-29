@@ -8,6 +8,7 @@ export function liveInputs(dir) {
     /\.(cs\.txt|png|json|xnb)$/i.test(p) && !/(^|\/)(Reference|Examples|Shader)\//.test(p) &&
     !p.endsWith('.source.json') && p!=='StarPatrol/Original/Host.cs.txt');
   files.push('Preview.csproj.txt','run.mjs','bloom.mjs','liveInputs.mjs',
+    '../EffectLab/ImpactSpikes.cs.txt','../EffectLab/Assets/ImpactStreaks.png','../EffectLab/Assets/ImpactSpikes.xnb',
     '../../Drawing/DrawSystem.cs','../../Drawing/RenderHelper.cs','../../Drawing/DrawHelper.Effects.cs',
     '../../Drawing/LayerDrawRequestSystem.cs','../../RoguelikeSystem/RunePlaques/RunePlaqueVisual.cs',
     '../../RoguelikeSystem/RunePlaques/Assets/RunePlaqueParticles.png',

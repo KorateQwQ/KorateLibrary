@@ -73,7 +73,8 @@ node Tools/RuneEffectPreview/check.cjs
 - [锁向与俯仰](Draco/DracoBreath.cs.txt)在每次起势时用 DracoAim.Begin 记录朝向，随后每帧调用 Advance。目标进入颌下、越过骑手或丢失时保留最后一次有效仰角。回到前方才限速跟随，扫掠节奏独立推进。玩家位移保留，转向请求在收火后才生效。
 - [颈部曲线](Draco/DracoBreath.cs.txt)保留原先的头部位置、嘴部铰点和喷射轴。鞍座到龙头的曲线沿上颌方向收尾，向镜头方向弯曲以容纳剩余弧长。启动时检查双向喷吐全程的头颈折角，超过 15° 会报告场景和帧号。
 - [热流](Draco/Starfire.cs.txt)沿离口时的方向和部分移动惯性扩散。半分辨率热场的 R、G 存热量和加权年龄，B 存沿相邻热团延伸的金线。调节 `FilamentPeriod`、`FilamentLength` 和 `FilamentOffset` 控制金线间隔、长度与离轴距离。[材质](Draco/Starfire.fx)把细噪声集中在冷却的外焰，金线只随大涡流偏移。
-- [龙口火星](Draco/DracoMuzzle.cs.txt)每帧发射，按 `VolleyPeriod` 加强一簇。青白反冲与金橙前喷分别调 `Recoil` 和 `Spray` 系列属性。两组和[星屑](Draco/DracoFlameLight.cs.txt)都读取出生时的热流记录。4× 看第 60–66 帧的反冲和前喷，2× 看第 96、134 帧的金线，停火后对照第 209、220 帧，反向看第 363 帧。
+- [龙口打击粒子](Draco/DracoMuzzle.cs.txt)在喷吐的每一帧发出一支主刺和两支侧刺。使用 [EffectLab](../EffectLab/README.md#打击粒子) 的 `520g` 轮廓与消融材质，图集第四行仅限预览。每支保留离口位置、方向和移动惯性，约 6–8 帧内从根部蚀开。调 `MainSize`、`SideSize` 改长度与宽度，调 `Life`、`BreakAt` 改重叠时间。第 61–66 帧看下侧尖刺是否连续，第 358 帧看反向起喷。
+- [喷射型粒子](PrismCrown/SwayParticle.cs.txt)只点缀焰缘。金橙前喷 `Spray` 每 3 帧一颗，青白反冲 `Recoil` 每 4 帧一颗，远处星屑 `Cinders` 每帧一颗。2× 看第 96、134 帧的疏密，停火后对照第 209、220 帧的余星。
 - [演示](Draco/BreathScene.cs.txt)负责重放历史、镜头和接触闪光，未接入伤害、装备或飞行物理。正式接入时由施法实例保留本次锁向状态和最近的喷吐记录。
 
 在 KL 根目录用 `node Tools/RuneEffectPreview/bake.mjs --draco` 编译龙炎材质。更新后运行 `node Tools/RuneEffectPreview/start.mjs`，启动检查覆盖双向扫掠、穿身、逆飞、丢失与重新锁定、热流重放、骑手站位和收招转向。再运行 `node Tools/RuneEffectPreview/Draco/check-flame.cjs`，用 Playwright 和 Chrome 检查三种目标、三种镜头、不同背景、倒序跳转和原速播放，截图保存在 `.vissandbox/draco/starfire/`。
@@ -114,7 +115,7 @@ node Tools/RuneEffectPreview/SwordCourt/check.cjs --play
 
 [雪崩追逐](http://127.0.0.1:53174/?shot=雪崩#prismCrown)和[串联追逐](http://127.0.0.1:53174/?shot=串联#prismCrown)共用[万仞的撤退和冲锋路线](FishronPursuit.cs.txt)。2× 看猪鲨追近和玩家拉开，4× 跟拍追击。两轮齐射期间，猪鲨还会从相反的方向上下穿插。追逐只用于实时预览，未模拟原版 AI。
 
-折光双门在本地跟随目标中心，开火当帧锁定世界位置。折射三角门和雪崩五边门随玩家移动，入射圆镜与主门共用一条光轴。当前[转速上限](PrismCrown/CrownResponse.cs.txt)为每帧 1.2°，按 60 帧每秒计算为 72°/秒。出镜后飞弹按各自的出生位置和方向飞行，转向限制只作用于镜组。折射断光和飞弹命中的余迹留在当时的位置。
+[折光双门](http://127.0.0.1:53174/?target=group&shot=折光#prismCrown)相距 680 px（`GateSpan`），跟随目标中心，开火当帧锁定世界位置。单独播放折光时，2× 按两镜中点取景，停供后逐渐转回目标。折射三角门和雪崩五边门随玩家移动，入射圆镜与主门共用一条光轴。当前[转速上限](PrismCrown/CrownResponse.cs.txt)为每帧 1.2°，按 60 帧每秒计算为 72°/秒。出镜后飞弹按各自的出生位置和方向飞行，转向限制只作用于镜组。折射断光和飞弹命中的余迹留在当时的位置。
 
 [法师飞行](PrismCrown/CrownFlight.cs.txt)从最近 3 帧的世界位移取速度，与 7 帧前的速度比较。加速时身体向移动方向倾斜，羽片收窄，碎光沿飞过的路线散开。制动时脚先送向前方，上下羽张开，羽尖稍后回收。背环在转身时经过背心，杖柄跟着手臂转动，瞄准和射击仍按原排程。用 2× 镜头看[折光](http://127.0.0.1:53174/?shot=折光#prismCrown)第 306–330 帧和[雪崩](http://127.0.0.1:53174/?shot=雪崩#prismCrown)第 754–780 帧的两次反向加速，串联第 1232–1264 帧看减速收翼。
 
@@ -156,21 +157,51 @@ node Tools/RuneEffectPreview/PrismCrown/share.mjs --review --valley
 
 ### 虹冕的镜口喷发
 
-在「单挂」看第二发 F162–164：细束用 `PierceSpraySpread`，长芒沿光轴两侧各展开最多 14°。对照下方双门的宽扇面；折射与雪崩也用小圆镜，不能仅凭镜子大小决定散角。
+在[群怪单挂](http://127.0.0.1:53174/?target=group&shot=单挂#prismCrown)看 F123–126、159–162、195–198。每次开火，细芒和打击尖刺同时从锁定的镜心向前喷出，共用虹冕这次 Bloom 捕获。
 
-![单挂 F162 同帧对照：左侧沿用双门散角，右侧只收窄细束的喷发方向。](Examples/crown-spray-angle.png)
+- [PierceJet](PrismCrown/LightAttack.cs.txt) 保留每侧 8 个角度分区中靠外的 5 个，合计 10 颗。细芒沿用原轨迹，离光轴 10.5° 到 18°，飞出后收成小亮点。
+- [MuzzleImpact](PrismCrown/MuzzleImpact.cs.txt) 复用 [EffectLab 喷口前射](../EffectLab/README.md#打击粒子)的 5 支尖刺和 5 枚窄片，全部固定为 `520g`（`ImpactStreaks.png` 第四行）。按原样例 0.48 倍尺寸、2.1 倍速度播放。F127–129 看上侧尖刺从根部蚀开，残尖继续外移。这套素材仅供工具预览。
 
-在「串联」看左门：F1126 起射，F1128–1130 细长亮痕冲出光晕，F1131–1134 前尖继续往外走，尾端追上来。按[爆炸与镜口喷发](../../Drawing/VFX/Particles.md#爆炸与镜口喷发)检查，不把发射冲量套给蓄力吸入、命中碎片或断口。
+镜口细芒和束身飞屑共用白芯、彩晕和收点曲线。镜口细芒单独用 `PierceJetRange` 290 px 和 `PierceJetDrag` 0.43 控制冲量，`PierceJetStretch` 把长芒拉到 2.15 倍，白芯后端最多回到镜口。额外辉光在 3 帧内退去，`PierceJetAgeRate` 1.32 让镜口余星先于束身飞屑收完。
 
-![串联 F1130 同帧对照：左侧是固定长度的短火星，右侧是沿真实位移拉长的喷发亮痕。](Examples/crown-spray-speed.png)
+`check.cjs --live --fan` 检查上下两侧都喷出亮芒，跟踪上侧细芒 F124–128 的前进与收短，并核对 520.G 侧叉从展开到消失及切换种子后回看的画面。用 `PrismCrown/check.cjs` 在猪鲨场景核对 F128 白芯和外晕。下图保留早期散角对照，当前单挂细芒的总散角为 36°。
 
-[Eject](PrismCrown/LightAttack.cs.txt) 用 `SprayRange` 控制飞行范围，`SprayExposure` 控制回看轨迹的帧数，`SprayHalfWidth` 单独控制粗细。`node Tools/RuneEffectPreview/check.cjs --live --fan` 在暗底 1× 下追踪 F1130–1133 左门右上方同一根亮痕，检查前尖逐帧减速、可见长度同时缩短。
+![早期单挂 F162 左侧沿用双门散角，右侧收窄到 28°。](Examples/crown-spray-angle.png)
+
+折光和串联的两扇主镜各向内喷一簇，分别用独立种子。每扇镜保留 10 颗细芒，出射方向偏离光轴约 29°–51°。520.G 尖刺沿轴缩至样例的 0.62 倍，横向放到 1.14 倍，白芯外圈和余星偏紫。外侧小圆镜到主镜的 82 px 入射段不变。
+
+![早期串联 F1130 的固定短火星与位移亮痕对照，保留作历史参考。](Examples/crown-spray-speed.png)
+
+用 `node Tools/RuneEffectPreview/check.cjs --live --fan` 检查折光 F265、268、278 两侧镜口的起喷与收短。串联 F1130–1133 追踪左门右上方同一根亮痕的前尖和长度。用 `PrismCrown/check.cjs` 检查猪鲨追击时折光 F266、368 两侧主镜在 2× 下的取景。
+
+### 虹冕单发的喷射型粒子
+
+先看[群怪单挂循环](http://127.0.0.1:53174/?target=group&shot=单挂#prismCrown)，再对照[喷射型粒子教学](../../Drawing/VFX/Particles.md#喷射型粒子)。三发分别在 F130、166、202 开始断裂。回放保留到 F233，和折光片段的开头重叠，完整演出不加帧。
+
+单挂束身按固定种子抽去约 15% 的飞屑（`PierceSkipRate`），保留其余粒子的原位置和轨迹。下图为减量前的运动参考。
+
+![群怪第一发 F125–161。看上侧的蓝白长芒怎样减速并收成亮点。](Examples/crown-jet.webp)
+
+| 观察时刻 | 看哪里 | [单发分支](PrismCrown/SwayParticle.cs.txt)的当前取值 |
+| --- | --- | --- |
+| F127–129 起喷 | 光束仍然连着，沿线已经几乎同时飞出长芒 | `PierceLead` 提前 4 帧，`PierceDelayRange` 让出生时间错开最多 1.25 帧 |
+| F130–138 减速 | 细屑沿射向前进，向各自一侧散开。长芒很快收成短芒 | `Surge` 85 和 `Spread` 52 是随机变化前的前冲和侧向距离。`Drag` 0.105 控制减速，`Glide` 保留每帧 2.3 px 的前进速度 |
+| F145 余星 | 光束已退，剩下的亮点仍有白芯和彩晕 | `DustCoreLight` 1、`DustHaloLight` 0.94，单发全程保持这两个强度。`PierceDustHalfWidth` 1.4、`DustHaloRadius` 13 分别控制白芯半宽和基础晕光半径 |
+| F154–157 收尾 | 只有零星火星还在飘，各自缩至零 | 寿命约 26–35 帧。`DustCollapseTicks` 让半径从最后 12 帧起匀速收小，`DustPointTicks` 让最后 5 帧只剩圆点 |
+
+**想让这版看起来更快**，先加大 `DustBurstHalfLength`（当前基础半长 34 px）。`DustBurstShare` 0.76 决定初始长度中快速回收的比例，`DustBurstDecay` 0.32 决定这部分收得多快。`Exposure` 只决定单发取哪段位移计算中心和朝向。改变初始长度不必改飞行轨迹。
+
+束身飞屑保持恒定发光强度。镜口的短闪在同一批中额外叠一层局部光晕，单独按年龄退去。[Shine](PrismCrown/PrismLight.cs.txt) 会把强度限制到 1，直接把常态强度调到 1 以上不会继续变亮。
+
+双门沿用单挂的减量、喷射时机和收点曲线，两半光路分别向中间前冲。六色折射仍按各处覆盖率降到一半的时刻释出，保留 `Sway` 和 `TurnPeriod` 控制的回摆。单发共用 [EffectLab 的轮廓](../EffectLab/Assets/Filament.png)，彩晕由 [atlas.py](PrismCrown/atlas.py) 烘焙。修改遮罩后重跑图集脚本。
+
+**复现动图**时按上文启动实时服务，用 `share.mjs --target group --frames` 指定以逗号分隔的 F125–161 帧号。取深色 1× 原图左上角 (1376, 565) 起的 540×292 px，按每帧 50 ms 回看。`check.cjs --live --fan` 检查 F129 沿线四段都有粒子飞出，再追踪 F135–146 的一颗短芒，检查收短、前进、侧向减速和反向定位。折射 F619 检查原紫束只剩离散短芒，F647 验证清空。
 
 ### 虹冕的随机断裂基准
 
 单挂第一发是[共用光线消融标准](../../Drawing/VFX/Dissolve.md)的基准场景。下面的帧号、材质、测量位置和命令只用于重现与验证虹冕。
 
-![单挂第一发远端原生像素截图，左至右、上至下为 F129、130、131、132、135、138。](Examples/crown-release.png)
+![加入喷射型粒子前的单挂第一发远端原生像素基准，左至右、上至下为 F129、130、131、132、135、138。](Examples/crown-release.png)
 
 旧版在 F130 撤掉 `Spectrum`，用两层 `Profile` 重画残线。虽然中心线没动，远端发光宽度却从约 6.7 px 反弹到 9.5 px，整段亮线又停了几帧。现在 [Pulse](PrismCrown/LightAttack.cs.txt) 继续画原束身，[LightFracture](PrismCrown/LightFracture.cs.txt) 只返回覆盖率和收窄比例。`Lead` 让停供第一帧就能看到局部消融，不提前改变仍在供能的画面。沿线三种尺度的寿命由本次发射的种子确定，不能按帧重抽。
 

@@ -69,10 +69,23 @@ sealed partial class PrismLight
     static float SprayMinRange => .32f;
     static float SprayMinLife => .52f;
     static float SpraySpread => 1.93f;
-    static float PierceSpraySpread => MathHelper.ToRadians(28);
+    static float PierceSpraySpread => MathHelper.ToRadians(36);
+    static float PierceJetInnerAngle => MathHelper.ToRadians(6);
+    static float GateJetInnerAngle => MathHelper.ToRadians(16);
+    static float GateJetOuterAngle => MathHelper.ToRadians(51);
     static float SprayExposure => 2.6f;
     static float SprayHalfWidth => 1.8f;
     static float SmallSprayScale => .52f;
+    static int PierceJetBands => 8;
+    static int PierceJetPairs => 5;
+    static float PierceJetRange => 290;
+    static float PierceJetMinRange => .42f;
+    static float PierceJetDrag => .43f;
+    static float PierceJetGlide => 1.7f;
+    static float PierceJetStretch => 2.15f;
+    static float PierceJetAgeRate => 1.32f;
+    static float PierceJetFlashTicks => 3;
+    static float PierceJetFlash => .78f;
     static C Corona => new(179,76,255);
 
     public void Dart(LightDart dart)
@@ -168,9 +181,15 @@ sealed partial class PrismLight
             else Mouth(beam,tick,p,axis,aperture,power);
         }
         BeamBody(beam,tick);
-        if (age<0 || age>=ShockTicks || tick>=beam.SilkEnd) return;
-        Eject(beam,p,axis,age,narrow:!beam.Paired);
-        if (beam.Paired) Eject(beam,beam.Sink,-axis,age);
+        ShedLight(beam.Source,beam.Axis,beam.Reach,beam.Birth,tick-beam.Snap,beam.Paired ? Corona : Blue,beam.Paired);
+        if (age<0) return;
+        if (age>=ShockTicks && age*PierceJetAgeRate>=SwayParticle.MaxJetLife) return;
+        for (int i=0;i<beam.MuzzleCount;i++)
+        {
+            var (at,dir,seed)=beam.MuzzleAt(i);
+            if (age<ShockTicks) ShockFront(beam,at,dir,age);
+            if (age*PierceJetAgeRate<SwayParticle.MaxJetLife) PierceJet(at,dir,seed,age,beam.Paired);
+        }
     }
 
     // EffectLab 单独展示这一层，不提交镜面、喷发和命中反馈。
@@ -234,9 +253,39 @@ sealed partial class PrismLight
         Arc(at,axis*radius*.32f,lens.Y*.91f,-1.34f,2.68f,2.8f,Shine(Pearl,power));
     }
 
-    void Eject(CrownBeam beam,V at,V axis,float age,bool narrow=false)
+    // 双门主束更粗，放宽喷射扇面。冲量、收短和余星与单挂共用。
+    void PierceJet(V at,V axis,int seed,int age,bool paired)
     {
-        float scale=beam.Paired ? 1 : SmallSprayScale;
+        float inner=paired ? GateJetInnerAngle : PierceJetInnerAngle;
+        float outer=paired ? GateJetOuterAngle : PierceSpraySpread*.5f;
+        // 保留外侧的出射角和原轨迹，内侧三对让给 520.G 的主刺和侧叉。
+        int firstBand=Math.Max(0,PierceJetBands-PierceJetPairs);
+        for (int i=firstBand*2;i<PierceJetBands*2;i++)
+        {
+            int key=unchecked(seed*53+i*11);
+            // 错开尺寸与散角的随机数。首帧内错时出镜，让余星比束身粒子早收。
+            var mote=new SwayParticle(key+1,Pierce:true);
+            float t=age+1-Rand(key), jetAge=t*PierceJetAgeRate;
+            if (jetAge>=mote.Life) continue;
+            // 左右交替分区，在各自的小扇区内随机取角，避开最亮的束芯。
+            float side=(i&1)==0 ? -1 : 1;
+            float lane=(i/2+Rand(key+3))/PierceJetBands;
+            V dir=Rotate(axis,side*MathHelper.Lerp(inner,outer,lane));
+            float range=PierceJetRange*MathHelper.Lerp(PierceJetMinRange,1,Rand(key+5));
+            float distance=range*(1-Exp(-PierceJetDrag*t))+PierceJetGlide*t;
+            V center=at+dir*distance;
+            var (length,core,radius)=JetSize(mote,jetAge);
+            // 白芯的后端止于镜口，起喷额外的彩晕只留几帧。
+            length=Min(length*PierceJetStretch,Max(0,distance-core));
+            C hue=C.Lerp(paired ? Corona : Blue,Rand(key+7)<.5f ? Ice : Lilac,Rand(key+8));
+            float flash=PierceJetFlash*(1-Ease(0,PierceJetFlashTicks,t));
+            if (flash>0) Stamp(Haze,center,dir*length,Normal(dir)*radius,Shine(hue,flash));
+            JetLight(center,dir,(length,core,radius),hue,1);
+        }
+    }
+
+    void ShockFront(CrownBeam beam,V at,V axis,float age)
+    {
         V n=Normal(axis);
         for (int i=0;i<2;i++)
         {
@@ -246,15 +295,20 @@ sealed partial class PrismLight
             V center=at+axis*(t*ShellSpeed*(1-.3f*i));
             Arc(center,axis*r*.29f,n*r,-PI/2,PI,3.9f*(1-u),Shine(Pearl,(1-u)*(1-u)));
         }
-        // 镜口冲量先快后慢。前尖和尾端取同一条轨迹的两个时刻，不把长芒伸到镜后。
+    }
+
+    void Eject(CrownBeam beam,V at,V axis,float age)
+    {
+        ShockFront(beam,at,axis,age);
+        // 前尖和尾端取同一条轨迹的两个时刻，不把长芒伸到镜后。
         if (age<=0) return;
-        float spread=narrow ? PierceSpraySpread : SpraySpread;
+        float scale=beam.Paired ? 1 : SmallSprayScale;
         for (int i=0;i<SprayCount*scale;i++)
         {
             int key=beam.Birth*53+i*11;
             float life=ShockTicks*MathHelper.Lerp(SprayMinLife,1,Rand(key));
             if (age>=life) continue;
-            V dir=Rotate(axis,(Rand(key+3)-.5f)*spread);
+            V dir=Rotate(axis,(Rand(key+3)-.5f)*SpraySpread);
             float range=SprayRange*scale*MathHelper.Lerp(SprayMinRange,1,Rand(key+6));
             float Distance(float t)
             {
@@ -263,7 +317,9 @@ sealed partial class PrismLight
             }
             float front=Distance(age), back=Distance(Max(0,age-SprayExposure));
             V half=dir*((front-back)*.5f);
-            Stamp(Needle,at+dir*front-half,half,Normal(dir)*SprayHalfWidth,Shine(Ice,1-age/life));
+            V center=at+dir*front-half;
+            float fade=1-age/life;
+            Stamp(Needle,center,half,Normal(dir)*SprayHalfWidth,Shine(Ice,fade));
         }
     }
 

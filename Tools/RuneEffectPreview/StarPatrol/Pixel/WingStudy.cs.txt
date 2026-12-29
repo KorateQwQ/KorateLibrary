@@ -3,7 +3,7 @@ static class WingStudy
 {
     static C Background => new(25, 26, 36);
     public static void Export(SpriteBatch batch, string output, Action checkHidden, PatrolRig rig,
-        StarPatrolScene battle, PatrolFlight flight)
+        Scene scene, StarPatrolScene battle, PatrolFlight flight)
     {
         var device = batch.GraphicsDevice;
         using var target = Frames.SceneTarget(device, Stage.Width, Stage.Height);
@@ -25,6 +25,15 @@ static class WingStudy
             crop.SaveAsPng(png, region.Width, region.Height);
             return pixels;
         }
+        // 固定当前帧与所有翼姿，只改变出生帧的玩家位置。纯局部运动应逐像素一致。
+        var pilot = new Scene.Travel(new V(240, 160), V.Zero, V.Zero, 1, true, 0, 0, 1);
+        C[] Sparks(string name, V step) => Capture(name, () => scene.DrawTravel(rig, 30, pilot,
+            t => pilot with { Center = pilot.Center + step * (t - 30) }), new(60, 64, 360, 192));
+        var idle = Sparks("jet-idle", V.Zero);
+        var retreat = Sparks("jet-retreat", new V(-14, 9));
+        if (!idle.AsSpan().SequenceEqual(retreat))
+            throw new InvalidDataException("巡星：改变玩家平移轨迹后，火星相对翼缝的位置发生变化");
+        Console.WriteLine("巡星：静止与斜向后撤的局部火星逐像素一致");
         Rectangle turntable = new(88, 32, 144, 112);
         Point hub = new(160, 96);
         // 亮点数量无法区分十字星与圆珠；逐点检查原图非透明区，留空处允许看见后方翼片。

@@ -63,7 +63,7 @@ sealed partial class PrismLight
 
     public void Refract(RefractionFan fan,RefractionFan frozen,int age)
     {
-        if (age<0 || age>=RefractionFan.End) return;
+        if (age<0 || age>=Math.Max(RefractionFan.End,RefractionFan.Cut+SwayParticle.End)) return;
         CrownBeam b=fan.Input;
         V axis=b.Axis, p=fan.Gate;
         float angle=Atan2(axis.Y,axis.X);
@@ -83,7 +83,7 @@ sealed partial class PrismLight
             GateOrbits(gate,open);
             Lens(gate,open,kick,1-kick);
         }
-        if (arrival<0 || cut>=LightFracture.BeamTicks) return;
+        if (arrival<0) return;
         // 镜面继续追瞄，六束光的门心、方向、前后层次和流纹留在最后一次实际照射的位置。
         int pose=RefractionFan.BeamPose(age);
         float reach=frozen.Reach(pose);
@@ -96,12 +96,19 @@ sealed partial class PrismLight
             {
                 float depth=Cos(RefractionFan.Phase(pose,i));
                 if ((depth>0)!=(side==1)) continue;
-                float width=MathHelper.Lerp(ThreadRadius,SpokeRadius,power)*(1+DepthWidth*depth);
                 V dir=frozen.Axis(pose,i);
-                FlowLine(frozen.Gate,dir,reach,width,SpokeColor(i),split*MathHelper.Lerp(FarLight,1,(depth+1)*.5f),
-                    pose-RefractionFan.Split,i,LightFracture.Beam(frozen.Input.Birth+i+1,cut));
+                int birth=frozen.Input.Birth+i+1;
+                C tint=SpokeColor(i);
+                if (cut<LightFracture.BeamTicks)
+                {
+                    float width=MathHelper.Lerp(ThreadRadius,SpokeRadius,power)*(1+DepthWidth*depth);
+                    FlowLine(frozen.Gate,dir,reach,width,tint,split*MathHelper.Lerp(FarLight,1,(depth+1)*.5f),
+                        pose-RefractionFan.Split,i,LightFracture.Beam(birth,cut));
+                }
+                ShedLight(frozen.Gate,dir,reach,birth,cut,tint,paired:false,spoke:true);
             }
         }
+        if (cut>=LightFracture.BeamTicks) return;
         if (arrival<ShockTicks) Eject(b,p,axis,arrival);
         Glow(p,FanRadius*(.43f+kick),Iris,.45f*power);
         Flash(p,FanRadius*(.42f+kick),angle+PI/2,Pearl,power);
