@@ -1,47 +1,75 @@
+// 两股喷流共用离口时的朝向和惯性。每颗火星的轨迹仅取决于出生记录和年龄。
 sealed partial class DracoInk
 {
-    static int VolleyPeriod => 8;
-    static int RecoilCount => 2;
-    static int SprayCount => 3;
-    static float RecoilSpeed => 14;
-    static float SpraySpeed => 34;
-    static float RecoilSpread => 1.2f;
-    static float SpraySpread => .58f;
-    static int RecoilLife => 10;
-    static int SprayLife => 16;
-    static float SparkExposure => 1.8f;
+    static int VolleyPeriod => 6;
+    static int SprayCount => 8;
+    static int RecoilCount => 5;
+    static float LipDistance => 14;
+    static float LipGap => 4;
+    static float SpraySpeed => 30;
+    static float RecoilSpeed => 16;
+    static float SprayLife => 9;
+    static float RecoilLife => 13;
+    static float SpraySpread => .61f;
+    static float RecoilSpread => 1.04f;
+    static float SparkDrag => .43f;
+    static float SparkFall => .135f;
+    static float TrailTime => 2.2f;
     static float SparkWidth => 2.6f;
-    static float SparkLight => .86f;
+    static float SparkGlow => .68f;
+    static float FlareLength => 46;
+    static float FlareWidth => 7;
+    static float FlarePower => .82f;
+    static float FlareSpread => .72f;
+    static C HotOrange => new(255,107,24);
 
-    public void Muzzle(ReadOnlySpan<FireSeed> jets,V view)
+    void Sparks(FireSeed jet,V origin,int age,bool recoil,bool volley)
     {
-        for (int age=1;age<jets.Length && age<Math.Max(RecoilLife,SprayLife);age++)
-        {
-            var jet=jets[age];
-            if (jet.Power<=0) continue;
-            Sparks(jet,view,age,true);
-            Sparks(jet,view,age,false);
+        int count=volley ? (recoil ? RecoilCount : SprayCount) : (recoil ? 1 : 2);
+        for(int k=0;k<count;k++) {
+            int id=jet.Tick*256+(recoil ? 128 : 0)+k*8;
+            float side=(jet.Tick+k)%2==0 ? 1 : -1;
+            float life=(recoil ? RecoilLife : SprayLife)*(.57f+.43f*Random01(id));
+            float u=age/life;
+            if(u>=1) continue;
+            float speed=(recoil ? RecoilSpeed : SpraySpeed)*(.61f+.52f*Random01(id+1));
+            float spread=.26f+.74f*Random01(id+2);
+            // 反冲先从两侧避开上下颌再掠向后方，前喷则以狭长扇形穿出焰芯。
+            float angle=recoil ? PI*.5f+RecoilSpread*(.32f+.68f*spread) : SpraySpread*spread;
+            V v=jet.Axis*(speed*Cos(angle))+jet.Normal*(side*speed*Sin(angle));
+            V start=origin+jet.Normal*(side*LipGap);
+            V At(float t) => start+v*(t*(1-SparkDrag*t/life))+jet.Drift*t+V.UnitY*(SparkFall*t*t);
+            float size=.55f+.65f*Random01(id+3);
+            float power=jet.Power*(volley ? 1 : .72f)*(1-u*u);
+            V tip=At(age), tail=At(Max(0,age-TrailTime*size));
+            V d=tip-tail;
+            float width=SparkWidth*size*(1-.6f*u);
+            C tint=recoil ? (k%3==1 ? Silk : Sky) : C.Lerp(HotOrange,Amber,Random01(id+4));
+            // 外晕宽、亮芯窄，最亮的一小段留在运动前端。
+            Streak((tip+tail)*.5f,d,d.Length()*.86f,width*2.2f,tint,power*SparkGlow);
+            Streak(tip-d*.32f,d,d.Length()*.72f,width,tint,power);
+            Streak(tip-d*.09f,d,d.Length()*.28f,width*.82f,recoil ? White : Silk,power);
+            Halo(tip,width*1.4f,tint,power);
         }
     }
 
-    // 反冲和前喷都从出生时的口沿飞出。亮痕两端取同一条减速轨迹的不同年龄。
-    void Sparks(FireSeed jet,V view,int age,bool recoil)
+    public void Muzzle(ReadOnlySpan<FireSeed> jets,V view)
     {
-        int count=recoil ? RecoilCount : SprayCount;
-        bool volley=jet.Tick%VolleyPeriod==0;
-        for (int i=0;i<(volley ? count*3 : count);i++)
-        {
-            int seed=jet.Tick*131+i*7+(recoil ? 63 : 0);
-            float life=(recoil ? RecoilLife : SprayLife)*MathHelper.Lerp(.65f,1,Random01(seed));
-            if (age>=life) continue;
-            float angle=(Random01(seed+1)*2-1)*(recoil ? RecoilSpread : SpraySpread);
-            V direction=jet.Axis*(recoil ? -Cos(angle) : Cos(angle))+jet.Normal*Sin(angle);
-            float speed=(recoil ? RecoilSpeed : SpraySpeed)*MathHelper.Lerp(.62f,1,Random01(seed+2));
-            V Travel(float t) => direction*(speed*t*(1-.5f*t/life))+jet.Drift*t;
-            V tip=Travel(age),tail=Travel(Max(0,age-SparkExposure));
-            float light=jet.Power*SparkLight*(1-age/life);
-            C color=C.Lerp(recoil ? Sky : Amber,recoil ? White : Silk,Random01(seed+3));
-            Streak(jet.Mouth-view+(tip+tail)*.5f,tip-tail,V.Distance(tip,tail)*.5f,SparkWidth,color,light);
+        for(int age=0;age<jets.Length && age<Max(SprayLife,RecoilLife);age++) {
+            var jet=jets[age];
+            if(jet.Power<=0) continue;
+            bool volley=jet.Tick%VolleyPeriod==0;
+            V origin=jet.Mouth-view+jet.Axis*LipDistance;
+            if(age>0) {
+                Sparks(jet,origin,age,true,volley);
+                Sparks(jet,origin,age,false,volley);
+            } else if(volley) {
+                for(int side=-1;side<=1;side+=2) {
+                    V ray=jet.Axis+jet.Normal*(side*FlareSpread);
+                    float length=FlareLength*(.74f+.52f*Random01(jet.Tick*3+side));
+                    Streak(origin+ray*(length*.42f),ray,length,FlareWidth,Amber,jet.Power*FlarePower);
+                }
+            }
         }
     }
 }

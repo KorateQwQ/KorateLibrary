@@ -1,88 +1,107 @@
-// 预先重放一轮输入。切换目标、倒放和导弹预演都读取同一组世界坐标。
+using static StarPatrolScene;
+
+// 只有样片负责排按键。回放和实时冲刺都从相同的初始状态逐帧积分。
 sealed class PatrolRoute
 {
-    static int FirstPass => 151;
-    static int SecondPass => FirstPass+3*FishronPursuit.RushPeriod;
-    static int DiagonalDash => SecondPass+24;
-    static int LastDash => 583;
-    internal static int[] DemoDashes => [DiagonalDash,LastDash];
-    static FishronPursuit Chase => new(0,StarPatrolScene.Length,0,FirstPass-FishronPursuit.RushPeriod,0,FirstPass,SecondPass);
-    static V Center => new(StarPatrolScene.Width/2,StarPatrolScene.Height/2);
-    static int WingTicks => 9;
-    static float CameraLead => .35f;
-    static float CatchUp => .12f;
-    static V MaxGap => new(616,208);
-    static int ReverseLead => 10;
-    static int HoverAt => 542;
-    static int BrakeAt => 636;
-    static int UpAt => FirstPass-3;
-    static int UpTicks => 21;
-    static int DownAt => FirstPass+30;
-    static int DiveAt => SecondPass-15;
-    static int DiveTicks => 25;
-    static int RecoverAt => DiagonalDash+37;
-    static int Index(int t) => Math.Clamp(t,0,StarPatrolScene.Length-1);
+    static int TurnOut => Scene.Shift - 42;
+    static int TurnBack => TurnOut + 3 * FishronPursuit.RushPeriod;
+    static int Pass => FishronPursuit.ChargeTicks + 2;
+    static int Launch => Length - 77;
+    internal static int[] DemoDashes => [TurnBack + Pass, Launch];
+    static int Stop => Length - PatrolMotion.StopTicks - 8;
+    static int ResponseTicks => 6;
+    static float FoldStep => .1f;
+    static float Follow => .08f;
+    static float PursuitRange => 560;
+    static float CatchUp => .29f;
+    static float Pan => .09f;
+    static float CameraResponse => .34f;
+    static float Lead => 162;
+    static float DashLead => 98;
+    static float DashResponse => .14f;
+    static float PilotMargin => 146;
+    static float FishMargin => 140;
+    static V Station => new(Width / 2 - Lead, Height / 2);
+    static FishronPursuit Chase => new(0, Length, 0, TurnOut, 0, TurnOut, TurnBack);
+    static int DodgeTicks => 28;
+    static int ClimbTicks => 22;
+    static int DropAt => 55;
+    static int DropTicks => 18;
+    static int RestTicks => 6;
+    static int RiseAt => 87;
+    static int ReturnAt => RiseAt + 36;
+    static int LastDrop => Stop - ClimbTicks;
+    readonly Scene.Travel[] samples = new Scene.Travel[Length];
+    readonly V[] fish = new V[Length], view = new V[Length];
+    readonly float[] displacement = new float[Length];
+    int[]? presses;
+    public Scene.Travel At(int t) => samples[Math.Clamp(t, 0, Length - 1)];
+    public V Pilot(int t) => At(t).Center;
+    public V Fish(int t) => fish[Math.Clamp(t, 0, Length - 1)];
+    public V View(int t) => view[Math.Clamp(t, 0, Length - 1)];
 
     static V Input(int t)
     {
-        bool During(int start,int length) => t>=start && t<start+length;
-        int x=t<1 ? 0 : t<FirstPass+ReverseLead ? -1 : t<SecondPass+ReverseLead ? 1 :
-            t<HoverAt ? -1 : t<LastDash ? 0 : t<BrakeAt ? -1 : 0;
-        int y=During(UpAt,UpTicks) || During(DiagonalDash,PatrolMotion.Duration) ? -1 :
-            During(DownAt,UpTicks) || During(DiveAt,DiveTicks) || During(RecoverAt,DiveTicks) ? 1 : 0;
-        return new(x,y);
+        int turn = t < TurnBack ? TurnOut : TurnBack;
+        int age = t - turn;
+        int side = turn == TurnOut ? -1 : 1;
+        int x = age < Pass - PatrolMotion.StopTicks ? side : age < Pass ? 0 : -side;
+        if (t >= Stop || t >= Launch - PatrolMotion.StopTicks - RestTicks && t < Launch) x = 0;
+        int y = t <= ClimbTicks ? -1 : t >= LastDrop && t < Stop ? 1 : 0;
+        if (age >= 0 && age < DodgeTicks) y = -1;
+        if (age >= DropAt && age < DropAt + DodgeTicks) y = 1;
+        if (age >= RiseAt && age < RiseAt + DropTicks) y = -1;
+        if (age >= ReturnAt && age < ReturnAt + DropTicks) y = 1;
+        return new(x, y);
     }
 
-    readonly Scene.Travel[] flight=new Scene.Travel[StarPatrolScene.Length];
-    readonly V[] fish=new V[StarPatrolScene.Length];
-    readonly V[] view=new V[StarPatrolScene.Length];
-    int[] keys=[];
-    public Scene.Travel At(int tick) => flight[Index(tick)];
-    public V Pilot(int tick) => At(tick).Center;
-    public V Fish(int tick) => fish[Index(tick)];
-    public V View(int tick) => view[Index(tick)];
-
-    public PatrolRoute() => Build();
-    public bool Replay(int[] inputs)
+    public PatrolRoute() => Replay([]);
+    public bool Replay(int[] keys)
     {
-        if (keys.AsSpan().SequenceEqual(inputs)) return false;
-        keys=[..inputs];
-        Build();
+        if (presses != null && presses.AsSpan().SequenceEqual(keys)) return false;
+        presses = keys;
+        PatrolMotion motion = new(), normal = new();
+        V p = Station;
+        float fold = 0, normalX = p.X, offset = 0, lead = Lead, dashLead = 0;
+        samples[0] = new(p, V.Zero, V.Zero, 1, true, 0, 0, 1);
+        fish[0] = p + V.UnitX * Chase.Gap(0);
+        int[] demos = DemoDashes;
+        view[0] = V.Zero;
+        for (int t = 1; t < Length; ++t)
+        {
+            V input = Input(t);
+            bool demo = demos.Contains(t);
+            bool pressed = keys.Contains(t) || demo && (keys.Length == 0 || t < keys[0]);
+            V v = motion.Step(input, pressed, At(t - 1).Facing);
+            p += v;
+            // 猪鲨沿原航向冲锋，像追踪高度一样延迟感知额外横移。拉得太远时主动加速追赶。
+            normalX += normal.Step(input, false, 1).X;
+            displacement[t] = p.X - normalX;
+            int seen = Math.Max(0, t - FishronPursuit.FollowDelay);
+            offset += (displacement[seen] - offset) * Follow;
+            float gap = Chase.Gap(t);
+            float distance = gap + offset - displacement[t];
+            offset -= Sign(distance) * Max(0, Abs(distance) - PursuitRange) * CatchUp;
+            fish[t] = new(normalX + offset + gap, Pilot(seen).Y);
+            int facing = fish[t].X < p.X ? -1 : 1;
+            // 冲刺结束只收回额外推力，持续按住方向时不应触发反向制动。
+            V a = (Cruise(v) - Cruise(At(t - ResponseTicks).Velocity)) / ResponseTicks;
+            // 冲刺瞬间达速，铰链仍需经过展开姿态才能翻到另一侧。
+            float goal = facing * Scene.FoldAt(v.X);
+            fold += Math.Clamp(goal - fold, -FoldStep, FoldStep);
+            samples[t] = new(p, v, a, facing, true, 0, 0, 1) { Fold = fold, Dashing = motion.Dashing };
+            lead += (Math.Clamp(fish[t].X - p.X, -Lead, Lead) - lead) * Pan;
+            // 保留一段屏幕内位移，镜头稍后跟上。只调整取景，不改变玩家位移。
+            float drift = motion.Dashing ? -v.X / PatrolMotion.Limit.X * DashLead / PatrolMotion.DashScale : 0;
+            dashLead += (drift - dashLead) * DashResponse;
+            V focus = new(p.X - Width / 2 + lead + dashLead, (p.Y + fish[t].Y) * .5f - Height / 2);
+            view[t] = V.Lerp(view[t-1], focus, CameraResponse);
+            float playerRoom = Stage.Width / 2 - PilotMargin, enemyRoom = Stage.Width / 2 - FishMargin;
+            float eye = Math.Clamp(view[t].X + Width / 2, fish[t].X - enemyRoom, fish[t].X + enemyRoom);
+            view[t].X = Math.Clamp(eye, p.X - playerRoom, p.X + playerRoom) - Width / 2;
+        }
         return true;
     }
 
-    void Build()
-    {
-        var motion=new PatrolMotion();
-        var demo=new PatrolMotion();
-        var dashes=DemoDashes;
-        V p=Center, reference=Center, correction=V.Zero;
-        var offsets=new V[flight.Length];
-        float fold=0, altitude=Center.Y;
-        int next=0, facing=1;
-        for (int t=0;t<flight.Length;t++)
-        {
-            bool auto=dashes.Contains(t), manual=next<keys.Length && keys[next]==t;
-            if (manual) ++next;
-            V input=Input(t);
-            V v=motion.Advance(input,facing,manual || next==0 && auto);
-            p+=v;
-            reference+=demo.Advance(input,Chase.Facing(t),auto);
-            offsets[t]=p-reference;
-            // 按 X 后猪鲨先沿原航线冲锋，随后才感知玩家多走的距离。
-            correction=V.Lerp(correction,offsets[Index(t-FishronPursuit.FollowDelay)],CatchUp);
-            // 两次交错时保持冲锋高度，让角色先从上方、再从下方错开猪鲨。
-            if (!(t>=UpAt && t<DownAt || t>=DiveAt && t<DiagonalDash))
-                altitude=MathHelper.Lerp(altitude,reference.Y,CatchUp);
-            V gap=new(Chase.Gap(t),altitude-reference.Y);
-            V delta=V.Clamp(gap+correction-offsets[t],-MaxGap,MaxGap);
-            fish[t]=p+delta;
-            facing=delta.X<0 ? -1 : 1;
-            float target=facing*Scene.FoldAt(v.X);
-            fold+=Math.Clamp(target-fold,-1f/WingTicks,1f/WingTicks);
-            V acceleration=(v-(t<WingTicks ? V.Zero : At(t-WingTicks).Velocity))/WingTicks;
-            flight[t]=new(p,v,acceleration,facing,true,0,0,1) { Dashing=motion.Dashing,Fold=fold };
-            view[t]=p-Center+new V(delta.X*CameraLead,delta.Y*.5f);
-        }
-    }
+    static V Cruise(V v) => V.Clamp(v, -PatrolMotion.Limit, PatrolMotion.Limit);
 }

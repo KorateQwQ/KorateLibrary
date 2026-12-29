@@ -1,43 +1,39 @@
-// 预览以游戏帧为单位。冲刺只在起步时取方向，结束后交回逐轴加减速。
-sealed class PatrolMotion
+// 每游戏帧输入两个独立的方向分量和冲刺按下沿。速度单位为世界像素/帧。
+struct PatrolMotion
 {
-    internal static V Limit => new(14,9);
-    internal static V Acceleration => new(.5f,.6f);
-    internal static V Brake => new(1,1.2f);
-    internal static float Boost => 1.6f;
-    internal static int Duration => 24;
+    internal static V Limit => new(14, 9);
+    static V Acceleration => new(.5f, .6f);
+    static V Brake => new(.875f, .9f);
+    internal static float DashScale => 1.6f;
+    internal static int DashTicks => 24;
     internal static int Cooldown => 48;
-    int remaining, cooldown;
+    internal static int StopTicks => (int)Ceiling(Limit.X / Brake.X);
     public V Velocity { get; private set; }
-    public bool Dashing => remaining>0;
+    public bool Dashing => remaining > 0;
+    int remaining, cooldown;
+    V dashVelocity;
 
-    static float Step(float v,float input,float limit,float accel,float brake)
+    static float Axis(float speed, float direction, float cap, float acceleration, float brake)
     {
-        if (input==0 || input*v<0) return v-Math.Clamp(v,-brake,brake);
-        return Math.Clamp(v+input*accel,-limit,limit);
+        speed = Math.Clamp(speed, -cap, cap);
+        if (speed * direction < 0 || direction == 0)
+            return speed - Math.Clamp(speed, -brake, brake);
+        return Math.Clamp(speed + direction * acceleration, -cap, cap);
     }
 
-    public V Advance(V input,int facing,bool dash)
+    public V Step(V input, bool pressed, int facing)
     {
-        if (cooldown>0) --cooldown;
-        if (remaining>0 && --remaining==0) Velocity/=Boost;
-        if (dash && cooldown==0)
+        if (cooldown > 0) --cooldown;
+        if (remaining > 0) --remaining;
+        if (pressed && cooldown == 0 && !Dashing)
         {
-            if (input==V.Zero)
-            {
-                V ratio=Velocity/Limit;
-                input=Velocity==V.Zero ? V.UnitX*facing : ratio/Max(Abs(ratio.X),Abs(ratio.Y));
-            }
-            Velocity=input*Limit*Boost;
-            remaining=Duration;
-            cooldown=Cooldown;
+            if (input == V.Zero) input = Velocity == V.Zero ? V.UnitX * facing : Velocity;
+            dashVelocity = new V(Sign(input.X), Sign(input.Y)) * Limit * DashScale;
+            remaining = DashTicks;
+            cooldown = Cooldown;
         }
-        else if (!Dashing)
-        {
-            V v=Velocity;
-            Velocity=new(Step(v.X,input.X,Limit.X,Acceleration.X,Brake.X),
-                Step(v.Y,input.Y,Limit.Y,Acceleration.Y,Brake.Y));
-        }
-        return Velocity;
+        return Velocity = Dashing ? dashVelocity : new V(
+            Axis(Velocity.X, input.X, Limit.X, Acceleration.X, Brake.X),
+            Axis(Velocity.Y, input.Y, Limit.Y, Acceleration.Y, Brake.Y));
     }
 }
