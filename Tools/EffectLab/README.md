@@ -11,6 +11,9 @@
 | `?effect=strike&frame=19` | 两击相隔 14 个游戏帧。对比第一击已下坠的橙色余烬和新一击的亮芯。 | [SparkStudy 的图集、参数与离线连击](../SparkStudy/README.md) |
 | [光线消融 F130](http://127.0.0.1:53175/?effect=line&frame=130) | 虹冕单挂第一发。F129–132 看收细与开口，F135–138 看长段继续断开。 | [光线消融标准](../../Drawing/VFX/Dissolve.md) |
 | [打击粒子 F5](http://127.0.0.1:53175/?effect=impact&frame=5) | 从受击点反喷，白芯和外色一起从根部蚀开。切到「消融对照」追一颗。 | [通道与消融](#打击粒子) |
+| [火焰喷射 · 完整演出](http://127.0.0.1:53175/?effect=breath) | F104 从球心起射，F116 交接完成，F338 开始收束。 | [完整演出](#完整演出) |
+| [仅喷射](http://127.0.0.1:53175/?effect=jet) | F4 看白芯抵达远端，F11 看青焰追上束尖，F234 起看焰流收细、断开。 | [火焰喷射](#火焰喷射) |
+| [青焰凝聚](http://127.0.0.1:53175/?effect=gather) | F40 检查四周来流，F46 聚闪，F66 后单看球心。切换分层和斜视保留当前进度。 | [青焰凝聚](#青焰凝聚) |
 
 ## 演示入口
 
@@ -32,6 +35,47 @@
 火焰复用 [StrikeSparks.png](Assets/StrikeSparks.png) 的两层遮罩。出生时按 `FlameStreakShare` 选出细芒，用上半张的尖梭形，长短与粗细分别由 `FlameStreakLength` 和 `FlameStreakWidth` 控制。其余粒子用下半张的柔边光斑，按 `FlameDotSize` 等比缩放成星点。两类在整个寿命内保持各自的轮廓，调整长度不改变飘移速度。受击版继续与[虹冕单发的喷射型粒子](../RuneEffectPreview/README.md#虹冕单发的喷射型粒子)共用 `Filament.png`。
 
 `check.cjs` 追踪单颗的漂移方向和急转次数，检查受击散布与暂停切换。火焰另查出生后 5 帧的位移、跨循环的相邻帧差异，以及关闭 Bloom 后在六个时刻能否同时分辨细芒和星点。
+
+## 完整演出
+
+「火焰喷射」默认播放 `?effect=breath`。同一入口的「仅凝聚」「仅喷射」保留各自的局部帧号。完整演出从四周聚能，凝核后镜头平移，为射线留出空间。`Scene` 在起射前锁定同一个喷口，`FlameGather.Fire` 是喷射局部 F0；接下来的 12 帧中球心、暗烟与青焰继续播放，白芯画在上面，两段共用一次 Bloom 合成。没有插入空帧，也不依赖导出视频。
+
+从 KL 根目录运行 `node Tools/EffectLab/start.mjs`，再运行 `node Tools/EffectLab/check_breath.cjs --export`。检查完整循环、单段切换、浅底与 Bloom、起射前后每 1/4 帧的喷口和束身，以及停供清空。导出目录为 `.vissandbox/effect-lab/breath`。
+
+## 青焰凝聚
+
+参考录屏的相对节奏，按可组合的模型、材质和粒子重建，不读取视频或外部游戏素材。仅凝聚时的末尾留白不进入完整演出。
+
+[球心近看](http://127.0.0.1:53175/?effect=gather&layer=smoke&bg=light&frame=78)用同一模型放大绘制。`layer=core / shadow / flame / smoke` 逐层增加蓝球、暗壳、青焰和外烟；`view=oblique` 切到斜视。`bg=light` 在 FNA 合成前铺浅底，保留烟尘对底色的遮挡。暂停看同帧，再用 0.25× 看纹理从右下圆头向左上开口移动。
+
+- [FlameGather.cs.txt](FlameGather.cs.txt)：`Inclination` 为胶囊朝向。`Shadow`、`Flame`、`Smoke` 分别设置直段长度、根部半径、末端半径和回流速度，单位为基准球半径和秒。`Vanes`、`Twist` 和 `PhaseLag` 控制四周薄面的数量、弯曲与到达时间差。
+- [FlameGather.fx](Assets/FlameGather.fx)：`CapVS` 将规则网格卷成半胶囊，以子午线弧长采样。`CapPS` 用不同速度和阈值处理三层。`Wind` 在不同轨道平面上弯曲光带，按投影深度分到球体前后。亮部、暗部和烟层在同一次 KL Bloom 前合成。噪声复用 `JetFlow.png`。
+
+从 KL 根目录执行，`--export` 额外保存黑底侧视、斜视和浅底火核特写至 `.vissandbox/effect-lab/gather`。检查两轮播放、暂停跳转、分层差异、四个象限来流、Bloom 切换和清空帧。特写比较 F78 和 F81 的亮焰和远烟位移。
+
+```powershell
+node Tools/RuneEffectPreview/bake.mjs --gather
+node Tools/EffectLab/start.mjs
+node Tools/EffectLab/check_gather.cjs --export
+```
+
+## 火焰喷射
+
+[完整演出 F146 · 浅底](http://127.0.0.1:53175/?effect=breath&bg=light&frame=146)和[仅喷射 F42](http://127.0.0.1:53175/?effect=jet&frame=42)使用相同的 [FlameJet](FlameJet.cs.txt) 和 [Shader](Assets/FlameJet.fx)，取景不同。起射后喷口和朝向固定，青焰从根部向前流动，远端自由散开。
+
+起射按 2026-12-29 21-41-33 的原速录屏校正，略去前导镜头。约 9.277 秒首次看到宽的粉白束头，9.427 秒已收成细芯，期间青焰从两侧露出。以 60 fps 的 F2 与 F11 对应这两个采样点。`Reach` 控制白芯伸展，`FrontDelay` 和 `Sustain` 控制青焰前沿。
+
+`JetPS` 用 [JetFlow.png](Assets/JetFlow.png) 的三通道周期噪声绘制靛紫外焰和青色内焰，`MantleSpeed` 与 `CoreSpeed` 分别控制流速。`DrawLips` 叠加短焰舌，`OpeningFlash` 在 F15 前覆盖束心。`Release` 后先收细截面，再按固定空间位置断开。仅喷射的末帧是 F271，完整演出为 F375。
+
+从 KL 根目录运行。前两行按需重建贴图（Pillow）和 FX。回归使用 Playwright 与 Chrome，检查白芯覆盖、喷口位置、青焰颜色与末帧清空。去掉 `--export` 只取关键帧。
+
+```powershell
+python Tools/EffectLab/bake_jet.py
+node Tools/RuneEffectPreview/bake.mjs --jet
+node Tools/EffectLab/start.mjs
+node Tools/EffectLab/check_jet.cjs --export
+ffmpeg -y -framerate 60 -i .vissandbox/effect-lab/jet/f%03d.png -frames:v 272 -an -c:v libx264 -crf 14 -pix_fmt yuv420p -movflags +faststart .vissandbox/effect-lab/jet/FlameJet.mp4
+```
 
 ## 打击粒子
 

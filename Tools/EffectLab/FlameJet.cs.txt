@@ -1,0 +1,95 @@
+// Local time only: a seek and a continuous run sample the same flame.
+sealed class FlameJet(Texture2D flow, Effect material)
+{
+    private static int Rate => 60;
+    // 在白芯伸到远端之前，喷口已经开始送出青焰。两者共用起点，不串行等待。
+    private static float Reach => 4f;
+    private static float FrontDelay => 3f;
+    internal static int Sustain => 11;
+    private static float OpeningPeak => 2f;
+    private static float OpeningRadius => .131f;
+    private static float LineRadius => .006f;
+    private static float LastLineHalfPixels => 1.85f;
+    internal static int LineEnd => Sustain + 4;
+    internal static int Release => 234;
+    private static int Pinch => 12;
+    private static int Fracture => 17;
+    private static int Rest => 8;
+    internal static Clip Clip => new(0, Release + Pinch + Fracture + Rest, Rate);
+    internal static float Bloom => .54f;
+    private static Vector2 Origin => new(114, 158);
+    private static float Heading => .276f;
+    private static float Range => 1210f;
+    private static float Seed => .371f;
+    private static float Spread => .122f;
+    private static float TipSpeed => 1.18f;
+    private static float LipWidth => .021f;
+    private static int Lips => 12;
+    private static float Ramp(float t, float span) => Math.Clamp(t / span, 0, 1);
+
+    public void Draw(SpriteBatch batch, float frame) => Draw(batch, frame, Origin, Range);
+
+    public void Draw(SpriteBatch batch, float frame, Vector2 origin, float range)
+    {
+        float stop = frame - Release;
+        if (frame <= 0 || stop >= Pinch + Fracture) return;
+        float remaining = 1 - Ramp(frame, Reach);
+        float lance = 1 - remaining * remaining;
+        float pinch = Ramp(stop, Pinch);
+        material.Parameters["Flow"].SetValue(new Vector3(frame / Rate, Seed, Spread));
+        float wave = (frame-FrontDelay)/(Sustain-FrontDelay);
+        float collapse = 1 - Ramp(frame - OpeningPeak, LineEnd - OpeningPeak);
+        // Leave a solid center sample through the last visible subframe, even at the narrow end.
+        float radius = Sqrt(lance) * Max(LastLineHalfPixels / range,
+            collapse * (LineRadius + (OpeningRadius-LineRadius)*collapse*Sqrt(collapse)));
+        material.Parameters["OpeningWidth"].SetValue(radius);
+        material.Parameters["Fronts"].SetValue(new Vector2(lance, wave));
+        material.Parameters["Shutdown"].SetValue(new Vector2((1-pinch)*(1-pinch),
+            Ramp(stop - Pinch * .67f, Fracture + Pinch * .33f)));
+        if (wave > -.1f) Layer("FlameJet");
+        if (wave > 0 && pinch < 1) DrawLips(batch, frame / Rate, wave, pinch, origin, range);
+        // 最后覆盖已经成形的火焰和焰舌。只收截面，不让外焰进度控制白线透明度。
+        if (frame < LineEnd) Layer("OpeningFlash");
+
+        void Layer(string technique)
+        {
+            material.CurrentTechnique = material.Techniques[technique];
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearWrap,
+                DepthStencilState.None, RasterizerState.CullNone, material);
+            // The quad includes room for the nozzle glow and the widest escaping tips.
+            batch.Draw(flow, origin, null, Color.White, Heading, new Vector2(flow.Width / 16f, flow.Height / 2f),
+                new Vector2(range * 1.125f / flow.Width, range * .62f / flow.Height), SpriteEffects.None, 0);
+            batch.End();
+        }
+    }
+
+    // Short curved tongues cut across the mantle. Each has a stable trajectory and fades before wrapping.
+    private void DrawLips(SpriteBatch batch, float seconds, float wave, float pinch, Vector2 origin, float range)
+    {
+        material.CurrentTechnique = material.Techniques["Lips"];
+        batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearWrap,
+            DepthStencilState.None, RasterizerState.CullNone, material);
+        Vector2 axis = new(Cos(Heading), Sin(Heading)), normal = new(-axis.Y, axis.X);
+        float squeeze = (1-pinch)*(1-pinch);
+        for (int i = 0; i < Lips; i++)
+        {
+            float side = (i%2 == 0 ? 1 : -1);
+            float phase = (i * .618034f + Seed) % 1;
+            float clock = seconds * TipSpeed * (.72f + .54f*phase) + i*.381966f;
+            float age = clock - Floor(clock);
+            float alpha = Ramp(wave-age,.18f)*Ramp(age,.12f)*Ramp(1-age,.26f)*squeeze;
+            if (alpha <= 0) continue;
+            bool dark = i%3 == 0;
+            float x = .035f + age*.78f;
+            float offset = side * Spread * x * squeeze * ((dark ? .34f : .83f) + .35f*Sin(6*phase+age*4));
+            float tilt = side * Spread * squeeze * (dark ? -.42f : 1.45f+.54f*Cos(clock*6));
+            float extent = (.07f+.18f*phase) * (.52f+age);
+            float thickness = LipWidth * (.35f+age) * (dark ? 2.1f : 1.25f)*squeeze;
+            var data = new Color(phase, dark ? 1f : 0f, 0f, alpha);
+            batch.Draw(flow, origin + (axis*x + normal*offset)*range, null, data, Heading+tilt,
+                new Vector2(flow.Width*.36f,flow.Height*.5f), new Vector2(extent/flow.Width,thickness/flow.Height)*range,
+                side < 0 ? SpriteEffects.FlipVertically : SpriteEffects.None, 0);
+        }
+        batch.End();
+    }
+}

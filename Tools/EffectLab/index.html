@@ -32,7 +32,13 @@
           <button id="strike">斩击火星</button>
           <button id="line">光线消融</button>
           <button id="impact">打击粒子</button>
+          <button id="breath">火焰喷射</button>
         </nav>
+        <div id="breathSettings" class="options" role="group" aria-label="火焰喷射片段" hidden>
+          <button id="whole">完整演出</button>
+          <button id="gather">仅凝聚</button>
+          <button id="jet">仅喷射</button>
+        </div>
         <div id="swaySettings" class="options" role="group" aria-label="摇曳粒子运动" hidden>
           <button value="burst">受击飞散</button>
           <button value="flame">火焰余烬</button>
@@ -59,10 +65,21 @@
           <label><input type="color" id="shell">外色</label>
         </div>
         <div class="layers">
+          <div id="gatherView" hidden>
+            <select id="gatherLayer" aria-label="凝聚分层">
+              <option value="full">完整凝聚</option>
+              <option value="core">近看 · 球心</option>
+              <option value="shadow">近看 · 加暗壳</option>
+              <option value="flame">近看 · 加亮纹</option>
+              <option value="smoke">近看 · 加外烟</option>
+            </select>
+            <label><input type="checkbox" id="oblique">斜视</label>
+          </div>
+          <label id="backgroundChoice" hidden><input type="checkbox" id="backdrop">浅底</label>
           <label><input type="checkbox" checked id="bloom">KL Bloom</label>
         </div>
         <div class="actions">
-          <button id="saveFrame" title="保存当前帧（黑底 PNG）" aria-label="保存当前帧"><svg><use href="#save"/></svg></button>
+          <button id="saveFrame" title="保存当前帧（PNG）" aria-label="保存当前帧"><svg><use href="#save"/></svg></button>
           <button id="fullscreen" title="全屏" aria-label="全屏"><svg><use href="#full"/></svg></button>
         </div>
       </div>

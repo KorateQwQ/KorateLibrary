@@ -7,18 +7,21 @@ using KL.Drawing;
 using EffectLab;
 using static KL.Drawing.LayerDrawRequestSystem;
 
-enum Study { Hit, Line, Strike, Impact }
+enum Study { Hit, Line, Strike, Impact, Jet, Gather, Breath }
+enum GatherView { Full, Core, Shadow, Flame, Smoke }
 enum ImpactMode { Hit, Lightning, Muzzle }
 enum ImpactDetail { Group, Single, Compare }
 enum ImpactTexture { Mix, Fork08, Blade08, Flame08, Crown520, Original }
 readonly record struct ImpactView(ImpactMode Mode, ImpactDetail Detail, Color Tint, ImpactTexture Texture);
-readonly record struct Frame(int Tick, Study Study, bool Bloom, ImpactView Impact = default, bool Flame = false);
+readonly record struct Frame(int Tick, Study Study, bool Bloom, ImpactView Impact = default, bool Flame = false,
+    bool Oblique = false, GatherView Gather = GatherView.Full, bool LightBackdrop = false);
 readonly record struct Clip(int First, int Last, int Rate);
 
 sealed class Scene
 {
     public static int Width => 1440;
     public static int Height => 736;
+    internal static Color SmokeBackdrop => new(139, 136, 179);
     public static int Samples => 4;
     // 虹冕第一发 F118 的玩家与目标快照。只移动取景框，保留原光轴、种子和沿线距离。
     public static CrownBeam Solo => CrownBeam.Pierce(118, new(838.52344f,490.2343f), new(1177.3508f,551.2102f));
@@ -70,7 +73,13 @@ sealed class Scene
     private readonly ImpactSpikes[] impacts = Burst(ImpactSeed), repeats = Burst(RepeatSeed);
     public Clip[] Clips => [new(0, HitEnd, HitRate), new(Solo.Fire, Solo.SilkEnd, BeamRate),
         new(0, Math.Max(primary.LifetimeTicks, FollowTick + follow.LifetimeTicks), StrikeRate),
-        new(0, RepeatTick + repeats.Max(b => b.LifetimeTicks), StrikeRate)];
+        new(0, RepeatTick + repeats.Max(b => b.LifetimeTicks), StrikeRate), FlameJet.Clip, FlameGather.Clip,
+        new(0, FlameGather.Fire + FlameJet.Clip.Last, FlameJet.Clip.Rate)];
+    private static Vector2 BreathMuzzle => new(316, 224);
+    private static float BreathRange => Width - BreathMuzzle.X - 64;
+    private static int AimLead => 5;
+    private static float BreathBlend(float time) => MathHelper.SmoothStep(0, 1,
+        (time-FlameGather.Fire)/(FlameGather.End-FlameGather.Fire));
     private static float BloomGain => 1.55f;
     private static int BloomLevels => 5;
     private static int Seed => 147;
@@ -101,6 +110,8 @@ sealed class Scene
     private static float Smooth(float a, float b, float t) => MathHelper.SmoothStep(0, 1, (t-a)/(b-a));
     private readonly Texture2D atlas, strikeAtlas, impactAtlas, streakAtlas;
     private readonly Effect impactEffect;
+    private readonly FlameJet jet;
+    private readonly FlameGather gather;
     private readonly PrismLight light;
     private readonly Spark[] sparks = CreateSparks(false), embers = CreateSparks(true);
 
@@ -111,8 +122,10 @@ sealed class Scene
     }
 
     public Scene(PrismLight light, Texture2D atlas, Texture2D strikeAtlas, Texture2D impactAtlas,
-        Texture2D streakAtlas, Effect impactEffect)
+        Texture2D streakAtlas, Effect impactEffect, FlameJet jet, FlameGather gather)
     {
+        this.jet = jet;
+        this.gather = gather;
         this.light = light;
         this.atlas = atlas;
         this.strikeAtlas = strikeAtlas;
@@ -289,6 +302,23 @@ sealed class Scene
         }
         void Submit()
         {
+            if (frame.Study == Study.Breath)
+            {
+                // Pan while holding the charge. Lock the same emitter for the entire release.
+                float aim = MathHelper.SmoothStep(0, 1, (time-FlameGather.Lock) /
+                    (FlameGather.Fire-AimLead-FlameGather.Lock));
+                var muzzle = Vector2.Lerp(FlameGather.Origin, BreathMuzzle, aim);
+                if (time < FlameGather.End)
+                    gather.Draw(batch, muzzle, 0, FlameGather.Span, time, false, GatherView.Full);
+                jet.Draw(batch, time-FlameGather.Fire, muzzle, BreathRange);
+                return;
+            }
+            if (frame.Study == Study.Jet) { jet.Draw(batch, time); return; }
+            if (frame.Study == Study.Gather)
+            {
+                gather.Draw(batch, FlameGather.Origin, 0, FlameGather.Span, time, frame.Oblique, frame.Gather);
+                return;
+            }
             if (frame.Study == Study.Impact) { DrawImpact(false); return; }
             if (frame.Study == Study.Line)
             {
@@ -318,6 +348,10 @@ sealed class Scene
         {
             RequestBloom("EffectLab", DrawTargetLayer.Projectiles, DrawTiming.After, () => { batch.End(); Submit(); });
             if (frame.Study == Study.Line) bloom.Flush(PrismLight.CrownBloom, PrismLight.CrownLevels);
+            else if (frame.Study == Study.Jet) bloom.Flush(FlameJet.Bloom, BloomLevels);
+            else if (frame.Study == Study.Gather) bloom.Flush(FlameGather.Bloom, BloomLevels);
+            else if (frame.Study == Study.Breath)
+                bloom.Flush(MathHelper.Lerp(FlameGather.Bloom, FlameJet.Bloom, BreathBlend(time)), BloomLevels);
             else bloom.Flush(frame.Study == Study.Impact ? ImpactBloom : BloomGain, BloomLevels);
         }
         if (compare) DrawImpact(true);

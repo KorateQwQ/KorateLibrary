@@ -68,6 +68,8 @@ sealed class Lab : Game
         app.MapGet("/info", () => Results.Json(new { name = "KL.EffectLab", revision, Scene.Width, Scene.Height,
             clips, Scene.FollowTick, Scene.RepeatTick, Scene.Samples, scene.ParticleCount,
             scene.SwingCount, scene.ForwardCount, scene.FlameSwingCount, scene.FlameForwardCount, scene.FlameMaxStartDistance,
+            jet = new { FlameJet.Sustain, FlameJet.LineEnd, FlameJet.Release },
+            gather = new { FlameGather.Inhale, FlameGather.Wrap, FlameGather.Focus, FlameGather.Lock, FlameGather.Fire, FlameGather.End },
             impactColor = $"#{Scene.ImpactTint.R:x2}{Scene.ImpactTint.G:x2}{Scene.ImpactTint.B:x2}" }));
         app.MapGet("/render", async (HttpContext context) => {
             if (!context.WebSockets.IsWebSocketRequest || context.Request.Headers.Origin != Address)
@@ -91,13 +93,17 @@ sealed class Lab : Game
                     size += message.Count;
                 } while (!message.EndOfMessage && size < input.Length);
                 int tick = input[0] | (input[1] << 8);
-                int study = input[2] & 3;
-                // 摇曳粒子用第 3 字节的 0x08 选择火焰。打击粒子另有 6 字节的尖刺参数。
-                bool flame = (input[2] & 8) != 0;
+                // 0x04 留给 Bloom，0x08 选择本实验的变体，实验编号的高位从 0x10 继续。
+                int study = (input[2] & 3) | ((input[2] >> 4) << 2);
+                bool variant = (input[2] & 8) != 0;
                 bool impact = study == (int)Study.Impact;
-                if (size != (impact ? 9 : 3) || !message.EndOfMessage ||
-                    message.MessageType != WebSocketMessageType.Binary || input[2] > 15 ||
-                    (flame && study != (int)Study.Hit) ||
+                bool charging = study == (int)Study.Gather;
+                bool hasBackdrop = charging || study == (int)Study.Breath || study == (int)Study.Jet;
+                if (size != (impact ? 9 : charging ? 5 : hasBackdrop ? 4 : 3) || !message.EndOfMessage ||
+                    (hasBackdrop && input[size - 1] > 1) ||
+                    (charging && input[3] > (int)GatherView.Smoke) ||
+                    message.MessageType != WebSocketMessageType.Binary ||
+                    (variant && study != (int)Study.Hit && !charging) ||
                     (impact && (input[3] > (int)ImpactMode.Muzzle || input[4] > (int)ImpactDetail.Compare ||
                         input[8] > (int)ImpactTexture.Original)) ||
                     study >= clips.Length || tick < clips[study].First * Scene.Samples || tick > clips[study].Last * Scene.Samples)
@@ -107,7 +113,10 @@ sealed class Lab : Game
                 }
                 var view = impact ? new ImpactView((ImpactMode)input[3], (ImpactDetail)input[4],
                     new Color(input[5], input[6], input[7]), (ImpactTexture)input[8]) : default;
-                var frame = new Frame(tick, (Study)study, (input[2] & 4) != 0, view, flame);
+                var frame = new Frame(tick, (Study)study, (input[2] & 4) != 0, view,
+                    Flame: variant && study == (int)Study.Hit, Oblique: variant && charging,
+                    Gather: charging ? (GatherView)input[3] : GatherView.Full,
+                    LightBackdrop: hasBackdrop && input[size - 1] == 1);
                 var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
                 jobs.Add(new(frame, packet, done));
                 int used = await done.Task;
@@ -158,16 +167,21 @@ sealed class Lab : Game
         using var surface = new RenderTarget2D(GraphicsDevice, Scene.Width, Scene.Height, false, SurfaceFormat.Color,
             DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
         uint[] pixels = new uint[Capacity];
-        var scene = new Scene(light, sparks, strike, impact, streak, materials.Load<Effect>("ImpactSpikes"));
+        using var flow = Load("EffectLab/Assets/JetFlow.png");
+        var jet = new FlameJet(flow, materials.Load<Effect>("FlameJet"));
+        var gather = new FlameGather(flow, materials.Load<Effect>("FlameGather"));
+        var scene = new Scene(light, sparks, strike, impact, streak, materials.Load<Effect>("ImpactSpikes"), jet, gather);
         void Paint(Frame frame)
         {
             Hidden();
             GraphicsDevice.SetRenderTarget(surface);
-            GraphicsDevice.Clear(Color.Transparent);
+            GraphicsDevice.Clear(frame.LightBackdrop ? Scene.SmokeBackdrop : Color.Transparent);
             scene.Paint(batch, bloom, frame);
             GraphicsDevice.SetRenderTarget(null);
             surface.GetData(pixels);
         }
+        Paint(new((FlameGather.Focus+2) * Scene.Samples, Study.Gather, true));
+        Paint(new(FlameJet.Sustain * Scene.Samples, Study.Jet, true));
         Paint(new(Scene.Solo.Fire * Scene.Samples, Study.Line, true));
         Paint(new(Scene.Samples, Study.Hit, true));
         Paint(new(Scene.Samples, Study.Strike, true));
