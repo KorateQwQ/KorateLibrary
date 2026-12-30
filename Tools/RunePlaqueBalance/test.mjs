@@ -224,7 +224,7 @@ test('临时召唤数量的基础加成只随品质改变，不能套用召唤�
   assert.match(environmentSection(data),/临时召唤数量加成[^。，]*不乘共鸣/);
 });
 
-test('黑日与裁决之矛允许各职业触发，分别造成魔法与近战伤害',()=>{
+test('黑日与裁决之矛允许各职业触发，裁决之矛转为低血处决',()=>{
   const {environments:data}=readProject();
   const beam=data.prismatic.find(e=>e.id==='blackSun');
   assert.equal(beam.stat,'strike');
@@ -233,8 +233,9 @@ test('黑日与裁决之矛允许各职业触发，分别造成魔法与近战�
   assert.match(text,/折光棱镜.*雪崩.*额外.*2 点.*12 点.*30 点魔法伤害/);
   assert.doesNotMatch(text,/最高|持续伤害|魔法攻击/);
   const spear=data.pools.Hallow.find(e=>e.id==='judgmentSpear');
-  assert.match(condition(spear),/1[.]5 秒.*4 柄/);
-  assert.match(mechanicText(data,spear,value(data,spear,7,100)),/^你的武器攻击暴击时.*60 点近战伤害/);
+  assert.equal(spear.stat,'damage');
+  assert.match(condition(spear),/低生命/);
+  assert.match(mechanicText(data,spear,value(data,spear,7,100)),/Boss.*25%.*12%.*处决秒杀/);
 });
 
 test('抄本和焚魂契约只按品质提高收益，代价固定，射线每段直伤按共鸣成长',()=>{

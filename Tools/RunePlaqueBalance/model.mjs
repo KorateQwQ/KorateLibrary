@@ -18,7 +18,7 @@ export const qualityOnlyStats = {
   afflictionSpeed: '异常结算速度加成', broodBonus: '临时召唤数量加成',
   hybridDamage: '复合增伤', distanceDamage: '距离增伤', dotPulseRatio: '额外结算的单跳比例',
   brandRatio: '烙印每秒伤害占比', meleePerDefense: '每点防御换取的近战增伤',
-  crit: '暴击率加成',
+  damage: '伤害加成', echo: '命中伤害占比', crit: '暴击率加成',
   dotConversion:'直伤转化比例', dotPerKind:'持续伤害增幅', critRoll:'暴击追加倍率',
   bloodStorage:'储血比例', maxAttackSpeed:'攻速上限加成', penetration:'护甲穿透',
   maxVulnerability:'易伤上限', potionHealing:'药水治疗加成', magicSummonDamage:'魔法与召唤增伤', movement:'移速加成',

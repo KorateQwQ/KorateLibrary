@@ -271,12 +271,14 @@ async function checkActions(browser,url) {
   assert.ok((await page.locator('.tag').allTextContents()).every(x=>x==='召唤'));
   assert.equal(await page.locator('article[data-art=wildInstinct]').count(),1,'野性本能应归入召唤');
   assert.equal(await page.locator('article[data-art=prismaticLens]').count(),0,'折光棱镜不属于召唤');
-  await page.selectOption('#theme','追加攻击');
+  await page.selectOption('#theme','暴击');
   const lens=page.locator('article[data-art=prismaticLens] .caption');
-  assert.equal(await lens.count(),1,'折光棱镜应归入追加攻击');
-  assert.match(await page.textContent('article[data-art=judgmentSpear] .caption'),/武器暴击.*近战伤害/s);
+  assert.equal(await lens.count(),1,'折光棱镜应归入暴击');
+  assert.match(await lens.textContent(),/暴击伤害.*折射给附近.*折射回原目标/s);
+  await page.selectOption('#theme','增伤');
+  assert.match(await page.textContent('article[data-art=judgmentSpear] .caption'),/Boss.*处决秒杀/s);
+  await page.selectOption('#theme','追加攻击');
   assert.match(await page.textContent('article[data-art=blackSun] .caption'),/武器命中.*折光棱镜.*雪崩.*魔法伤害/s);
-  assert.match(await lens.textContent(),/贯穿虹光.*魔法伤害.*0\.25 秒/s);
   await page.click('#resetSearch');
   await category('prismatic');
   assert.equal(await count(),cards.filter(c=>c.category==='prismatic').length);
@@ -339,10 +341,10 @@ async function main() {
   const ids = await page.locator('#offlineCards .plate').evaluateAll(nodes=>nodes.map(n=>n.naturalWidth===105 && n.naturalHeight===139 ? n.closest('details').dataset.art : null));
   const textures = require('../RunePlaqueReveal/Textures/index.json');
   assert.deepEqual([...ids].sort(),Object.keys(textures).sort(),'离线图鉴应逐一收录所有铭牌贴图');
-  assert.match(await page.textContent('#offlineCards [data-art=goldenScatter] > p'),/7 枚流沙弹/);
+  assert.match(await page.textContent('#offlineCards [data-art=goldenScatter] > p'),/不消耗弹药.*流沙.*防御降低/);
   const patrol = await page.textContent('#offlineCards [data-art=starPatrol] > p');
-  assert.match(patrol,/飞行.*远程伤害时.*6 枚浮游兵装.*星之雨.*潮雷.*流沙弹.*转化/);
-  assert.doesNotMatch(patrol,/半伤|各追加一轮/);
+  assert.match(patrol,/飞行.*远程伤害时.*浮游兵装.*阶段门槛.*实战任务/);
+  assert.doesNotMatch(patrol,/半伤|各追加一轮|星之雨/);
   assert.match(await page.textContent('#offlineCards [data-art=spiritCall] > p'),/仆从栏上限提高 1。.*4 只幽魂.*10 点召唤伤害/);
   assert.equal(textures.powerPact.theme,'Dungeon');
   for (const [id,theme] of Object.entries({closeQuarters:'Sandstorm',goldenScatter:'Sandstorm',spiritCall:'Dungeon',starPatrol:'Prismatic'})) {
