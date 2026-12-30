@@ -17,7 +17,8 @@ execFileSync(resolve(process.env.WINDIR,'Microsoft.NET/Framework/v4.0.30319/csc.
 const sources = process.argv.includes('--impact') ? ['../EffectLab/Assets/ImpactSpikes'] :
   process.argv.includes('--gather') ? ['../EffectLab/Assets/FlameGather'] :
   process.argv.includes('--jet') ? ['../EffectLab/Assets/FlameJet'] :
-  process.argv.includes('--draco') ? ['Draco/Starfire'] : ['BiteWave','BlackSun'];
+  process.argv.includes('--cannon') ? ['Draco/CannonPulse'] :
+  process.argv.includes('--draco') ? ['../EffectLab/Assets/FlameGather','../EffectLab/Assets/FlameJet'] : ['BiteWave','BlackSun'];
 for (const name of sources) {
   execFileSync(compile,[resolve(stage,'XNBCompiler.exe'),resolve(dir,name+'.fx'),stage],options);
   copyFileSync(resolve(stage,name.split('/').at(-1)+'.xnb'),resolve(dir,name+'.xnb'));

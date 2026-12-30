@@ -8,6 +8,8 @@ export function liveInputs(dir) {
     /\.(cs\.txt|png|json|xnb)$/i.test(p) && !/(^|\/)(Reference|Examples|Shader)\//.test(p) &&
     !p.endsWith('.source.json') && p!=='StarPatrol/Original/Host.cs.txt');
   files.push('Preview.csproj.txt','run.mjs','bloom.mjs','liveInputs.mjs',
+    '../EffectLab/FlameJet.cs.txt','../EffectLab/FlameGather.cs.txt','../EffectLab/Assets/JetFlow.png',
+    '../EffectLab/Assets/FlameJet.xnb','../EffectLab/Assets/FlameGather.xnb',
     '../EffectLab/ImpactSpikes.cs.txt','../EffectLab/Assets/ImpactStreaks.png','../EffectLab/Assets/ImpactSpikes.xnb',
     '../../Drawing/DrawSystem.cs','../../Drawing/RenderHelper.cs','../../Drawing/DrawHelper.Effects.cs',
     '../../Drawing/LayerDrawRequestSystem.cs','../../RoguelikeSystem/RunePlaques/RunePlaqueVisual.cs',
@@ -15,7 +17,7 @@ export function liveInputs(dir) {
     '../../RoguelikeSystem/RunePlaques/Assets/腐化铭牌.png',
     '../../Effects/Content/Bloom.xnb','../../Effects/Content/ReColor.xnb','../../Effects/Tex/PerlinX.png',
     '../../Effects/Tex/Trail/T_Trail73.PNG','../../Effects/Tex/Trail/T_VFX_Trail_1.PNG',
-    '../../Effects/Tex/Burst/T_Circle_03.PNG','../../Effects/Tex/Burst/144839pgy7wrtr2g79w2g2.png');
+    '../../Effects/Tex/Sparkle/Cross.png','../../Effects/Tex/Burst/T_Circle_03.PNG','../../Effects/Tex/Burst/144839pgy7wrtr2g79w2g2.png');
   const hash=createHash('sha256');
   for (const name of files.sort()) {
     const data=readFileSync(resolve(dir,name));

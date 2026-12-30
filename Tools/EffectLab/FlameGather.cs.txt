@@ -1,7 +1,12 @@
-// The emitter is local to the preview. All motion is evaluated from age, including the trails.
+enum GatherView { Full, Core, Shadow, Flame, Smoke }
+
+// 宿主可以延长球体的供能时间。回流只改变三层外壳，不重复触发吸入和聚闪。
+readonly record struct GatherFlow(float Pressure, float ExtraSeconds, Vector2 Stretch, int HoldTicks, int Facing);
+
+// 所有运动按局部年龄求值，宿主提供球心、朝向和尺寸。
 sealed class FlameGather(Texture2D noise, Effect material)
 {
-    private static int Rate => 60;
+    internal static int Rate => 60;
     internal static int Inhale => 15;
     private static int Transit => 15;
     private static int PhaseLag => 10;
@@ -12,9 +17,7 @@ sealed class FlameGather(Texture2D noise, Effect material)
     internal static int Fire => Lock + Hold;
     private static int Fade => 12;
     internal static int End => Fire + Fade;
-    internal static Clip Clip => new(0, End + 8, Rate);
     internal static float Bloom => .69f;
-    internal static Vector2 Origin => new(Scene.Width*.5f, Scene.Height*.5f);
     internal static float Span => 940f;
     private static float SheetLife => 2.32f;
     private static float Twist => 1.34f;
@@ -26,7 +29,6 @@ sealed class FlameGather(Texture2D noise, Effect material)
     private static float CoreSize => .048f;
     private static float Inclination => .49f;
     private static float DetailScale => 2.24f;
-    private static Vector2 DetailOrigin => new(Scene.Width*.69f, Scene.Height*.69f);
     // Length from the ball equator, base radius, mouth radius, return speed (in core radii/s).
     private static Vector4 Shadow => new(4.55f, 1.02f, 1.51f, 6.7f);
     private static Vector4 Flame => new(3.65f, 1.075f, 1.32f, 8.75f);
@@ -93,15 +95,18 @@ sealed class FlameGather(Texture2D noise, Effect material)
     }
 
     public void Draw(SpriteBatch batch, Vector2 origin, float heading, float span, float frame, bool oblique, GatherView detail)
+        => Draw(batch,origin,heading,span,frame,oblique,detail,span*CoreSize,default,null);
+
+    public void Draw(SpriteBatch batch, Vector2 origin, float heading, float span, float frame, bool oblique, GatherView detail, float coreRadius, GatherFlow flow,
+        Action<Effect,float>? betweenSides)
     {
-        float energy = Ease(frame / Inhale) * (1 - Ease((frame-Fire)/Fade));
+        float energy = Ease(frame / Inhale) * (1 - Ease((frame-Fire-flow.HoldTicks)/Fade));
         if (energy <= 0) return;
         float hit = frame - Focus;
         float surge = Ease((hit+4)/5) * (1-Ease(hit/FlareTime));
         float heat = Ease((frame-Inhale)/(Focus-Inhale));
         float time = frame / Rate;
         bool full = detail == GatherView.Full;
-        if (!full) origin = DetailOrigin;
         var axis = Unit(heading);
         float yaw = oblique ? Oblique : 0;
         float cs = Cos(yaw), sn = Sin(yaw);
@@ -125,37 +130,41 @@ sealed class FlameGather(Texture2D noise, Effect material)
 
         bool active = full && frame > Inhale && frame < Wrap + Transit*SheetLife;
         if (active) Mesh(device, "Silk", -1);
-        Begin("Meteor");
-        var random = new Random(Seed);
-        for (int i = 0; full && i < Rays+Dust; i++)
+        if (full && frame < End) Meteors();
+        void Meteors()
         {
-            bool mote = i >= Rays;
-            float birth = random.NextSingle(), slope = random.NextSingle(), radius = random.NextSingle();
-            float speed = random.NextSingle(), size = random.NextSingle(), tint = random.NextSingle();
-            // A few late embers continue to arrive while the core is held.
-            float start = birth * (i%10 == 0 ? Lock+Hold*.55f : Focus);
-            float life = (mote ? 21 : 11) + speed*13;
-            float age = (frame-start)/life;
-            if (age <= 0 || age >= 1) continue;
-            float angle = slope*Tau;
-            float z = Sin(i*2.4f)*.38f;
-            Vector2 direction = axis*(Cos(angle)*cs-z*sn)+new Vector2(-axis.Y,axis.X)*Sin(angle);
-            float depth = (Cos(angle)*sn+z*cs)*Perspective/span;
-            float distance = span*(.22f+.77f*radius*radius);
-            float trail = Min(age, TrailTime*(.5f+size)/life);
-            float Flight(float u)
+            Begin("Meteor");
+            var random = new Random(Seed);
+            for (int i = 0; i < Rays+Dust; i++)
             {
-                float d = distance*(1-u)*(.98f+.53f*u);
-                return d/(1-d*depth);
+                bool mote = i >= Rays;
+                float birth = random.NextSingle(), slope = random.NextSingle(), radius = random.NextSingle();
+                float speed = random.NextSingle(), size = random.NextSingle(), tint = random.NextSingle();
+                // A few late embers continue to arrive while the core is held.
+                float start = birth * (i%10 == 0 ? Lock+Hold*.55f : Focus);
+                float life = (mote ? 21 : 11) + speed*13;
+                float age = (frame-start)/life;
+                if (age <= 0 || age >= 1) continue;
+                float angle = slope*Tau;
+                float z = Sin(i*2.4f)*.38f;
+                Vector2 direction = axis*(Cos(angle)*cs-z*sn)+new Vector2(-axis.Y,axis.X)*Sin(angle);
+                float depth = (Cos(angle)*sn+z*cs)*Perspective/span;
+                float distance = span*(.22f+.77f*radius*radius);
+                float trail = Min(age, TrailTime*(.5f+size)/life);
+                float Flight(float u)
+                {
+                    float d = distance*(1-u)*(.98f+.53f*u);
+                    return d/(1-d*depth);
+                }
+                float head = Flight(age), tail = Flight(age-trail);
+                float width = span * (.008f+.025f*size*size);
+                float brightness = Ease(age*5)*Ease((1-age)*4)*energy;
+                var data = new Color(tint, mote ? 1f : 0f, size, brightness);
+                Quad(origin + direction*head, Atan2(direction.Y,direction.X), mote ? width*.58f : (tail-head)*direction.Length(), mote ? width*.48f : width,
+                    mote ? center : new(0,.5f), data);
             }
-            float head = Flight(age), tail = Flight(age-trail);
-            float width = span * (.008f+.025f*size*size);
-            float brightness = Ease(age*5)*Ease((1-age)*4)*energy;
-            var data = new Color(tint, mote ? 1f : 0f, size, brightness);
-            Quad(origin + direction*head, Atan2(direction.Y,direction.X), mote ? width*.58f : (tail-head)*direction.Length(), mote ? width*.48f : width,
-                mote ? center : new(0,.5f), data);
+            batch.End();
         }
-        batch.End();
 
         if (full && hit > -2 && frame < Lock)
         {
@@ -178,21 +187,36 @@ sealed class FlameGather(Texture2D noise, Effect material)
             Quad(origin + axis*span*.047f, heading, span*.74f, span*.085f, center, Color.White);
             batch.End();
         }
-        float baseRadius = span*CoreSize*(full ? 1 : DetailScale);
+        float baseRadius = coreRadius*(full ? 1 : DetailScale);
         float radiusCore = baseRadius*(.53f+.49f*heat+.28f*surge+.026f*Sin(time*27))*Sqrt(energy);
-        var directionCore = Unit(heading+Inclination)*baseRadius;
+        float pressure = flow.Pressure;
+        float angleCore = heading + (flow.Facing < 0 ? -Inclination : Inclination)*(1-pressure);
+        var directionCore = Unit(angleCore)*baseRadius;
+        material.Parameters["Reflux"].SetValue(new Vector3(pressure,flow.ExtraSeconds,(float)Fire/Rate));
         material.Parameters["Capsule"].SetValue(new Vector3(directionCore, radiusCore/baseRadius));
-        Begin("Heart");
-        Quad(origin, heading+Inclination, radiusCore*7, radiusCore*7, center, Color.White);
+        Begin(pressure>0 ? "FiringHeart" : "Heart");
+        Quad(origin, angleCore, radiusCore*7, radiusCore*7, center, Color.White);
         batch.End();
-        void Shell(int id, Vector4 shape)
+        void Shell(string technique,int id, Vector4 shape)
         {
+            shape.X *= MathHelper.Lerp(1,flow.Stretch.X,pressure);
+            shape.Z *= MathHelper.Lerp(1,flow.Stretch.Y,pressure);
             material.Parameters["Shape"].SetValue(shape);
-            Mesh(device, "Shell", id);
+            Mesh(device, technique, id);
         }
-        if (full || detail >= GatherView.Shadow) Shell(1, Shadow);
-        if (full || detail >= GatherView.Flame) Shell(2, Flame);
-        if (full || detail >= GatherView.Smoke) Shell(3, Smoke);
+        void Shells(string technique)
+        {
+            if (full || detail >= GatherView.Shadow) Shell(technique,1,Shadow);
+            if (full || detail >= GatherView.Flame) Shell(technique,2,Flame);
+            if (full || detail >= GatherView.Smoke) Shell(technique,3,Smoke);
+        }
+        Shells(pressure>0 ? "FiringShell" : "Shell");
         if (active) Mesh(device, "Silk", 1);
+        if (betweenSides != null)
+        {
+            // 远侧和球体受宿主遮挡，近侧只画从球面向后流出的部分。
+            betweenSides(material,energy);
+            Shells("NearShell");
+        }
     }
 }

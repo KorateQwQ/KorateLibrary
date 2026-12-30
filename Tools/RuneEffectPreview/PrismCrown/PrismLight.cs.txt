@@ -86,7 +86,7 @@ sealed partial class PrismLight : IDisposable
         material.World = transform;
         material.Projection = Matrix.CreateOrthographicOffCenter(0,device.Viewport.Width,device.Viewport.Height,0,-1,1);
         device.RasterizerState = RasterizerState.CullNone;
-        device.SamplerStates[0] = SamplerState.LinearClamp;
+        device.SamplerStates[0] = SamplerState.LinearWrap;
         material.CurrentTechnique.Passes[0].Apply();
         device.DrawUserPrimitives(PrimitiveType.TriangleList,vertices,0,count/3);
         device.Textures[0] = texture;

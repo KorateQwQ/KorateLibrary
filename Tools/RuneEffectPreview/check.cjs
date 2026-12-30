@@ -462,7 +462,7 @@ async function verifyFrames(browser) {
   const total = await page.evaluate(async () => {
     let loaded=0;
     const image = new Image();
-    for (const e of catalog.effects) for (const t of e.targets ? enemyOptions(e) : [{id:'idle'}]) {
+    for (const e of catalog.effects.flatMap(entry => entry.acts ?? [entry])) for (const t of e.targets ? enemyOptions(e) : [{id:'idle'}]) {
       const columns = e.columns ?? catalog.columns;
       const size = catalog.rows*columns;
       for (const v of e.variants ?? [null]) {
@@ -632,6 +632,33 @@ async function checkCrownEject(page,wait) {
     v>0 && (!i || v<steps[i-1]) && trace[i+1].length<trace[i].length),
     '虹冕镜口应喷出细长亮痕，前尖继续向外减速，亮痕随之收短：'+JSON.stringify(trace));
   console.log('虹冕镜口喷发：前尖纵向步长',steps,'亮痕覆盖行数',trace.map(p=>p.length));
+}
+
+// 固定 1× 全景，在 NPC 身上取被不透明束芯覆盖的区域。
+// 半透明补画、按碰撞区挖淡束身都会让成片的暗像素重新出现。
+async function checkTargetOrder(browser) {
+  const page=await browser.newPage({reducedMotion:'reduce'});
+  for(const [effect,target,t,rect] of [
+    ['dracoCannon','idle',53,[1050,485,44,26]],
+    ['dracoFlame','pass',58,[927,765,32,22]],
+    ['prismCrown','group',270,[1190,548,32,12]]
+  ]) {
+    await page.goto(web+'?target='+target+'#'+effect);
+    const key=effect+'/'+target+'/';
+    await page.waitForFunction(k=>typeof previousFrame!=='undefined' && previousFrame===k,key+'0');
+    await page.evaluate(n=>{setView(1);setBackground('深色');seek(n);},t);
+    await page.waitForFunction(k=>previousFrame===k,key+t);
+    const fraction=await page.evaluate(area=>{
+      const pixels=ctx.getImageData(...area).data;
+      let bright=0;
+      for(let i=0;i<pixels.length;i+=4)
+        if(Math.min(pixels[i],pixels[i+1],pixels[i+2])>225) bright++;
+      return bright*4/pixels.length;
+    },rect);
+    assert(fraction>.95,effect+' F'+t+' 靶心的束芯透出 NPC，亮区占比 '+fraction);
+    console.log(effect,'F'+t,'靶心处束芯亮区占比',fraction);
+  }
+  await page.close();
 }
 
 async function checkFan(browser) {
@@ -910,6 +937,8 @@ async function checkLive(browser) {
   fs.mkdirSync(output,{recursive:true});
   const browser = await chromium.launch({channel:'chrome',headless:true});
   if (realtime) {
+    if (process.argv.includes('--targets') || !process.argv.includes('--fan')) await checkTargetOrder(browser);
+    if (process.argv.includes('--targets')) {await browser.close();return;}
     await checkFan(browser);
     if (process.argv.includes('--fan')) {await browser.close();return;}
     await checkLive(browser);

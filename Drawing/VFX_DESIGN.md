@@ -31,6 +31,7 @@
 | 怎样让长芒喷出后迅速减速，最后还留着零星亮点？ | [喷射型粒子](VFX/Particles.md#喷射型粒子) | [虹冕单发的光感、节奏和滞留](../Tools/RuneEffectPreview/README.md#虹冕单发的喷射型粒子) |
 | 命中反喷、喷口前射的白芯尖刺怎样蚀开？ | [定向打击粒子](VFX/Particles.md#定向打击粒子) | [EffectLab 消融对照](../Tools/EffectLab/README.md#打击粒子) |
 | 受击轻屑和挥砍火花有什么区别？ | [轻屑与重火花](VFX/Particles.md#轻屑与重火花) | EffectLab、斩击火花 |
+| 特效遮住 NPC 时怎样处理？ | [目标与弹幕的绘制顺序](VFX/Preview.md#目标与弹幕的绘制顺序) | 移动靶、群怪、命中与收束 |
 | 爆点、冲击波和持续领域怎样让出视野？ | [爆点与领域](VFX/Particles.md#爆点与领域) | 金色冲击波、炎爆领域 |
 | 怎么做实时页面、接入游戏、定位跳闪？ | [预览、接入与验收](VFX/Preview.md) | FNA 实时预览、亮暗底与逐帧回归 |
 

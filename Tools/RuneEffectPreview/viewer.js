@@ -77,7 +77,8 @@ function setView(value) {
 // 按实际显示帧取景，拖动保留相对于跟随点的偏移。部分片段为 2× 单独提供轨迹。
 function applyCamera(tick, track = camera.track?.[tick]) {
   const w = canvas.width, h = canvas.height;
-  const mid = zoom === 2 && shot && camera.midShot?.start === shot.start && camera.midShot.track[tick-shot.start];
+  const mid = zoom === 2 && (camera.midTrack?.[tick] ??
+    (shot && camera.midShot?.start === shot.start && camera.midShot.track[tick-shot.start]));
   const target = zoom > 2 && track;
   const dx = mid ? mid[0]-w/2 : target ? target[0] - (shot?.x ?? effect.focusX ?? effect.width/2) : 0;
   const dy = mid ? mid[1]-h/2 : target ? target[1] - (shot?.y ?? effect.focusY ?? effect.height/2) : 0;
@@ -113,16 +114,29 @@ function selectShot(value) {
   marks();
   setView(zoom);
 }
-function selectEffect(index, targetId = enemy?.id) {
+function selectEffect(index, targetId = enemy?.id, actId) {
+  const entry = catalog.effects[index];
+  $('effect').selectedIndex = index;
+  $('title').textContent = entry.title;
+  $('group').textContent = entry.group;
+  $('icon').src = media('../../RoguelikeSystem/RunePlaques/Assets/'+entry.icon+'.png');
+  $('performances').hidden = !entry.acts;
+  if (entry.acts) {
+    choices('acts',entry.acts,item => item.name,item => selectAct(item));
+    selectAct(entry.acts.find(item => item.id === actId) ?? entry.acts[0],targetId);
+  } else selectAct(entry,targetId);
+}
+function selectAct(item, targetId = enemy?.id) {
   releaseBuffer();
   dashFrames = [];
   $('dash').hidden = true;
-  effect = catalog.effects[index];
+  effect = item;
+  const acts = catalog.effects[$('effect').selectedIndex].acts;
+  if (acts) {
+    press('acts',acts.indexOf(item));
+    zoom = item.initialZoom ?? 1;
+  }
   canvas.style.imageRendering = effect.smooth ? 'auto' : '';
-  $('effect').selectedIndex = index;
-  $('title').textContent = effect.title;
-  $('group').textContent = effect.group;
-  $('icon').src = media('../../RoguelikeSystem/RunePlaques/Assets/'+effect.icon+'.png');
   $('enemies').hidden = !effect.targets;
   if (effect.targets) {
     const options = enemyOptions(effect);
@@ -143,19 +157,22 @@ function selectEffect(index, targetId = enemy?.id) {
   selectShot(null);
   setPlaying(!reduced);
 }
-function reset(index = 0, targetId = catalog.targets[0].id) {
+function reset(index = 0, targetId = catalog.targets[0].id, actId) {
   zoom = lenses[0];
   $('speed').value = '1';
   setLoop(true);
-  selectEffect(index,targetId);
+  selectEffect(index,targetId,actId);
   setBackground(backgrounds[effect.backdrop ?? 0]);
 }
 function start() { return shot?.start ?? 0; }
 function end() { return shot?.end ?? effect.length; }
+function activeMarks() {
+  return (variant?.marks ?? effect.marks ?? []).filter(t => t >= start() && t < end());
+}
 function marks() {
   const ticks = $('marks');
   ticks.replaceChildren();
-  const list = (variant?.marks ?? []).filter(t => t >= start() && t < end());
+  const list = activeMarks();
   $('legend').hidden = !list.length;
   $('legend').textContent = (effect.markName ?? '关键帧')+' · '+list.length+' 次';
   for (const t of list) {
@@ -170,7 +187,7 @@ function seek(t) {
   setPlaying(false);
 }
 function jump(direction) {
-  const ticks = (variant?.marks ?? []).filter(t => t >= start() && t < end());
+  const ticks = activeMarks();
   if (!ticks.length) return;
   if (direction < 0) ticks.reverse();
   seek(ticks.find(t => (t - Math.floor(position))*direction > 0) ?? ticks[0]);
@@ -401,14 +418,15 @@ function configure() {
   canvas.onpointercancel = () => { drag = null; };
   // 兼容以前分享的折射链接，仍进入同一个虹冕时间轴。
   const legacyFan = location.hash === '#prismFan';
-  const selected = catalog.effects.findIndex(item => item.id === (legacyFan ? 'prismCrown' : location.hash.slice(1)));
+  const id = legacyFan ? 'prismCrown' : location.hash.slice(1);
+  const selected = catalog.effects.findIndex(item => item.id === id || item.acts?.some(act => act.id === id));
   const params = new URLSearchParams(location.search);
-  reset(Math.max(0,selected),params.get('target') ?? undefined);
+  reset(Math.max(0,selected),params.get('target') ?? undefined,id);
   if (legacyFan && selected>=0) selectShot(effect.shots.find(s=>s.name==='折射'));
   // 片段直达先看完整取景；一般演出链接保留各自的初始镜头。
   const requestedShot = params.get('shot');
   const clip = selected>=0 && effect.shots?.find(s=>s.name===requestedShot);
-  if (clip) selectShot(clip);
+  if (clip) { zoom = 1; selectShot(clip); }
   else if (effect.initialZoom) setView(effect.initialZoom);
   if (live) live.connect();
   requestAnimationFrame(animate);

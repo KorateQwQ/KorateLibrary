@@ -86,7 +86,7 @@ sealed class Live(GraphicsDevice device, SpriteBatch batch, Action<int, int> res
             var scene = surfaces[(clip.Width, clip.Height)];
             device.SetRenderTarget(scene);
             device.Clear(Color.Transparent);
-            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone);
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearWrap, DepthStencilState.None, RasterizerState.CullNone);
             clip.Draw(tick);
             batch.End();
             device.SetRenderTarget(null);

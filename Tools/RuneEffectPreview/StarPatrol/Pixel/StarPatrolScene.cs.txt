@@ -219,10 +219,10 @@ sealed partial class Scene
         return new(p, angle, depth, roll, alpha * (.92f + Bank * depth), alpha);
     }
 
-    void BeginLayer(V offset, SamplerState sampler)
+    void BeginLayer(V offset)
     {
         b.End();
-        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, sampler, DepthStencilState.None,
+        b.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearWrap, DepthStencilState.None,
             RasterizerState.CullNone, null, Matrix.CreateTranslation(offset.X, offset.Y, 0));
     }
     Thruster BattleEngine(PatrolRig rig, int side, int tick)
@@ -247,7 +247,7 @@ sealed partial class Scene
     public void PixelStage(PatrolRig rig, V offset, int tick)
     {
         f = tick;
-        BeginLayer(offset, SamplerState.LinearClamp);
+        BeginLayer(offset);
         V player = PilotAt(f);
         if (!Chasing) SpeedLines(player);
         for (int k = 0; k < wings.Length; ++k)
@@ -277,20 +277,18 @@ sealed partial class Scene
             }
             DroneJet(i, d, speed);
         }
-        BeginLayer(offset, SamplerState.PointClamp);
+        BeginLayer(offset);
         rig.Jets.Paint(Matrix.CreateTranslation(offset.X, offset.Y, 0));
         rig.DrawWings(b, wings);
         Fighter(player,Quarry(f),Chasing ? Lean(Route.At(tick)) : 0);
         Array.Sort(formation, (a, z) => a.Depth.CompareTo(z.Depth));
         foreach (var d in formation) if (d.Alpha > 0 && d.Depth < 0) rig.DrawDrone(b, d);
-        BeginLayer(offset, SamplerState.LinearClamp);
         if (Chasing) DrawFishron(tick); else Enemy();
         bodies.Clear();
         DrawMissiles((p, angle) => bodies.Add((p, angle)), rig.Exhaust, IgnitionDelay,
             Chasing ? (side,row,t)=>ChaseRack(rig,side,row,t).point : null);
-        BeginLayer(offset, SamplerState.PointClamp);
     }
-    // KL 合成后恢复 PointClamp 与场景矩阵，近侧机身挡住远处的光束与光晕。
+    // KL 合成后恢复 LinearWrap 与场景矩阵，近侧机身挡住远处的光束与光晕。
     public void Foreground(PatrolRig rig)
     {
         foreach (var d in formation) if (d.Alpha > 0 && d.Depth >= 0) rig.DrawDrone(b, d);

@@ -1,6 +1,6 @@
 using static DracoPose;
 
-// 体节先画到每格一个像素的局部画布。转动、龙须和小星都保持同一格距，柔光在世界坐标中单独合成。
+// 图集已按一格两像素烘焙。临时画布与世界像素 1:1，旋转时只过滤一次。
 sealed partial class DracoInk(SpriteBatch batch, Texture2D atlas) : IDisposable
 {
     readonly record struct Part(int X,int Y,int W,int H,float Ox,float Oy)
@@ -16,7 +16,7 @@ sealed partial class DracoInk(SpriteBatch batch, Texture2D atlas) : IDisposable
     static Part Link => new(66,0,15,12,7.5f,6);
     static Part Tail => new(46,17,25,15,19,7.5f);
     static Part Saddle => new(74,33,24,12,12,6);
-    static Rectangle Pixel => new(197,0,1,1);
+    static Rectangle Pixel => new(198,1,1,1);
     internal static Rectangle Glow => new(200,4,56,56);
     static C Amber => new(255,179,62);
     static C Silk => new(255,234,163);
@@ -25,7 +25,7 @@ sealed partial class DracoInk(SpriteBatch batch, Texture2D atlas) : IDisposable
     static C Sea => new(38,116,255);
     static C Violet => new(110,80,255);
     static float CorePulse => .23f;
-    static float HeadScale => 1;
+    internal static float HeadScale => 1;
     static float SaddleScale => 1;
     static int Stars => 7;
     static int First => Seat-Stride*(Stars/2);
@@ -33,23 +33,32 @@ sealed partial class DracoInk(SpriteBatch batch, Texture2D atlas) : IDisposable
     static float Taper(int i) => 1-.4f*Ease((i-92)/68f);
     static float TailScale => .86f;
     static float Beat => 120;
-    static V GridCenter => new(144,80);
+    V GridCenter => new(grid.Width/2,grid.Height/2);
     static float Pitch => 2;
     static V Snap(V p) => new(Round(p.X),Round(p.Y));
     static float Angle(V a) => Atan2(a.Y,a.X);
     static float Pulse(float t, int i) => Pow(.5f+.5f*Cos(Tau*t/Beat-i*.68f),6);
-    readonly RenderTarget2D grid = new(atlas.GraphicsDevice,288,160);
-    public void Dispose() => grid.Dispose();
+    readonly RenderTarget2D grid = new(atlas.GraphicsDevice,576,320);
+    // 同一格像素的覆盖率遮住远侧焰流，RGB 只补被照亮的部分，不重复叠加龙身底色。
+    readonly BlendState occlude = new() {
+        ColorSourceBlend=Blend.One, ColorDestinationBlend=Blend.InverseSourceAlpha,
+        AlphaSourceBlend=Blend.Zero, AlphaDestinationBlend=Blend.InverseSourceAlpha
+    };
+    public void Dispose() {
+        occlude.Dispose();
+        grid.Dispose();
+    }
     V anchor;
-    V Point(V p) => (p-anchor)/Pitch+GridCenter;
+    V Point(V p) => p-anchor+GridCenter;
     void PartAt(Part part,V p,float tilt,float scale,C tint,bool flipped=false)
     {
         var pivot=part.Pivot;
         if(flipped) pivot.X=part.Crop.Width-pivot.X;
-        batch.Draw(atlas,Snap(Point(p)),part.Crop,tint,tilt,pivot,scale/Pitch,
+        batch.Draw(atlas,Point(p),part.Crop,tint,tilt,pivot,scale,
             flipped ? SpriteEffects.FlipHorizontally : SpriteEffects.None,0);
     }
-    void Dot(V p, C color) => batch.Draw(atlas,Snap(Point(p)),Pixel,color);
+    void DrawDot(V p,C color) => batch.Draw(atlas,Snap(p),Pixel,color,0,V.Zero,Pitch,SpriteEffects.None,0);
+    void Dot(V p,C color) => DrawDot(Point(p),color);
     void Whisker(DracoPose pose,int side)
     {
         V nose=pose.Quarter ? new V(23,0) : new V(40,0);
@@ -87,8 +96,8 @@ sealed partial class DracoInk(SpriteBatch batch, Texture2D atlas) : IDisposable
         batch.End();
         device.SetRenderTarget(grid);
         device.Clear(C.Transparent);
-        batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.PointClamp,DepthStencilState.None,RasterizerState.CullNone);
-        anchor=pose.Root;
+        batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearWrap,DepthStencilState.None,RasterizerState.CullNone);
+        anchor=Snap(pose.Root);
         var p=pose.Spine;
         // 向远处的头在先，近处的尾节在后。密集重叠时不能把远处的星点画回前景。
         C Shade(int i) => C.Lerp(new C(56,77,149),C.White,pose.Visibility(i));
@@ -130,7 +139,8 @@ sealed partial class DracoInk(SpriteBatch batch, Texture2D atlas) : IDisposable
         PartAt(Saddle,p[Seat],0,SaddleScale,C.White);
         batch.End();
         device.SetRenderTargets(bindings);
-        batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.PointClamp,DepthStencilState.None,RasterizerState.CullNone);
-        batch.Draw(grid,Snap(anchor),null,C.White,0,GridCenter,Pitch,SpriteEffects.None,0);
+        batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearWrap,DepthStencilState.None,RasterizerState.CullNone);
+        DrawGrid();
     }
+    void DrawGrid() => batch.Draw(grid,anchor-GridCenter,C.White);
 }

@@ -8,7 +8,6 @@ using EffectLab;
 using static KL.Drawing.LayerDrawRequestSystem;
 
 enum Study { Hit, Line, Strike, Impact, Jet, Gather, Breath }
-enum GatherView { Full, Core, Shadow, Flame, Smoke }
 enum ImpactMode { Hit, Lightning, Muzzle }
 enum ImpactDetail { Group, Single, Compare }
 enum ImpactTexture { Mix, Fork08, Blade08, Flame08, Crown520, Original }
@@ -73,8 +72,11 @@ sealed class Scene
     private readonly ImpactSpikes[] impacts = Burst(ImpactSeed), repeats = Burst(RepeatSeed);
     public Clip[] Clips => [new(0, HitEnd, HitRate), new(Solo.Fire, Solo.SilkEnd, BeamRate),
         new(0, Math.Max(primary.LifetimeTicks, FollowTick + follow.LifetimeTicks), StrikeRate),
-        new(0, RepeatTick + repeats.Max(b => b.LifetimeTicks), StrikeRate), FlameJet.Clip, FlameGather.Clip,
-        new(0, FlameGather.Fire + FlameJet.Clip.Last, FlameJet.Clip.Rate)];
+        new(0, RepeatTick + repeats.Max(b => b.LifetimeTicks), StrikeRate), JetClip, new(0, FlameGather.End + 8, FlameGather.Rate),
+        new(0, FlameGather.Fire + JetClip.Last, JetClip.Rate)];
+    private static Vector2 GatherOrigin => new(Width*.5f, Height*.5f);
+    private static Vector2 DetailOrigin => new(Width*.69f, Height*.69f);
+    private static Clip JetClip => new(0, FlameJet.Release + FlameJet.Tail + FlameJet.Rest, FlameJet.Rate);
     private static Vector2 BreathMuzzle => new(316, 224);
     private static float BreathRange => Width - BreathMuzzle.X - 64;
     private static int AimLead => 5;
@@ -307,7 +309,7 @@ sealed class Scene
                 // Pan while holding the charge. Lock the same emitter for the entire release.
                 float aim = MathHelper.SmoothStep(0, 1, (time-FlameGather.Lock) /
                     (FlameGather.Fire-AimLead-FlameGather.Lock));
-                var muzzle = Vector2.Lerp(FlameGather.Origin, BreathMuzzle, aim);
+                var muzzle = Vector2.Lerp(GatherOrigin, BreathMuzzle, aim);
                 if (time < FlameGather.End)
                     gather.Draw(batch, muzzle, 0, FlameGather.Span, time, false, GatherView.Full);
                 jet.Draw(batch, time-FlameGather.Fire, muzzle, BreathRange);
@@ -316,7 +318,8 @@ sealed class Scene
             if (frame.Study == Study.Jet) { jet.Draw(batch, time); return; }
             if (frame.Study == Study.Gather)
             {
-                gather.Draw(batch, FlameGather.Origin, 0, FlameGather.Span, time, frame.Oblique, frame.Gather);
+                var origin = frame.Gather == GatherView.Full ? GatherOrigin : DetailOrigin;
+                gather.Draw(batch, origin, 0, FlameGather.Span, time, frame.Oblique, frame.Gather);
                 return;
             }
             if (frame.Study == Study.Impact) { DrawImpact(false); return; }

@@ -30,7 +30,7 @@ sealed class Frames(GraphicsDevice device, SpriteBatch batch, string root, Actio
             checkHidden();
             device.SetRenderTarget(scene);
             device.Clear(probe ? new Color(77, 72, 107) : Color.Transparent);
-            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone);
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearWrap, DepthStencilState.None, RasterizerState.CullNone);
             draw(tick);
             batch.End();
             device.SetRenderTarget(null);

@@ -60,7 +60,6 @@ sealed partial class PrismLight
     static float BeamStep => 4;
     static float ThreadRadius => 2.2f;
     static C Lilac => new(203,159,255);
-    static float ContactRadius => 37;
     static float ShockTicks => 15;
     internal static int ContactTicks => (int)Ceiling(ShockTicks);
     static float ShellSpeed => 9;
@@ -198,7 +197,7 @@ sealed partial class PrismLight
         if (tick<beam.Fire || tick>=beam.SilkEnd) return;
         float age=tick-beam.Fire, power=beam.Strength(tick);
         V p=beam.Source, axis=beam.Axis, n=Normal(axis);
-        // 双门和单挂都在原 Spectrum 束身上消融，保留靶心的透光与镜口形状。
+        // 双门和单挂都在原 Spectrum 束身上消融，靶心和其他位置共用同一截面。
         var line=LightFracture.Beam(beam.Birth,tick-beam.Snap);
         if (power>0 || line.Active)
         {
@@ -224,14 +223,9 @@ sealed partial class PrismLight
                 float ripple=.019f*Sin(x*.052f-age*.71f)+.013f*Sin(x*.018f-age*.84f);
                 V w=n*radius*(.69f+Sqrt(neck*(2-neck))*(.31f+ripple));
                 V at=p+axis*x;
-                float opacity=beam.Paired ? MathHelper.Lerp(.47f,1,Ease(4,ContactRadius,Abs(x-reach/2))) : 1;
-                if (line.Active)
-                {
-                    float cover=line.Cover(x);
-                    w*=LightFracture.Width(cover);
-                    opacity*=cover;
-                }
-                C color=C.White*opacity;
+                float cover=line.Cover(x);
+                w*=LightFracture.Width(cover);
+                C color=C.White*cover;
                 if (i>0) Strip(Spectrum,a,at-w,at+w,b,last,color,0,1);
                 last=color;
                 a=at-w; b=at+w;

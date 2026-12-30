@@ -1,0 +1,118 @@
+// 与项目共用 KL 的 Cross.png。原图已经预乘，外层保留冷色尖端，内层叠暖白。
+sealed class CannonStars(SpriteBatch batch,Texture2D cross)
+{
+    static float InnerSize => .72f;
+    static C Edge => new(85,181,255,0);
+    static C Heart => new(255,248,204,0);
+    public void Draw(V p,V span,float strength,float rotation)
+    {
+        if(strength<=0) return;
+        V origin=new(cross.Width*.5f,cross.Height*.5f);
+        V scale=span/origin;
+        batch.Draw(cross,p,null,Edge*strength,rotation,origin,scale,SpriteEffects.None,0);
+        batch.Draw(cross,p,null,Heart*strength,rotation,origin,scale*InnerSize,SpriteEffects.None,0);
+    }
+}
+
+sealed partial class PrismLight
+{
+    static C Aurum => new(255,174,54);
+    static C StarWhite => new(255,245,185);
+    static C Celeste => new(27,178,255);
+    static float SightOpacity => .50f;
+    static float EyeGlow => .14f;
+    static float EyeGlint => 5;
+    static V StarSpan => new(142,136);
+    static float StarTurn => 1.97f;
+    static float SpinTicks => DracoCannon.FlashPeak*1.5f;
+    static float StarTilt => -1.12f;
+    static float ChargeTurn => .94f;
+    static int EchoCount => 4;
+    static float EchoAngle => .12f;
+    static float EchoPower => .21f;
+    static float EchoShrink => .095f;
+    static float SpreadRate => 2.8f;
+    static float RiseFraction => .65f;
+    static float BurstAngle(int age) => StarTilt+StarTurn*(1-Exp(-age/SpinTicks));
+    static float StarHalo => 57;
+    static float StarGlow => .42f;
+    static float MuzzleRadius => 28;
+    static float MuzzlePower => .65f;
+    static float ChargeHalo => 47;
+    static float ChargeCore => 24;
+    static float ChargeGlint => 31;
+    static float ChargeSpread => 1.45f;
+    static float RootOverlap => 4;
+    static float RootWidth => 2.6f;
+    static float ArcFade => .64f;
+
+    void SummonFlash(DracoCannon c,CannonStars stars)
+    {
+        if(c.Birth>=DracoCannon.Arrive) return;
+        // 沿用天雷开场的两条曲线：星芒先撑开，转速稍后才慢下来。
+        float t=c.Birth/(float)DracoCannon.FlashPeak;
+        float front=(1-Exp(-SpreadRate*Min(1,t)))/(1-Exp(-SpreadRate));
+        float spin=Exp(-c.Birth/SpinTicks);
+        float turn=BurstAngle(c.Birth);
+        float fade=1-Ease(DracoCannon.FlashPeak,DracoCannon.Arrive,c.Birth);
+        float power=Ease(0,RiseFraction,t)*Sqrt(fade);
+        V p=c.Brow;
+        V span=StarSpan*(c.Size*front*fade);
+        Glow(p,StarHalo*c.Size*front,Celeste,power*StarGlow);
+        for(int i=1;i<=EchoCount;i++) {
+            float echo=EchoPower*spin*(1-(i-1)/(float)EchoCount);
+            stars.Draw(p,span*(1-i*EchoShrink),power*echo,turn-i*EchoAngle*spin);
+        }
+        stars.Draw(p,span,power,turn);
+    }
+
+    static float ChargeAngle(DracoCannon c) => StarTilt+ChargeTurn*c.Charge;
+    internal void CannonGlints(DracoCannon c,CannonStars stars)
+    {
+        SummonFlash(c,stars);
+        float strength=c.Opacity*(.36f+.64f*c.Charge);
+        for(int side=-1;side<=1;side+=2) {
+            Glow(c.Eye(side),EyeGlint*1.6f*c.Scale,Aurum,EyeGlow*strength);
+            stars.Draw(c.Eye(side),new V(EyeGlint*(1+c.Charge)*c.Scale),strength,ChargeAngle(c));
+        }
+    }
+
+    internal void StarCannon(DracoCannon c,CannonStars stars)
+    {
+        if(c.Opacity>0) {
+            if(c.Age<0) ChargeMouth(c,stars);
+            if(c.Firing) {
+                float power=1-Ease(DracoCannon.RecoilPeak,DracoCannon.FireTicks,c.Age);
+                float r=MuzzleRadius*c.Scale*(1+.43f*c.Pulse);
+                // 炮身收束成细线时，供能仍从吻下延伸到束根。停供后残光独立断裂。
+                V overlap=c.Aim*(RootOverlap*c.Scale);
+                Ray(c.Nose-overlap,c.Mouth+overlap,RootWidth*c.Scale,Shine(Ice,1));
+                Glow(c.Mouth,r*1.54f,Blue,power*MuzzlePower);
+                Glow(c.Mouth,r*.62f,Pearl,power);
+                stars.Draw(c.Mouth,new V(r),power,c.Yaw+ChargeTurn+BurstAngle(c.Age));
+            }
+        }
+    }
+
+    void ChargeMouth(DracoCannon c,CannonStars stars)
+    {
+        float q=c.Charge;
+        if(q<=0) return;
+        V p=c.Core, n=Normal(c.Aim);
+        float lockIn=Ease(-DracoCannon.Lock-2,-DracoCannon.Lock,c.Age);
+        C tint=C.Lerp(Celeste,Aurum,lockIn);
+        float strength=SightOpacity*q;
+        V end=p+c.Aim*(DracoCannon.Range*Ease(0,.65f,q));
+        Ray(p,end,1.6f,Shine(tint,strength));
+        Ray(p,end,6,Shine(tint,strength*.24f));
+        float r=(38-26*q)*c.Size;
+        float arc=q*(1-Ease(ArcFade,1,q));
+        for(int i=0;i<3;i++) Arc(p,c.Aim*r,n*r,i*Tau/3+q*3,1.41f,2,Shine(tint,arc));
+        // 蓝色外晕先贴住吻侧，白芯随抬头长大，始终由上吻遮住后缘。
+        float radius=ChargeCore*c.Scale*Sqrt(q);
+        Glow(p,ChargeHalo*c.Scale,Blue,.66f*q);
+        Glow(p,radius,Celeste,q);
+        Glow(p,radius*ChargeSpread,Ice,q);
+        stars.Draw(p,new V(ChargeGlint*c.Scale*q),q,c.Yaw+ChargeAngle(c));
+    }
+}

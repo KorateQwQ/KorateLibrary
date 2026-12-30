@@ -1,0 +1,192 @@
+using static KL.Drawing.LayerDrawRequestSystem;
+
+// 固定炮位、靶和镜头仅用于预览。按帧回放时最多取到当前帧，绝不预读开火时的目标位置。
+sealed class CannonScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bloom,
+    DracoInk ink, Texture2D head, PrismLight light, CannonBeam beam, DracoMuzzle muzzle, CannonStars stars)
+{
+    public static int Width => Stage.Width*2;
+    public static int Height => Stage.Height*2;
+    public static int Length => Stage.Fps*6;
+    static int Rapid => 100;
+    static int Cross => 246;
+    static int Opening => DracoCannon.Summon+6;
+    static int Interval => 24;
+    static int Salvo => Rapid+DracoCannon.Summon;
+    static int Finish => Cross+DracoCannon.Summon;
+    static float Gain => .44f;
+    static int Levels => 5;
+    static float ImpactBloom => .72f;
+    static int ImpactRadius => 384;
+    static V Center => new(Width/2,Height/2);
+    static V TargetOffset => Center-new V(Stage.Width,Stage.Height)*.5f;
+    static V Perch => new(-254,6);
+    static V Drift => new(14,8);
+    static V Pilot(int t) => Center+(Perch+Drift*new V(Sin(Tau*t/Length),Sin(Tau*3*t/Length)));
+    static V Target(int t) => TargetOffset+Stage.At("fishron",t*Stage.MotionPeriod/Length).Center;
+    static float TargetRadius => 38;
+    static float SingleSize => 1.13f;
+    static float SalvoSize => .84f;
+    static float PairSize => .98f;
+    static V High => new(-105,-116);
+    static V Low => new(-68,123);
+    static V Right => new(302,-105);
+    static V First => new(-156,-109);
+    static float CloseFocus => .19f;
+    static C NormalTint => new(211,221,254);
+
+    readonly record struct Shot(int Fire,V Offset,float Size,int Seed)
+    {
+        public DracoCannon Sample(int t) {
+            int age=t-Fire;
+            V p=Center+Offset;
+            V dir=Target(Math.Min(t,Fire-DracoCannon.Lock))-p;
+            return new(p,V.Normalize(dir),age,Seed,Size);
+        }
+    }
+    static ReadOnlySpan<Shot> Arrange(Span<Shot> shots)
+    {
+        shots[0]=new(Opening,First,SingleSize,61);
+        shots[1]=new(Salvo,Right,SalvoSize,37);
+        shots[2]=new(Salvo+Interval,High,SalvoSize,11);
+        shots[3]=new(Salvo+Interval*2,Low,SalvoSize,29);
+        shots[4]=new(Finish,High,PairSize,47);
+        shots[5]=new(Finish,Low,PairSize,97);
+        return shots;
+    }
+    const int ShotCount = 6;
+    readonly DracoPose pose=new();
+    readonly DracoCannon[] volley=new DracoCannon[ShotCount];
+
+    static float[] Track(int t)
+    {
+        // 特写只跟随当次出镜的龙首，换边时沿两处炮位平滑移动。
+        V point=V.Lerp(First,Right,PrismLight.Ease(Rapid-6,Rapid+22,t));
+        point=V.Lerp(point,High,PrismLight.Ease(Salvo+3,Salvo+Interval-3,t));
+        point=V.Lerp(point,Low,PrismLight.Ease(Salvo+Interval+3,Salvo+Interval*2-3,t));
+        point=V.Lerp(point,High,PrismLight.Ease(Cross-24,Cross+4,t));
+        var p=V.Lerp(Center+point,Target(t),CloseFocus);
+        return [p.X,p.Y];
+    }
+
+    static void Mount(DracoPose p,int t) => p.Set(Pilot(t),t,Pilot(t)-Pilot(t-1),1,-1);
+
+    void Emit()
+    {
+        batch.End();
+        foreach(var c in volley) beam.Draw(batch,c);
+        ink.BeginLights(pose);
+        foreach(var c in volley) if(c.Visible) light.StarCannon(c,stars);
+        batch.End();
+        light.Paint(Matrix.Identity);
+    }
+
+    // 龙首合成后再捕获整批光刺，齐射共用一次局部泛光。
+    void DrawSpikes()
+    {
+        batch.End();
+        foreach(var c in volley)
+            if(c.Age>0 && c.Age<muzzle.Life) muzzle.Draw(batch,new(c.Ignition,c.Aim,default),V.Zero,c.Age);
+    }
+
+    void Foreground(int t)
+    {
+        Rectangle? bounds=null;
+        foreach(var c in volley) {
+            if(c.Age<=0 || c.Age>=muzzle.Life) continue;
+            V p=c.Ignition;
+            int r=ImpactRadius;
+            var area=new Rectangle((int)p.X-r,(int)p.Y-r,2*r,2*r);
+            bounds=bounds.HasValue ? Rectangle.Union(bounds.Value,area) : area;
+        }
+        if(bounds.HasValue) {
+            RequestBoundedBloom("Draco.Cannon.Spikes",DrawTargetLayer.Projectiles,DrawTiming.After,bounds.Value,DrawSpikes);
+            bloom.Flush(ImpactBloom,Levels);
+        }
+        batch.End();
+        batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearWrap,DepthStencilState.None,RasterizerState.CullNone);
+        foreach(var c in volley) {
+            if(!c.Visible) continue;
+            light.CannonGlints(c,stars);
+            light.GatherDust(c);
+            int fire=t-c.Age;
+            if(c.Age<0 || c.Age>=DracoInk.SparkLife) continue;
+            var impact=Target(fire);
+            if((c with { Age=0 }).Touches(impact,TargetRadius))
+                light.CannonHit(impact,c,stars);
+        }
+        batch.End();
+        light.Paint(Matrix.Identity);
+    }
+
+    public void Draw(int t)
+    {
+        Mount(pose,t);
+        bool hit=false;
+        var shots=Arrange(stackalloc Shot[ShotCount]);
+        for(int i=0;i<shots.Length;i++) {
+            var c=volley[i]=shots[i].Sample(t);
+            if(!c.Visible) continue;
+            hit|=c.Touches(Target(t),TargetRadius);
+        }
+        stage.DrawFishron(t,Target(t),hit ? C.White : NormalTint);
+        ink.Body(pose);
+        RequestBloom("Draco.Cannon",DrawTargetLayer.Projectiles,DrawTiming.After,Emit);
+        bloom.Flush(Gain,Levels);
+        ink.CannonHeads(head,volley);
+        Foreground(t);
+        batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearWrap,DepthStencilState.None,RasterizerState.CullNone);
+        stage.DrawPlayer(pose.Root,1,2,false,showFace:true);
+    }
+
+    public void Check()
+    {
+        if(head.Width!=74*DracoCannon.FrameCount || head.Height!=92)
+            throw new InvalidDataException("星骸龙炮龙首帧表与图集尺寸不符");
+        foreach(var shot in Arrange(stackalloc Shot[ShotCount])) {
+            var fire=shot.Sample(shot.Fire);
+            var lockOn=shot.Sample(shot.Fire-DracoCannon.Lock);
+            var full=shot.Sample(shot.Fire+DracoCannon.RecoilPeak);
+            var last=shot.Sample(shot.Fire+DracoCannon.FireTicks-1);
+            var shut=shot.Sample(shot.Fire-DracoCannon.Summon+DracoCannon.Arrive);
+            var ready=shot.Sample(shot.Fire-1);
+            if(shut.Frame!=0 || lockOn.Frame!=4 || ready.Frame!=6 || fire.Frame!=7 || last.Frame!=8 ||
+                ready.Core!=ready.Mouth ||
+                V.Dot(shut.Core-shut.Nose,shut.Aim)>=0 || V.Dot(ready.Core-ready.Nose,ready.Aim)<=0)
+                throw new InvalidDataException($"星骸龙炮第 {shot.Fire} 帧抬头或蓄力位置异常");
+            if(full.Beam.Reach!=DracoCannon.Range ||
+                !full.Touches(full.Source+full.Aim*(DracoCannon.Range-1),0) ||
+                full.Touches(full.Source+full.Aim*(DracoCannon.Range+1),0))
+                throw new InvalidDataException($"星骸龙炮第 {shot.Fire} 帧贯穿距离异常");
+            if(!fire.Touches(Target(shot.Fire),TargetRadius) || fire.Aim!=lockOn.Aim ||
+                V.Dot(fire.Hinge-full.Hinge,fire.Aim)<24 ||
+                shot.Fire-DracoCannon.Summon<0 || shot.Fire+DracoCannon.End>Length)
+                throw new InvalidDataException($"星骸龙炮第 {shot.Fire} 帧锁向、命中、后坐或时间轴异常");
+            int seen=0;
+            for(int age=-DracoCannon.Summon;age<DracoCannon.End;age++) {
+                var c=shot.Sample(shot.Fire+age);
+                if(c.Frame==seen) seen++;
+                else if(c.Frame!=seen-1 && !(seen==DracoCannon.FrameCount && c.Frame==0))
+                    throw new InvalidDataException($"星骸龙炮第 {shot.Fire+age} 帧原画跳帧");
+                if(c.Frame!=0 && c.Scale!=DracoInk.HeadScale)
+                    throw new InvalidDataException($"星骸龙炮第 {shot.Fire+age} 帧开口时改变了龙首大小");
+                if(age>=-DracoCannon.Lock && c.Aim!=lockOn.Aim ||
+                    !c.Firing && c.Touches(c.Source+c.Aim*100,TargetRadius) ||
+                    age>=DracoCannon.FireTicks && c.Source!=last.Mouth ||
+                    c.Birth<=DracoCannon.Arrive && c.Hinge!=c.Anchor ||
+                    c.Firing && (V.Distance(c.Mouth,c.Hinge)>44 || Abs(V.Dot(c.Across,c.Aim))>.001f))
+                    throw new InvalidDataException($"星骸龙炮第 {shot.Fire+age} 帧炮口光轴或停供位置异常");
+            }
+            if(seen!=DracoCannon.FrameCount || shot.Sample(shot.Fire+DracoCannon.End-1).Frame!=0)
+                throw new InvalidDataException($"星骸龙炮第 {shot.Fire} 帧的龙首未播完整套原画");
+        }
+    }
+    public static int[] Samples => [0,8,11,14,17,24,30,38,44,48,50,53,56,59,62,65,68,71,84,98,147,171,195,251,277,288,294,300,312,359];
+    public static object Catalog => new {
+        id="dracoCannon",name="星骸龙炮",targets=false,initialZoom=2,backdrop=1,
+        width=Width,height=Height,length=Length,columns=1,additive=true,
+        track=Enumerable.Range(0,Length).Select(Track),
+        markName="开炮",marks=Arrange(stackalloc Shot[ShotCount]).ToArray().Select(s=>s.Fire).Distinct(),
+        shots=new[]{new { name="单发",start=0,end=Rapid },new { name="连射",start=Rapid,end=Cross },
+            new { name="交叉齐射",start=Cross,end=Length }}
+    };
+}

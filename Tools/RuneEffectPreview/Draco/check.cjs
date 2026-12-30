@@ -36,7 +36,7 @@ async function share(id) {
   const stills=[];
   const scene=JSON.parse((await (await fetch(url+'/catalog.js')).text()).trim()
     .replace(/^window.previewCatalog = /,'').replace(/;$/,''))
-    .effects.find(e=>e.id===id);
+    .effects.find(e=>e.id==='draco').acts.find(e=>e.id===id);
   assert.deepEqual([scene.width,scene.height,scene.length],[960,512,360]);
   const socket = new WebSocket(url.replace('http:','ws:')+'/render',{headers:{Origin:url}});
   socket.binaryType='arraybuffer';

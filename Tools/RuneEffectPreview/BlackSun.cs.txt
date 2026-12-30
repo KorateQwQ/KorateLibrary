@@ -138,7 +138,7 @@ sealed class BlackSun(SpriteBatch batch, Stage stage, DrawSystem bloom, Effect e
                 Layer("NearArc", Radius - BlastExtent, Radius + BlastExtent, BlastExtent);
                 batch.End();
             }
-            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearWrap,
                 DepthStencilState.None, RasterizerState.CullNone);
             if (tick >= NarrowStart) Breakup(tick, release);
             Ejecta(tick);
@@ -155,7 +155,7 @@ sealed class BlackSun(SpriteBatch batch, Stage stage, DrawSystem bloom, Effect e
             device.Textures[i + 1] = previous[i];
             device.SamplerStates[i + 1] = samplers[i];
         }
-        batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
+        batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearWrap,
             DepthStencilState.None, RasterizerState.CullNone);
     }
 
@@ -166,7 +166,7 @@ sealed class BlackSun(SpriteBatch batch, Stage stage, DrawSystem bloom, Effect e
         for (int i = 0; i < layers.Length; i++)
         {
             device.Textures[i + 1] = layers[i];
-            device.SamplerStates[i + 1] = i == 3 ? SamplerState.LinearClamp : SamplerState.LinearWrap;
+            device.SamplerStates[i + 1] = SamplerState.LinearWrap;
         }
         batch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, SamplerState.LinearWrap,
             DepthStencilState.None, RasterizerState.CullNone);

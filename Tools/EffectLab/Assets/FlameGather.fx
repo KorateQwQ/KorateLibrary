@@ -9,6 +9,9 @@ float Lifetime;     // C#: packet duration in units of flight time
 float Side;         // C#: ribbon depth sign or capsule layer (1 = dark, 2 = light, 3 = smoke)
 float3 Capsule;     // C#: oriented reference radius and current ball scale
 float4 Shape;       // C#: length, base and end radii, flow speed for the active shell
+float3 Reflux;      // C#: pressure, extra seconds of shell advection, ignition time in seconds
+float4 JawGrid;     // C#: grid dimensions, pixel pitch, current reflected-light strength
+float4 JawSource;   // C#: source in grid texels, projected breath axis
 float3 Iris = float3(.32,.092,.94);
 float3 Sky = float3(.055,.76,1.06);
 float3 Lilac = float3(.84,.54,1.12);
@@ -93,28 +96,38 @@ float4 MeteorPS(float2 uv : TEXCOORD0, float4 data : COLOR0) : COLOR0
     return float4(c*data.a*(.41+.63*data.b),0);
 }
 
-float4 HeartPS(float2 uv : TEXCOORD0) : COLOR0
+float4 HeartPS(float2 uv : TEXCOORD0, uniform bool firing) : COLOR0
 {
+    float3 flow = firing ? Reflux : 0;
     float2 p=(uv-.5)*7;
     float r=length(p);
     float ball=1-smoothstep(.79,.95,r);
     float3 col=Deep*.53*Fall(r*.65)+float3(.018,.22,.77)*ball;
     col+=Sky*.75*Fall(r*1.55)+float3(.44,.54,.65)*Fall(r*2.8);
-    return float4(col*Clock.y*(1-smoothstep(2.6,3.5,r)),ball*Clock.y);
+    // A white-hot throat pointing down the jet, contained inside the blue core.
+    col+=flow.x*float3(.78,.79,.59)*Fall((p.x-.78)*1.6)*Fall(p.y*3.1);
+    // Hot air just outside the lips follows the jet. Wider on the exhaust side.
+    float3 spill=flow.x*float3(.04,.24,.41)*Fall((p.x-.94)*.60)*Fall(p.y*(.89-.23*smoothstep(-1,1,p.x)));
+    return float4((col*(1-flow.x*smoothstep(.9,1.5,r))+spill)*Clock.y*(1-smoothstep(2.6,3.5,r)),ball*Clock.y);
 }
 
 // Open at negative X. The meridian runs along the cylinder then over its hemispherical end.
 // Keep arc length for the UV: a patch crosses the join at the same speed on both sides.
-Surface CapVS(float2 uv : TEXCOORD0)
+Surface CapVS(float2 uv : TEXCOORD0, uniform bool firing)
 {
+    float3 flow = firing ? Reflux : 0;
     float s = lerp(-Shape.x,1.5707963,uv.x);
     float a = uv.y*6.2831853;
     float bend = max(s,0);
     float trail = saturate(-s/Shape.x);
     float radius = lerp(Shape.y*Capsule.z,Shape.z,smoothstep(0,1,trail));
+    // Flare out early so the hot edges clear the horns, then trail off in the smoke.
+    float spread = smoothstep(.3,4.6,-s)*flow.x;
+    radius += spread*(.88+.18*sin(1.75*(s+(Clock.x+flow.y)*Shape.w)+a));
     float3 n = float3(sin(bend),cos(bend)*cos(a),cos(bend)*sin(a));
     float3 p = n*radius+float3(min(s,0),0,0);
-    p.y += trail*(.21*sin(2.7*s+Clock.x*Shape.w*2.7+a+.83*Side)-.48*trail);
+    p.y += trail*(.21*sin(2.7*s+(Clock.x+flow.y)*Shape.w*2.7+a+.83*Side)-.48*trail);
+    p.y += flow.x*trail*(.55*sin(s*1.3+(Clock.x+flow.y)*Shape.w*1.3+a)-.68*trail);
     float2 projected = float2(p.x*View.x-p.z*View.y,p.y);
     float2 screen = Anchor.xy+Capsule.xy*projected.x+float2(-Capsule.y,Capsule.x)*projected.y;
     Surface o;
@@ -124,14 +137,19 @@ Surface CapVS(float2 uv : TEXCOORD0)
     return o;
 }
 
-float4 CapPS(float4 sheet : TEXCOORD0, float3 facing : TEXCOORD1) : COLOR0
+float4 CapPS(float4 sheet : TEXCOORD0, float3 facing : TEXCOORD1, uniform bool firing, uniform bool nearSide) : COLOR0
 {
+    float3 flow = firing ? Reflux : 0;
+    // Z increases away from the camera. Both draws use the same cylindrical surface.
+    if (nearSide) facing.x=-facing.x;
     float s=sheet.x;
     float shadow=1-step(1.5,Side), smoke=step(2.5,Side);
     float distance=max(0,-s), trail=distance/Shape.x;
-    float along = s+Clock.x*Shape.w;
+    float along = s+(Clock.x+flow.y)*Shape.w;
     float across=sheet.y+.23*sheet.z;
-    float2 q=float2(along*(.86-.19*smoke),across*3.85)+Side*float2(4.3,2.7);
+    float travel=along-(along-flow.z*Shape.w)*.42*flow.x*(1-.62*smoke);
+    float2 q=float2(travel*(.86-.19*smoke),across*3.85)+Side*float2(4.3,2.7);
+    if (nearSide) q+=float2(7.3,2.45);
     float3 bend=Field(q*float2(.86,.64)+float2(.17*Clock.x,.46*sheet.z));
     float3 eddy=Field(q*float2(1.6,1.3)+bend.xy*.27);
     float3 fine=Field(q*float2(3.2,2.2)+eddy.xy*.33);
@@ -143,11 +161,22 @@ float4 CapPS(float4 sheet : TEXCOORD0, float3 facing : TEXCOORD1) : COLOR0
     float mouth=(1-smoothstep(.68,1,trail))*(1-smoothstep(.42,1,trail-.23*cloud));
     float gate=edge*mouth*arrival*Clock.y;
     float veil=smoothstep(-.22,.39,cloud+.24*eddy.x);
-    float band=sin(8.3*across+1.72*bend.r+.77*eddy.g+.63*along);
+    float band=sin(8.3*across+1.72*bend.r+.77*eddy.g+.63*travel);
     float outside=smoothstep(.38,1.53,distance);
     float strand=band*.28+cloud+.27*eddy.x+.1*bend.z;
     float light=smoothstep(-.38,.27,strand);
     light=lerp(light,smoothstep(.095,.38,strand-.19*trail+.13*fine.y),outside);
+    // Split the current around the jaws. Leave the center open over the face and mane.
+    float back=flow.x*smoothstep(.18,1.45,distance);
+    float rim=smoothstep(.27,.74,abs(sheet.y)+.18*cloud);
+    if (nearSide) {
+        // Start just behind the equator, leaving the ball and tooth tips in the mouth.
+        float wrap=smoothstep(.35,1.46,distance);
+        float cheek=smoothstep(.18,.58,abs(sheet.y)+.16*cloud);
+        float sideLight=lerp(.46,1,smoothstep(1,5,distance));
+        gate*=wrap*(.14+.86*cheek)*lerp(.29,.65,flow.x)*sideLight;
+    } else gate*=lerp(1,.07+.93*rim,back);
+    light=lerp(light,smoothstep(-.12,.34,strand-.13*trail+.11*fine.y),back);
     float3 blue=float3(.024,.076,.44)+float3(.01,.16,.25)*veil;
     float3 cyan=lerp(float3(.025,.44,1),float3(.29,1.1,1.12),light);
     float4 dark=float4(lerp(blue,float3(.045,.024,.21),outside),.88)*(.22+.74*veil)*(1-.75*Clock.w);
@@ -157,6 +186,13 @@ float4 CapPS(float4 sheet : TEXCOORD0, float3 facing : TEXCOORD1) : COLOR0
     float opacity=mist*(.18+.43*smoothstep(-.17,.52,eddy.g))*(1-.46*light);
     float4 vapor=float4(.038,.024,.112,.87)*opacity*smoothstep(.14,1.53,distance);
     vapor.rgb+=float3(.028,.018,.18)*mist*(1-.84*trail);
+    hot.rgb*=1-.26*flow.x*(1-outside)+.32*back;
+    vapor.rgb+=float3(.13,.14,.38)*mist*back;
+    vapor.a*=1+.58*back;
+    if (nearSide) {
+        hot.rgb*=.90;
+        vapor*=.66;
+    }
     return lerp(lerp(hot,dark,shadow),vapor,smoke)*gate;
 }
 
@@ -182,6 +218,26 @@ float4 FlashPS(float2 uv : TEXCOORD0) : COLOR0
     return float4((pink+Sky*Fall(x*6)*Fall(y*4))*Clock.w,0);
 }
 
+// SpriteBatch supplies the live, point-sampled body grid at s0 instead of JetFlow.
+// Alpha occludes the far side. Add only the new light received by actual surfaces.
+float4 JawPS(float2 uv : TEXCOORD0) : COLOR0
+{
+    float4 body=tex2D(Noise,uv);
+    float2 pos=floor(uv*JawGrid.xy)+.5;
+    float2 delta=(JawSource.xy-pos)*JawGrid.z;
+    float2 dir=delta*rsqrt(max(.01,dot(delta,delta)));
+    float2 sampleUV=(pos+dir*1.32)/JawGrid.xy;
+    float exposed=1-tex2D(Noise,sampleUV).a;
+    float facing=dot(delta,JawSource.zw);
+    float across=dot(delta,float2(-JawSource.w,JawSource.z));
+    float inner=Fall(across*.086)*Fall(facing*.073);
+    float bounce=Fall(across*.052)*Fall(facing*.034);
+    float material=.16+.84*body.g;
+    float3 shine=float3(.34,.82,1.18)*inner*(.12+.94*exposed)*material;
+    shine+=float3(.03,.19,.56)*bounce*(.46+.54*exposed)*material;
+    return float4(shine*body.a*JawGrid.w,body.a);
+}
+
 // This effect also binds a mesh VS. Explicitly select the screen-space path for SpriteBatch.
 struct Billboard
 {
@@ -198,8 +254,12 @@ Billboard Sprite(float3 pos : POSITION0, float4 data : COLOR0, float2 uv : TEXCO
     return o;
 }
 technique Silk { pass Body { VertexShader = compile vs_3_0 Wind(); PixelShader = compile ps_3_0 SilkPS(); } }
-technique Shell { pass Body { VertexShader = compile vs_3_0 CapVS(); PixelShader = compile ps_3_0 CapPS(); } }
+technique Shell { pass Body { VertexShader = compile vs_3_0 CapVS(false); PixelShader = compile ps_3_0 CapPS(false,false); } }
+technique FiringShell { pass Body { VertexShader = compile vs_3_0 CapVS(true); PixelShader = compile ps_3_0 CapPS(true,false); } }
+technique NearShell { pass Body { VertexShader = compile vs_3_0 CapVS(true); PixelShader = compile ps_3_0 CapPS(true,true); } }
+technique JawLight { pass Body { VertexShader = compile vs_3_0 Sprite(); PixelShader = compile ps_3_0 JawPS(); } }
 technique Meteor { pass Body { VertexShader = compile vs_3_0 Sprite(); PixelShader = compile ps_3_0 MeteorPS(); } }
-technique Heart { pass Body { VertexShader = compile vs_3_0 Sprite(); PixelShader = compile ps_3_0 HeartPS(); } }
+technique Heart { pass Body { VertexShader = compile vs_3_0 Sprite(); PixelShader = compile ps_3_0 HeartPS(false); } }
+technique FiringHeart { pass Body { VertexShader = compile vs_3_0 Sprite(); PixelShader = compile ps_3_0 HeartPS(true); } }
 technique Petal { pass Body { VertexShader = compile vs_3_0 Sprite(); PixelShader = compile ps_3_0 PetalPS(); } }
 technique Flash { pass Body { VertexShader = compile vs_3_0 Sprite(); PixelShader = compile ps_3_0 FlashPS(); } }

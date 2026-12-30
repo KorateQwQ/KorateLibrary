@@ -32,7 +32,7 @@
 
 正面待机直接绘制原图集。转动时，[WingMesh](Pixel/WingMesh.cs.txt) 沿三条不同的截面线折出面甲棱线，背面另建带蓝槽的机械骨架。星轴的十字星始终取 `hub` 原图，跟随翼根位移和俯仰，不跟随翼片偏航、侧倾或明暗变化。星徽在本翼铰链前参与深度测试，远翼仍能被近翼和角色遮住。
 
-[PatrolRig](Pixel/PatrolRig.cs.txt) 的 `Hinge` 分别控制深度、偏航提前角和侧倾；翼片、喷口与历史翼尖从同一姿态求值，反向播放不依赖上一帧。[WingVolume](Pixel/WingVolume.cs.txt) 用 FNA `BasicEffect` 和独立深度缓冲绘制，再以 `PointClamp` 叠回场景。接入游戏时注意切换渲染目标前保留已画的场景，或在绘制场景前先准备翼甲层。
+[PatrolRig](Pixel/PatrolRig.cs.txt) 的 `Hinge` 分别控制深度、偏航提前角和侧倾；翼片、喷口与历史翼尖从同一姿态求值，反向播放不依赖上一帧。[WingVolume](Pixel/WingVolume.cs.txt) 用 FNA `BasicEffect` 和独立深度缓冲绘制，再以 `LinearWrap` 叠回场景。接入游戏时注意切换渲染目标前保留已画的场景，或在绘制场景前先准备翼甲层。
 
 在 KL 根目录运行 `node Tools/RuneEffectPreview/run.mjs --wings`，导出当前版本到 `.vissandbox/rune-effect-preview/wings/`：0°–180° 每 3° 一帧、完整 372 帧飞行和 35 张战斗采样。`WingStudy` 对照 `hub` 原图逐点检查 61 个角度的非透明像素，避免把圆形亮斑误判为十字星；在 75°–105° 另查单翼宽度与白芯覆盖。90° 无喷焰单翼的原生包围盒宽度由 13 px 增到 38 px；这不是装甲本身的厚度。原图集与 A/B 参考图不会被此命令覆盖。
 
@@ -63,7 +63,7 @@ node Tools/RuneEffectPreview/StarPatrol/preview.mjs --frames 44,57,96,181,445,60
 ![瓷白翼甲、晶紫内刃与星轴，下方为 FNA 飞行片段第 0、133 帧](Reference/WingDesign.png)
 
 - [parts.source.json](Pixel/parts.source.json) 是可直接改的调色板和逐行像素源。每个字符占 2 × 2 世界像素，句点透明。修改后运行 node Tools/RuneEffectPreview/StarPatrol/Pixel/bake.mjs 更新 PNG 和 JSON。只改 PNG 会被重烘焙覆盖。
-- [parts.json](Pixel/parts.json) 中 `rect` 为图集左上角起算的 x、y、宽、高。`origin`、`tip`、`muzzle`、`nose`、`exhaust` 均从各自源矩形左上角起算，已转换为像素。PNG 为 264 × 128 的 RGBA 图，透明像素全零，其余像素不透明。像素层用 PointClamp，火焰层用 LinearClamp。
+- [parts.json](Pixel/parts.json) 中 `rect` 为图集左上角起算的 x、y、宽、高。`origin`、`tip`、`muzzle`、`nose`、`exhaust` 均从各自源矩形左上角起算，已转换为像素。PNG 为 264 × 128 的 RGBA 图，透明像素全零，其余像素不透明。像素层和火焰层共用 `LinearWrap`。
 - [poses.json](Pixel/poses.json) 以右侧星轴为基准，相对玩家中心偏移 (36, −4)，左侧水平镜像。上翼、宽下翼、中炮和星轴均按常态角度独立绘制。`wingGuide` 由烘焙器按 `drawOrder` 拼成，单翼 70 × 92，双翼 182 × 92，不含喷焰。轮廓图 PNG 的 `right-wing-mask` 保存 35 × 46 格右侧剪影，`right-wing-origin` 标出星轴；剪影中的四芒星留白对应成稿的白色星芯。
 - `normal` 是喷焰与导弹方向的基准角。平面贴图、横飞立体翼甲和翼尖都只旋转相对 `normal` 的差角，避免重复倾斜。改翼尖时同步更新各自的 `tip`，下翼取横向尖端，不取下垂的短鳍。
 - 两侧各三枚主炮始终留在玩家身旁。炮间开合，导弹从空隙抛出后再追踪。六架独立浮游炮分批出击，回收时保持主翼完整。不要用外派机替换主炮。

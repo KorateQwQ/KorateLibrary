@@ -93,7 +93,7 @@ sealed partial class Scene
     }
     public void PixelFire(PatrolRig rig, V offset)
     {
-        BeginLayer(offset, SamplerState.LinearClamp);
+        BeginLayer(offset);
         WingLights(rig);
         foreach (var d in formation) if (d.Alpha > 0) Glow(Barrel(rig, d), 11, ice, d.Alpha * WingGlow);
         foreach (int hit in Hits())

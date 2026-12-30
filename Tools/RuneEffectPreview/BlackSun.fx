@@ -4,7 +4,7 @@ sampler2D Cloud : register(s0);
 sampler2D Spectrum : register(s1); // BlackSunSpectrum，循环色带，相邻颜色做线性插值
 sampler2D Silk : register(s2);     // KL T_Trail73，翻卷的薄层，取红通道
 sampler2D Ribbon : register(s3);   // KL T_VFX_Trail_1，交织流线，取红通道
-sampler2D Halo : register(s4);     // KL T_Circle_03，旋转日晕，LinearClamp
+sampler2D Halo : register(s4);     // KL T_Circle_03，旋转日晕，LinearWrap
 float4 Plane;      // C# 每层传入局部矩形宽、高和左上角相对日心的偏移
 float HalfWidth;   // C# 传入稳定照射时的半宽
 float4 Frame;      // C# 传入秒数、展开比例、初闪、收束时的剩余量

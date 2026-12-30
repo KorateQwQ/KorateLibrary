@@ -1,7 +1,14 @@
+// 横向偏移按轴向距离的平方增大，焰根切线保持在喷射轴上。横截面彼此平行，急转时也不会翻面。
+readonly record struct FlameCurve(float Bend, float Width)
+{
+    public float Offset(float x) => Bend * Max(0,x) * x;
+    public float Slope(float x) => 2 * Bend * Max(0,x);
+}
+
 // Local time only: a seek and a continuous run sample the same flame.
 sealed class FlameJet(Texture2D flow, Effect material)
 {
-    private static int Rate => 60;
+    internal static int Rate => 60;
     // 在白芯伸到远端之前，喷口已经开始送出青焰。两者共用起点，不串行等待。
     private static float Reach => 4f;
     private static float FrontDelay => 3f;
@@ -14,14 +21,14 @@ sealed class FlameJet(Texture2D flow, Effect material)
     internal static int Release => 234;
     private static int Pinch => 12;
     private static int Fracture => 17;
-    private static int Rest => 8;
-    internal static Clip Clip => new(0, Release + Pinch + Fracture + Rest, Rate);
+    internal static int Rest => 8;
+    internal static int Tail => Pinch + Fracture;
     internal static float Bloom => .54f;
     private static Vector2 Origin => new(114, 158);
     private static float Heading => .276f;
     private static float Range => 1210f;
     private static float Seed => .371f;
-    private static float Spread => .122f;
+    internal static float Spread => .122f;
     private static float TipSpeed => 1.18f;
     private static float LipWidth => .021f;
     private static int Lips => 12;
@@ -30,46 +37,88 @@ sealed class FlameJet(Texture2D flow, Effect material)
     public void Draw(SpriteBatch batch, float frame) => Draw(batch, frame, Origin, Range);
 
     public void Draw(SpriteBatch batch, float frame, Vector2 origin, float range)
+        => Draw(batch, frame, origin, range, Heading, Release, new(0,1), nozzleGlow: true);
+
+    internal static float ReachAt(float frame)
     {
-        float stop = frame - Release;
-        if (frame <= 0 || stop >= Pinch + Fracture) return;
         float remaining = 1 - Ramp(frame, Reach);
-        float lance = 1 - remaining * remaining;
-        float pinch = Ramp(stop, Pinch);
-        material.Parameters["Flow"].SetValue(new Vector3(frame / Rate, Seed, Spread));
-        float wave = (frame-FrontDelay)/(Sustain-FrontDelay);
+        return 1 - remaining * remaining;
+    }
+    internal static float FrontAt(float frame) => (frame-FrontDelay)/(Sustain-FrontDelay);
+    internal static float RadiusAt(float frame, float range)
+    {
         float collapse = 1 - Ramp(frame - OpeningPeak, LineEnd - OpeningPeak);
-        // Leave a solid center sample through the last visible subframe, even at the narrow end.
-        float radius = Sqrt(lance) * Max(LastLineHalfPixels / range,
+        return Sqrt(ReachAt(frame)) * Max(LastLineHalfPixels / range,
             collapse * (LineRadius + (OpeningRadius-LineRadius)*collapse*Sqrt(collapse)));
-        material.Parameters["OpeningWidth"].SetValue(radius);
+    }
+
+    public void Draw(SpriteBatch batch, float frame, Vector2 origin, float range, float heading, int release, FlameCurve curve, bool nozzleGlow)
+    {
+        float stop = frame - release;
+        if (frame <= 0 || stop >= Tail) return;
+        float lance = ReachAt(frame), wave = FrontAt(frame);
+        float pinch = Ramp(stop, Pinch);
+        material.Parameters["NozzleGlow"].SetValue(nozzleGlow ? 1f : 0f);
+        material.Parameters["Flow"].SetValue(new Vector3(frame / Rate, Seed, Spread));
+        material.Parameters["OpeningWidth"].SetValue(RadiusAt(frame, range));
         material.Parameters["Fronts"].SetValue(new Vector2(lance, wave));
         material.Parameters["Shutdown"].SetValue(new Vector2((1-pinch)*(1-pinch),
             Ramp(stop - Pinch * .67f, Fracture + Pinch * .33f)));
         if (wave > -.1f) Layer("FlameJet");
-        if (wave > 0 && pinch < 1) DrawLips(batch, frame / Rate, wave, pinch, origin, range);
+        if (wave > 0 && pinch < 1) DrawLips(batch, frame / Rate, wave, pinch, origin, range, heading, curve);
         // 最后覆盖已经成形的火焰和焰舌。只收截面，不让外焰进度控制白线透明度。
         if (frame < LineEnd) Layer("OpeningFlash");
 
         void Layer(string technique)
         {
             material.CurrentTechnique = material.Techniques[technique];
+            if (curve.Bend != 0)
+            {
+                Ribbon(batch, origin, range, heading, curve);
+                return;
+            }
             batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearWrap,
                 DepthStencilState.None, RasterizerState.CullNone, material);
             // The quad includes room for the nozzle glow and the widest escaping tips.
-            batch.Draw(flow, origin, null, Color.White, Heading, new Vector2(flow.Width / 16f, flow.Height / 2f),
-                new Vector2(range * 1.125f / flow.Width, range * .62f / flow.Height), SpriteEffects.None, 0);
+            batch.Draw(flow, origin, null, Color.White, heading, new Vector2(flow.Width / 16f, flow.Height / 2f),
+                new Vector2(range * 1.125f / flow.Width, range * .62f * curve.Width / flow.Height), SpriteEffects.None, 0);
             batch.End();
         }
     }
 
+    private static int Segments => 48;
+    private VertexPositionColorTexture[] strip = [];
+
+    // 与直喷共用同一套像素材质和 UV，分段只改变顶点位置。u=1/16 是喷口。
+    private void Ribbon(SpriteBatch batch, Vector2 origin, float range, float heading, FlameCurve curve)
+    {
+        int count = Segments;
+        if (strip.Length != (count+1)*2) strip = new VertexPositionColorTexture[(count+1)*2];
+        Vector2 axis = new(Cos(heading), Sin(heading)), normal = new(-axis.Y, axis.X);
+        Vector2 half = normal * (range * .31f * curve.Width);
+        for (int i=0; i<=count; i++)
+        {
+            float u = i/(float)count, x = (u-.0625f)*1.125f;
+            Vector2 p = origin + (axis*x + normal*curve.Offset(x))*range;
+            strip[i*2] = new(new Vector3(p-half,0), Color.White, new Vector2(u,0));
+            strip[i*2+1] = new(new Vector3(p+half,0), Color.White, new Vector2(u,1));
+        }
+        var device = batch.GraphicsDevice;
+        batch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, SamplerState.LinearWrap,
+            DepthStencilState.None, RasterizerState.CullNone);
+        material.CurrentTechnique.Passes[0].Apply();
+        device.Textures[0] = flow;
+        device.DrawUserPrimitives(PrimitiveType.TriangleStrip, strip, 0, 2*count);
+        batch.End();
+    }
+
     // Short curved tongues cut across the mantle. Each has a stable trajectory and fades before wrapping.
-    private void DrawLips(SpriteBatch batch, float seconds, float wave, float pinch, Vector2 origin, float range)
+    private void DrawLips(SpriteBatch batch, float seconds, float wave, float pinch, Vector2 origin, float range, float heading, FlameCurve curve)
     {
         material.CurrentTechnique = material.Techniques["Lips"];
         batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearWrap,
             DepthStencilState.None, RasterizerState.CullNone, material);
-        Vector2 axis = new(Cos(Heading), Sin(Heading)), normal = new(-axis.Y, axis.X);
+        Vector2 axis = new(Cos(heading), Sin(heading)), normal = new(-axis.Y, axis.X);
         float squeeze = (1-pinch)*(1-pinch);
         for (int i = 0; i < Lips; i++)
         {
@@ -86,7 +135,10 @@ sealed class FlameJet(Texture2D flow, Effect material)
             float extent = (.07f+.18f*phase) * (.52f+age);
             float thickness = LipWidth * (.35f+age) * (dark ? 2.1f : 1.25f)*squeeze;
             var data = new Color(phase, dark ? 1f : 0f, 0f, alpha);
-            batch.Draw(flow, origin + (axis*x + normal*offset)*range, null, data, Heading+tilt,
+            offset = offset*curve.Width + curve.Offset(x);
+            tilt += Atan(curve.Slope(x));
+            thickness *= curve.Width;
+            batch.Draw(flow, origin + (axis*x + normal*offset)*range, null, data, heading+tilt,
                 new Vector2(flow.Width*.36f,flow.Height*.5f), new Vector2(extent/flow.Width,thickness/flow.Height)*range,
                 side < 0 ? SpriteEffects.FlipVertically : SpriteEffects.None, 0);
         }

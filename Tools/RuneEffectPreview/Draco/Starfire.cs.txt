@@ -1,126 +1,70 @@
-// 一次喷吐产生若干股速度不同的热流。保存离口瞬间的位置、朝向和部分惯性，后续只按年龄推进。
-readonly record struct FireSeed(V Mouth,V Axis,V Drift,float Power,int Tick,int BurnTick)
+// 记录世界坐标，喷吐时随龙口扫掠，停供后留在最后一帧的光路上。
+readonly record struct DragonJet(V Origin,V Axis,FlameCurve Curve)
 {
-    public static int Life => 36;
-    public static int Afterglow => 14;
-    static float Speed => 23;
-    static float Spread => .22f;
-    public static FireSeed From(DracoPose pose,V velocity,int tick,int burnTick) =>
-        new(pose.Mouth,pose.Breath.Axis,velocity*.42f,pose.Breath.Force,tick,burnTick);
-    public V Normal => new(-Axis.Y,Axis.X);
-    public V Center(float age) => Mouth+(Speed*Axis+Drift)*(age*(1-.22f*age/Life))-V.UnitY*(.041f*age*age);
-    public float Radius(float age) => 6+age*(3.55f-.025f*age);
-    public float Surge => .86f+.14f*Sin(Tick*.38f)+.22f*Cos(Tick*.19f);
-    public bool Touches(V point,float age,float radius) => Power>.12f && age<Life-4 &&
-        V.DistanceSquared(point,Center(age))<Pow(radius+Radius(age)*.82f,2);
-    public V Stream(float age,int branch)
+    internal static float Range => 1620;
+    static float Width => 1.14f;
+    // 延长远端时独立控制粉白束头的宽度，避免吞掉喷口侧刺。
+    static float OpeningWidth => 1060f/Range;
+    static int Widen => 10;
+    static int Lag => 11;
+    static float Inertia => .76f;
+    static float MaxBend => .34f;
+    static float GatherSpan => 285;
+    static float CoreRadius => 6.2f;
+    static float FiringRadius => 11.2f;
+    static float RiseTicks => 10;
+    static float ReturnSpeed => 2.65f;
+    static Vector2 ReturnStretch => new(3.45f,1.48f);
+    static float Tip => .875f;
+    static float RootRadius => .008f;
+    public static DragonJet From(DracoPose pose,int age,ReadOnlySpan<DracoBreath> history)
     {
-        float phase=Tick*.23f+branch*2.67f;
-        float lateral=Spread*Speed*age*(branch*.62f+.42f*Sin(phase)+.19f*Cos(phase*2.3f+age*.23f));
-        float advance=age*(1.8f*Sin(phase*.41f)+1.7f*Cos(phase*.71f));
-        return Center(age)+Normal*lateral+Axis*advance;
+        float release=DracoPose.Ease(age/(float)(FlameGather.End-FlameGather.Fire));
+        V axis=pose.Breath.Axis;
+        float bend=0;
+        if(age>0) {
+            // 只采样已经喷出的方向。远端滞后，白芯初次冲出时不继承蓄力的抬头动作。
+            int lag=Math.Min(age,Lag);
+            V old=history[^(lag+1)].Axis;
+            float cross=axis.X*old.Y-axis.Y*old.X;
+            bend=Math.Clamp(cross*Inertia,-MaxBend,MaxBend)*DracoPose.Ease(age/(float)FlameJet.Sustain);
+        }
+        float width=MathHelper.Lerp(OpeningWidth,Width,DracoPose.Ease(age/(float)Widen));
+        return new(V.Lerp(pose.CoreCenter,pose.Mouth,release),axis,new(bend,width));
     }
-}
 
-// 线性叠加热量和年龄矩，再在同一次 KL Bloom 捕获中给整个火团着色。
-sealed class Starfire(SpriteBatch batch,Effect material,Texture2D noise,Texture2D atlas) : IDisposable
-{
-    static float Density => .64f;
-    static float Curl => 1;
-    static float Brightness => .95f;
-    static int FilamentPeriod => 6;
-    static int FilamentLength => 5;
-    static float FilamentWidth => 5.4f;
-    static float FilamentOffset => .71f;
-    static float FilamentLight => .94f;
-    static float FilamentOverlap => 1.55f;
-    readonly BlendState sum=new() { ColorSourceBlend=Blend.One, ColorDestinationBlend=Blend.One,
-        AlphaSourceBlend=Blend.One,AlphaDestinationBlend=Blend.One };
-    RenderTarget2D? field;
-    bool visible;
-    Vector4 throat;
-    public void Dispose() { field?.Dispose(); sum.Dispose(); }
-    // R 是密度，G 是加权年龄，B 是金线。线性半浮点目标允许火舌交叠处超过 1。
-    void Plume(V p,float angle,V radii,float heat,float age)
+    // 接触闪光取白芯和青焰的近似包络，不让收束残光产生新的命中。
+    public bool Touches(V point,float radius,int age)
     {
-        var c=new C(new Vector4(heat,heat*age,0,0));
-        batch.Draw(atlas,p*.5f,DracoInk.Glow,c,angle,new V(28),radii/56,SpriteEffects.None,0);
-    }
-    // 每隔几股热流点亮一条金线。依次穿过相邻热团，随扫掠弯曲，断火时从尾端退去。
-    void Filament(ReadOnlySpan<FireSeed> jets,int age,V view)
-    {
-        var head=jets[age];
-        if(head.Tick%FilamentPeriod!=0) return;
-        float side=(head.Tick/FilamentPeriod%2==0 ? 1 : -1)*FilamentOffset;
-        float fade=FilamentLight*head.Power*Sqrt(Sin(PI*age/FireSeed.Life));
-        V Point(FireSeed jet,int i) => jet.Center(i)-view+jet.Normal*(side*jet.Radius(i));
-        V p=Point(head,age);
-        for(int k=1;k<=Min(age,FilamentLength);k++) {
-            int i=age-k;
-            if(jets[i].Power<=0) break;
-            V q=Point(jets[i],i);
-            float taper=1-(k-1)/(float)FilamentLength;
-            var color=new C(new Vector4(0,0,fade*taper,0));
-            var radii=new V(V.Distance(p,q)*FilamentOverlap,FilamentWidth*Sqrt(taper));
-            batch.Draw(atlas,(p+q)*.25f,DracoInk.Glow,color,Atan2(p.Y-q.Y,p.X-q.X),new V(28),radii/56,SpriteEffects.None,0);
-            p=q;
+        if(age<=0 || age>=DracoBreath.Burn) return false;
+        V delta=point-Origin;
+        float ahead=V.Dot(delta,Axis);
+        if(ahead<0) return false;
+        float lateral=Axis.X*delta.Y-Axis.Y*delta.X;
+        float across=(Abs(lateral-Range*Curve.Offset(ahead/Range))-radius)/Curve.Width;
+        float reach=Range*FlameJet.ReachAt(age);
+        if(age<FlameJet.LineEnd && ahead<=reach+radius) {
+            float u=Min(1,ahead/reach);
+            float bulb=Sqrt(4*u*(1-u))*(1.28f-.68f*u);
+            if(across<=Range*FlameJet.RadiusAt(age,Range)*bulb) return true;
         }
+        float wave=FlameJet.FrontAt(age);
+        return wave>0 && ahead<=Range*Min(Tip,wave)+radius && across<=Range*RootRadius+FlameJet.Spread*ahead;
     }
-    public void Prepare(ReadOnlySpan<FireSeed> jets,V view)
+
+    public void Draw(SpriteBatch batch,V view,int age,DracoPose pose,FlameGather gather,FlameJet jet,DracoInk ink)
     {
-        var device=batch.GraphicsDevice;
-        int w=device.Viewport.Width/2,h=device.Viewport.Height/2;
-        visible=false;
-        for(int i=0;i<FireSeed.Life;i++) visible|=jets[i].Power>0;
-        if(!visible) return;
-        throat=new Vector4(jets[0].Mouth,jets[0].Axis.X,jets[0].Axis.Y);
-        batch.End();
-        var saved=device.GetRenderTargets();
-        if(field==null || field.Width!=w || field.Height!=h) {
-            field?.Dispose();
-            field=new RenderTarget2D(device,w,h,false,SurfaceFormat.HalfVector4,DepthFormat.None);
-        }
-        device.SetRenderTarget(field);
-        device.Clear(C.Transparent);
-        batch.Begin(SpriteSortMode.Deferred,sum,SamplerState.LinearClamp,DepthStencilState.None,RasterizerState.CullNone);
-        for(int i=0;i<FireSeed.Life;i++) {
-            var jet=jets[i];
-            if(jet.Power<=0) continue;
-            Filament(jets,i,view);
-            float age=i/(float)FireSeed.Life;
-            float heat=jet.Power*Density*(1-DracoPose.Ease((age-.44f)/.56f));
-            float r=jet.Radius(i), angle=Atan2(jet.Axis.Y,jet.Axis.X);
-            float pulse=jet.Surge*Max(1,jet.Power);
-            if(i<4) Plume(jet.Center(i)-view+jet.Axis*11,angle,new V(31,14+i*2),heat*.86f,age);
-            // 轴心相邻的热团在高速移动时也连续，侧翼有独立的扩张、卷吸和冷却。
-            float width=Max(.81f,pulse);
-            Plume(jet.Center(i)-view,angle,new V(36+r*1.12f,14+r*1.26f)*width,heat*(1-age*.74f),age);
-            for(int k=-1;k<=1;k++) {
-                float swirl=.34f*Sin(jet.Tick*.23f+k*2.67f+i*.19f);
-                Plume(jet.Stream(i,k)-view,angle+swirl,new V(20+r*1.35f,6+r*.97f)*pulse,heat*.55f,age);
-            }
-        }
-        batch.End();
-        device.SetRenderTargets(saved);
-        batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.PointClamp,DepthStencilState.None,RasterizerState.CullNone);
-    }
-    public void Draw(V view,int tick,int facing)
-    {
-        if(!visible) return;
-        var device=batch.GraphicsDevice;
-        var tex=device.Textures[1];
-        var sampler=device.SamplerStates[1];
-        device.Textures[1]=noise;
-        device.SamplerStates[1]=SamplerState.LinearWrap;
-        batch.Begin(SpriteSortMode.Immediate,BlendState.AlphaBlend,SamplerState.LinearClamp,DepthStencilState.None,RasterizerState.CullNone);
-        var size=new V(device.Viewport.Width,device.Viewport.Height);
-        material.Parameters["Domain"].SetValue(new Vector4(size,view.X,view.Y));
-        material.Parameters["Throat"].SetValue(throat);
-        material.Parameters["Flow"].SetValue(new Vector4(tick,facing,Curl,Brightness));
-        material.CurrentTechnique.Passes[0].Apply();
-        batch.Draw(field!,V.Zero,null,C.White,0,V.Zero,2,SpriteEffects.None,0);
-        batch.End();
-        device.Textures[1]=tex;
-        device.SamplerStates[1]=sampler;
+        V origin=Origin-view;
+        float heading=Atan2(Axis.Y,Axis.X);
+        jet.Draw(batch,age,origin,Range,heading,DracoBreath.Burn,Curve,nozzleGlow:false);
+        // 停供后的焰流留在原光路上，正在熄灭的火球仍要跟随合颌。
+        if(age>=DracoBreath.Burn+FlameGather.End-FlameGather.Fire) return;
+        float frame=FlameGather.Fire+(age<0 ? age*(float)FlameGather.Fire/DracoBreath.Charge : age);
+        float pressure=DracoPose.Ease(age/RiseTicks);
+        float radius=MathHelper.Lerp(CoreRadius,FiringRadius,pressure);
+        var flow=new GatherFlow(pressure,Math.Max(0,age)*(ReturnSpeed-1)/FlameGather.Rate,
+            ReturnStretch,DracoBreath.Burn,pose.Facing);
+        gather.Draw(batch,pose.CoreCenter,heading,GatherSpan,frame,false,GatherView.Full,radius,flow,
+            (material,energy)=>ink.LightJaws(material,pose,age,energy));
     }
 }

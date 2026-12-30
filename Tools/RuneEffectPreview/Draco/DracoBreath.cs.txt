@@ -21,7 +21,7 @@ readonly record struct DracoAim(int Facing,float Pitch,bool Tracking)
     }
 }
 
-readonly record struct DracoBreath(int Facing, float Aim, float Control, float Inhale, float Jaw, float Force, float Kick)
+readonly record struct DracoBreath(int Facing, float Aim, float Control, float Inhale, float Jaw, float Force, float Kick, float Pull)
 {
     public static int Charge => 48;
     public static int Burn => 150;
@@ -33,6 +33,16 @@ readonly record struct DracoBreath(int Facing, float Aim, float Control, float I
     static float Limit => .79f;
     static float Track => .72f;
     static float JawArc => .78f;
+    static float BraceDistance => 18;
+    static float RecoilDistance => 23;
+    static int BraceStart => -14;
+    static int BracePeak => -5;
+    static int RecoilPeak => 5;
+    static int Recover => 20;
+    static float SnapAngle => .105f;
+    static float JawFlare => .22f;
+    static float ChargeJaw => .95f;
+    static float JawReady => Charge*.42f;
     public float OpenAngle => Jaw*JawArc;
     public float Pitch => Aim-OpenAngle*.44f;
     public V Axis => new(Facing*Cos(Aim),Sin(Aim));
@@ -43,15 +53,22 @@ readonly record struct DracoBreath(int Facing, float Aim, float Control, float I
         int t=age-Charge;
         float control=Ease(age,0,Charge*.8f)*(1-Ease(t,Burn,Burn+Release));
         float inhale=Ease(age,0,Charge-3)*(1-Ease(t,-3,9));
-        float jaw=Ease(t,-20,3)*(1-Ease(t,Burn-2,Burn+Release-2));
+        // 蓄力末段收颈，起喷时先探头，随后才让后坐力传回颈部。
+        float brace=Ease(t,BraceStart,BracePeak)*(1-Ease(t,BracePeak,1));
+        float recoil=Ease(t,1,RecoilPeak)*(1-Ease(t,RecoilPeak,Recover));
+        float strike=Ease(t,BracePeak,1)*(1-Ease(t,1,RecoilPeak));
+        float pull=BraceDistance*brace+RecoilDistance*recoil;
+        float jaw=ChargeJaw*Ease(age,0,JawReady)+(1-ChargeJaw)*Ease(t,BracePeak,1);
+        jaw*=(1-Ease(t,Burn-2,Burn+Release-2))*(1+JawFlare*(strike+recoil));
         float force=Ease(t,-1,4)*(1-Ease(t,Burn-9,Burn));
         float last=Ease(t,Burn*.78f,Burn*.90f)*(1-Ease(t,Burn-8,Burn));
         force*=1+.30f*last;
-        float kick=Ease(t,-2,4)*(1-Ease(t,4,21))+.42f*last;
+        float kick=recoil+.42f*last;
         float sweep=MathHelper.Lerp(Top,Bottom,Ease(t,5,Burn*.42f));
         sweep=MathHelper.Lerp(sweep,SecondLift,Ease(t,Burn*.42f,Burn*.76f));
         sweep=MathHelper.Lerp(sweep,.09f,Ease(t,Burn*.76f,Burn*.90f));
-        return new(aim.Facing,Math.Clamp(Track*aim.Pitch+sweep,-Limit,Limit),control,inhale,jaw,force,kick);
+        sweep+=SnapAngle*(strike-brace);
+        return new(aim.Facing,Math.Clamp(Track*aim.Pitch+sweep,-Limit,Limit),control,inhale,jaw,force,kick,pull);
     }
     // 吸气时收颈，起喷时从颈根发力。骑手脚下的骨节不参与俯仰。
     public float Bend(float s,float phase)
@@ -68,6 +85,14 @@ sealed partial class DracoPose
     public DracoBreath Breath { get; private set; }
     public V Hinge => HeadLocal(new V(16,3));
     public V Mouth => Hinge+Breath.Axis*(19*Size[0]);
+    static float CoreDepth => 17;
+    // 蓄力时头部仍在抬起，取两颌实际夹角的中线。
+    public V CoreCenter {
+        get {
+            float mid=Pitch+Breath.OpenAngle*.5f;
+            return Hinge+new V(Facing*Cos(mid),Sin(mid))*(CoreDepth*Size[0]);
+        }
+    }
 
     static float SaddleHandle => .40f;
     static float NeckHandle => .33f;
@@ -79,6 +104,9 @@ sealed partial class DracoPose
     void SupportHead(float step)
     {
         Vector3 head=Bone[0];
+        head.X-=Breath.Facing*Breath.Pull;
+        Bone[0]=head;
+        Project(0);
         float length=Seat*step, slack=length-head.Length();
         var forward=new Vector3(Breath.Facing*Cos(Breath.Pitch),Sin(Breath.Pitch),0);
         var a=new Vector3(head.X,0,head.Z)*SaddleHandle;

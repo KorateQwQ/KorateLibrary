@@ -12,7 +12,7 @@ static class WingStudy
             checkHidden();
             device.SetRenderTarget(target);
             device.Clear(Background);
-            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearWrap,
                 DepthStencilState.None, RasterizerState.CullNone);
             draw();
             batch.End();

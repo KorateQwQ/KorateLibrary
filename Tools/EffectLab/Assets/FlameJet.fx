@@ -4,6 +4,7 @@ float3 Flow;       // seconds, fixed shot phase, slope of the cone
 float2 Fronts;     // lance reach, flame front
 float2 Shutdown;   // radial scale and stationary erosion clock
 float OpeningWidth; // C# supplies the contracting half-width in beam lengths
+float NozzleGlow = 1.0; // Both passes: lab emitter glow. C# disables it for the dragon's mouth.
 float3 Ice = float3(.14,.94,1.10);
 float3 Iris = float3(.20,.026,.82);
 float3 Ink = float3(.027,.012,.225);
@@ -80,7 +81,7 @@ float4 JetPS(float2 uv : TEXCOORD0) : COLOR0
     flame.rgb += float3(.056,.048,.28) * soft * fade * saturate(1-d*.55);
     flame *= grow;
     float glow = saturate(1 - length(p * float2(23,28)));
-    flame.rgb += Ice * glow*glow * scale;
+    flame.rgb += Ice * glow*glow * scale * NozzleGlow;
     return flame * (cover * plume);
 }
 
@@ -114,7 +115,7 @@ float4 OpeningPS(float2 uv : TEXCOORD0) : COLOR0
     float3 violet = lerp(float3(.02,.34,.95),float3(.31,.032,.85),saturate(u*2.1));
     float3 spill = violet * halo * (.65+.35*u);
     float nozzle = saturate(1 - length(p*float2(16,13)));
-    spill += Ice * nozzle*nozzle * saturate(OpeningWidth*65);
+    spill += Ice * nozzle*nozzle * saturate(OpeningWidth*65) * NozzleGlow;
     return float4(lerp(spill,core,mask),mask);
 }
 

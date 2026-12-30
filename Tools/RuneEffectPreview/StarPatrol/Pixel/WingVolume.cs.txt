@@ -91,7 +91,7 @@ sealed partial class PatrolRig
             return n;
         }
 
-        // 深度只属于这对翼甲，不读写场景深度。宿主已经开好延迟 PointClamp 批次。
+        // 深度只属于这对翼甲，不读写场景深度。宿主已经开好延迟 LinearWrap 批次。
         public void Draw(SpriteBatch batch, Wing[] wings)
         {
             V origin = (wings[0].Center + wings[^1].Center - new V(target.Width, target.Height)) * .5f;

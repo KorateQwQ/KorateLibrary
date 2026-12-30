@@ -203,14 +203,29 @@ sealed class Preview : Game
         DracoFlight.Check();
         Register("draco/idle", Stage.Width, Stage.Height, DracoFlight.Length, draco.Draw, DracoFlight.Samples, additive: true);
         Register("dracoTurn/idle", Stage.Width, Stage.Height, DracoFlight.Length, draco.Corner, DracoFlight.Corners, additive: true);
-        using var starfire = new Starfire(batch, shaders.Load<Effect>("Draco/Starfire"), noise, stars);
-        var spikes = new DracoImpact(streaks, impactMaterial);
-        var breaths = BreathScene.Modes.Select(mode => new BreathScene(batch,stage,bloom,dragon,starfire,light,spikes,Content,mode)).ToArray();
+        using var flow = Load("Tools/EffectLab/Assets/JetFlow.png");
+        var gather = new FlameGather(flow, lab.Load<Effect>("FlameGather"));
+        var jet = new FlameJet(flow, lab.Load<Effect>("FlameJet"));
+        var ignition = new DracoMuzzle(streaks, impactMaterial, BlendState.AlphaBlend);
+        var breaths = BreathScene.Modes.Select(mode => new BreathScene(batch,stage,bloom,dragon,gather,jet,ignition,Content,mode)).ToArray();
         foreach (var breath in breaths) {
             breath.Check();
             Register($"dracoFlame/{breath.Id}", BreathScene.Width, BreathScene.Height, BreathScene.Length,
                 breath.Draw, BreathScene.Samples, additive: true, pageColumns: 1);
         }
+        using var cannonHead = Load("Tools/RuneEffectPreview/Draco/Cannon.png");
+        using var cross = Load("Effects/Tex/Sparkle/Cross.png");
+        var pulse = shaders.Load<Effect>("Draco/CannonPulse");
+        // 光刺 RGB 已包含覆盖率和消融强度。按 One + One 加光，保留目标 Alpha 供网页合成背景。
+        using var sparkAdditive = new BlendState {
+            ColorSourceBlend = Blend.One, ColorDestinationBlend = Blend.One,
+            AlphaSourceBlend = Blend.Zero, AlphaDestinationBlend = Blend.One
+        };
+        var cannon = new CannonScene(batch,stage,bloom,dragon,cannonHead,light,
+            new CannonBeam(flow,ribbon,pulse),new DracoMuzzle(streaks,impactMaterial,sparkAdditive),new CannonStars(batch,cross));
+        cannon.Check();
+        Register("dracoCannon/idle",CannonScene.Width,CannonScene.Height,CannonScene.Length,
+            cannon.Draw,CannonScene.Samples,additive:true,pageColumns:1);
         writer.Complete();
         CheckHidden();
         if (!probe)
@@ -236,7 +251,8 @@ sealed class Preview : Game
                     new { id = "plaque", title = "铭牌悬浮", group = "腐化", icon = "腐化铭牌", targets = false,
                         width = w, height = h, length, additive = true },
                     chase.Catalog, PatrolFlight.Catalog, CrownScene.Catalog(crowns), CourtScene.Catalog,
-                    DracoFlight.Catalog, DracoFlight.TurnCatalog, BreathScene.Catalog(breaths)
+                    new { id="draco",title="天龙座",group="棱彩",icon="棱彩铭牌",
+                        acts=new object[] { DracoFlight.Catalog, DracoFlight.TurnCatalog, BreathScene.Catalog(breaths), CannonScene.Catalog } }
                 }
             };
             File.WriteAllText(Path.Combine(output, "catalog.js"), "window.previewCatalog = " + JsonSerializer.Serialize(catalog) + ";\n");

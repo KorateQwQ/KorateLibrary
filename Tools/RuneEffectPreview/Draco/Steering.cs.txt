@@ -29,7 +29,7 @@ sealed partial class DracoFlight
     }
     public static int[] Corners => [0,31,65,99,107,112,117,121,126,136,146,156,165,172,210,245,280,296,308,327,345,359];
     public static object TurnCatalog => new {
-        id="dracoTurn",title="天龙座 · 转向",group="棱彩",icon="棱彩铭牌",targets=false,
+        id="dracoTurn",name="转向",targets=false,
         width=Stage.Width,height=Stage.Height,length=Length,additive=true,initialZoom=4,backdrop=1,
         shots=new[]{new {name="斜上",start=0,end=FirstTurn},new {name="向左急转",start=FirstTurn,end=FirstTurn+DracoPose.TurnTicks},
             new {name="斜下",start=FirstTurn+DracoPose.TurnTicks,end=NextTurn},new {name="向右急转",start=NextTurn,end=Length}}

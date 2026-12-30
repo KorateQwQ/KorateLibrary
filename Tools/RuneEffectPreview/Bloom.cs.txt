@@ -12,7 +12,7 @@ static class Main
     public static SpriteBatch spriteBatch = null!;
     public static int screenWidth => instance.GraphicsDevice.PresentationParameters.BackBufferWidth;
     public static int screenHeight => instance.GraphicsDevice.PresentationParameters.BackBufferHeight;
-    public static SamplerState DefaultSamplerState => SamplerState.LinearClamp;
+    public static SamplerState DefaultSamplerState => SamplerState.LinearWrap;
     public static class GameViewMatrix { public static Matrix TransformationMatrix => Matrix.Identity; }
 }
 static class RenderPerformanceDiagnostics

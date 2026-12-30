@@ -1,5 +1,27 @@
 sealed partial class DracoInk
 {
+    static float ReflectedLight => .72f;
+    static float LightPulse => .10f;
+    static float LightRate => .48f;
+    static float FlashGain => .65f;
+    static float ChargeLight => .28f;
+    static float ChargeStart => .35f;
+    // 捕获层中只画受光。采样与本体共用网格，齿尖和鳞片随开颌、转头移动。
+    public void LightJaws(Effect material,DracoPose pose,int age,float energy)
+    {
+        var a=pose.Breath;
+        float charge=DracoPose.Ease((1+age/(float)DracoBreath.Charge-ChargeStart)/(1-ChargeStart));
+        float power=(ChargeLight*charge+ReflectedLight*a.Force+FlashGain*a.Kick)
+            *(1+LightPulse*Sin(age*LightRate))*energy;
+        material.Parameters["JawGrid"].SetValue(new Vector4(grid.Width,grid.Height,1,power));
+        material.Parameters["JawSource"].SetValue(new Vector4(Point(pose.CoreCenter),a.Axis.X,a.Axis.Y));
+        material.CurrentTechnique=material.Techniques["JawLight"];
+        batch.Begin(SpriteSortMode.Deferred,occlude,SamplerState.LinearWrap,DepthStencilState.None,
+            RasterizerState.CullNone,material);
+        DrawGrid();
+        batch.End();
+    }
+
     static float Random01(int id) {
         uint v=unchecked((uint)id*747796405u+2891336453u);
         v=unchecked(((v>>((int)(v>>28)+4))^v)*277803737u);
@@ -9,15 +31,12 @@ sealed partial class DracoInk
     {
         batch.Draw(atlas,point,Glow,Add(color,power),Angle(direction),new V(28),new V(length,width)/28,SpriteEffects.None,0);
     }
-    static float IgnitionSize => 29;
-    static float IgnitionLight => .68f;
-    static float JetFlashShare => .20f;
+    internal static int SparkLife => 18;
     public void Kindle(DracoPose pose,int age)
     {
         var a=pose.Breath;
         if(a.Control<=0) return;
-        V mouth=pose.Mouth;
-        // 七颗星从尾向喉接力，吸气的星屑在口中依次熄灭。
+        // 七颗星从尾向喉接力，龙口的凝聚和起喷由实验室材质绘制。
         for(int i=0;i<Stars;i++) {
             float u=(Stars-1-i)/(float)(Stars-1);
             float time=age-DracoBreath.Charge*(.05f+.67f*u);
@@ -27,37 +46,21 @@ sealed partial class DracoInk
             Halo(p,38,Sea,strength*.46f);
             Flash(p,6+9*pulse,Silk,strength*.55f);
         }
-        for(int i=0;i<42 && a.Inhale>0;i++) {
-            float u=(age+i*7)%29/29f;
-            float theta=i*2.4f+1.6f*u;
-            V dir=new(Cos(theta),Sin(theta));
-            float r=10+(1-u)*(1-u)*(50+105*Random01(i));
-            V p=mouth+dir*r+a.Axis*r*.56f;
-            float power=.73f*a.Inhale*Sin(PI*u);
-            Streak(p,dir,11-7*u,2.4f,i%3==0 ? Amber : Sky,power);
-            if(i%7==0) Flash(p,6,White,power);
-        }
         V throat=pose.HeadLocal(new V(5,5));
         Halo(throat,37,Amber,.20f*a.Inhale+.10f*a.Force);
         Flash(pose.HeadLocal(new V(14,-2)),6,Amber,.40f*a.Control);
-        mouth+=a.Axis*(9+5*a.Jaw);
-        Halo(mouth,42+21*a.Kick,Sky,.42f*a.Inhale+.21f*a.Force);
-        Halo(mouth,16,Amber,.31f*a.Jaw);
-        // 起喷后由白芯尖刺承担亮峰，收小原来的十字闪光，露出上下颌。
-        float flash=a.Kick*MathHelper.Lerp(1,JetFlashShare,Min(1,a.Force));
-        Flash(mouth,6+11*a.Inhale+IgnitionSize*flash,Silk,.44f*a.Inhale+IgnitionLight*flash);
     }
     public void Scorch(V p,int age,int seed)
     {
-        float u=age/18f;
+        float u=age/(float)SparkLife;
         float power=(1-u)*(1-u);
-        Flash(p,24,Silk,power*.62f);
-        Halo(p,56,Amber,power*.32f);
+        Flash(p,24,White,power*.62f);
+        Halo(p,56,Violet,power*.32f);
         for(int i=0;i<13;i++) {
             float a=i*2.4f+seed;
             V d=new(Cos(a),Sin(a));
             V spark=p+d*((.35f+Random01(seed+i))*104*(1-power))-V.UnitY*(u*u*37);
-            Streak(spark,d,18*(1-u),3,i%3==0 ? Sky : Silk,1-u);
+            Streak(spark,d,18*(1-u),3,i%3==0 ? Sky : White,1-u);
             if(i%4==0) Flash(spark,7,White,.71f*(1-u));
         }
     }

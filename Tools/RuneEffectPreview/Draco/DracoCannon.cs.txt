@@ -1,0 +1,113 @@
+using static PrismLight;
+
+// 俯视炮位在鼻梁上。瞄准阶段由外界提供目标，锁定后只读发射时的方向。
+// Age 相对开火帧计，负数是显形与蓄力。退场时龙首和残光各走自己的时间。
+readonly record struct DracoCannon(V Anchor, V Aim, int Age, int Seed, float Size)
+{
+    public static int Summon => 42;
+    public static int Lock => 10;
+    public static int FireTicks => 18;
+    public static float Range => 1760;
+    public static int End => Math.Max(CannonPulse.End,FireTicks+28);
+    internal static int FlashPeak => 5;
+    static int Appear => FlashPeak-1;
+    static int Solid => FlashPeak+6;
+    internal static int Arrive => FlashPeak+13;
+    internal static int RecoilPeak => 5;
+    static int Brace => -4;
+    static int Retreat => FireTicks+6;
+    static float Setback => 38;
+    static float Settle => .74f;
+    static float ExitDistance => 79;
+    static float Throat => 27;
+    static int Inhale => -Summon+Arrive+3;
+    static int WideOpen => Brace;
+    static int Closed => FireTicks+10;
+    static float CoreInset => 7;
+    static float EyeSpacing => 9;
+    static float BrowDepth => -18;
+    static float BirthScale => .7f;
+    static float Overshoot => .035f;
+
+    public bool Visible => Age>=-Summon && Age<End;
+    public bool Firing => Age>=0 && Age<FireTicks;
+    public int Birth => Age+Summon;
+    float Reveal => Ease(Appear,Solid,Birth);
+    float Exit => Ease(Retreat,End,Age);
+    public float Opacity => Reveal*(1-Ease(Retreat+3,End-2,Age));
+    public float Charge => Ease(Arrive,Summon-2,Birth)*(1-Ease(0,6,Age));
+    public float Pulse => Ease(-2,1,Age)*(1-Ease(1,9,Age));
+    // 炮的口径与后坐由 Size 决定，龙首各炮位沿用坐骑本体的比例。
+    public float Scale => DracoInk.HeadScale*(MathHelper.Lerp(BirthScale,1,Reveal)
+        +Overshoot*Reveal*(1-Ease(Solid,Arrive,Birth))-.54f*Ease(Closed,End,Age));
+    public float Yaw => Atan2(Aim.Y,Aim.X);
+    public V Across => new(Aim.Y,-Aim.X);
+    // 对应 cannon.json 的整张原画。按本炮的年龄选帧，回看、连射和齐射互不依赖。
+    internal static int FrameCount => 12;
+    public int Frame => Age<Inhale ? 0 :
+        Age< -Lock-7 ? 1 : Age< -Lock-4 ? 2 : Age< -Lock-1 ? 3 :
+        Age< -Lock+2 ? 4 : Age<WideOpen ? 5 : Age<0 ? 6 :
+        Age<RecoilPeak ? 7 : Age<FireTicks ? 8 :
+        Age<FireTicks+3 ? 9 : Age<FireTicks+6 ? 10 : Age<Closed ? 11 : 0;
+    // 只定位光束和龙须，鼻尖是原画中心列最下方的一格，脸本身始终绕同一原点绘制。
+    int TipRow => Frame switch {
+        0 or 1 => 41, 2 or 3 or 11 => 40, 4 or 9 or 10 => 39, 5 or 6 => 38, _ => 37
+    };
+    public float WhiskerRoot => Frame switch {
+        0 or 1 => 5, 2 or 3 or 10 or 11 => 7, 4 or 5 or 9 => 9, 7 => 13, _ => 11
+    };
+    public V Nose => Hinge+Aim*((Throat-2*(41-TipRow))*Scale);
+    public V Brow => Anchor+Aim*(BrowDepth*DracoInk.HeadScale);
+    public V Eye(int side) => Hinge+Across*(side*EyeSpacing*Scale);
+    public V Hinge {
+        get {
+            float draw=Ease(-Lock,Brace,Age)*(1-Ease(Brace,0,Age));
+            float kick=Ease(0,RecoilPeak,Age)*(1-(1-Settle)*Ease(RecoilPeak,FireTicks-1,Age));
+            return Anchor-Aim*((Setback*(kick+.29f*draw)+ExitDistance*Exit)*Size);
+        }
+    }
+    public V Mouth => Hinge+Aim*(Throat*Scale);
+    public V Core => Mouth-Aim*(CoreInset*(1-Ease(Inhale,WideOpen,Age))*Scale);
+    // 起射侧刺留在击发点。供能结束后，残光不再跟随龙首。
+    public V Ignition => (this with { Age=0 }).Mouth;
+    public V Source => Age<FireTicks ? Mouth : (this with { Age=FireTicks-1 }).Mouth;
+    public CannonPulse Beam => new(Age,Size);
+    public bool Touches(V point,float radius) => Firing && Beam.Touches(point-Source,Aim,radius);
+}
+
+// 俯视龙首从角尖到鼻尖只画一次，口内的光球和炮束先于龙首合成。
+sealed partial class DracoInk
+{
+    static V SkullPivot => new(37,61);
+    static C SummonShade => new(106,139,247);
+    static float WhiskerLength => 36;
+    static float WhiskerSpan => 27;
+    static float WhiskerBend => 6;
+    static float WhiskerWave => 4;
+    static float WhiskerLag => 5;
+    static float WhiskerRate => .16f;
+    static float WhiskerPhase => .8f;
+    static float WhiskerFade => .61f;
+    static int WhiskerSteps => 44;
+    public void CannonHeads(Texture2D sheet,ReadOnlySpan<DracoCannon> shots)
+    {
+        foreach(var c in shots) if(c.Opacity>0) DrawSkull(sheet,c);
+    }
+    void DrawSkull(Texture2D sheet,DracoCannon c)
+    {
+        C color=C.Lerp(SummonShade,C.White,c.Opacity)*c.Opacity;
+        int width=sheet.Width/DracoCannon.FrameCount;
+        var frame=new Rectangle(c.Frame*width,0,width,sheet.Height);
+        batch.Draw(sheet,c.Hinge,frame,color,c.Yaw-PI/2,SkullPivot,c.Scale,SpriteEffects.None,0);
+        for(int side=-1;side<=1;side+=2)
+        for(int i=0;i<=WhiskerSteps;i++) {
+            float u=i/(float)WhiskerSteps;
+            float wave=WhiskerWave*Sin(WhiskerRate*c.Birth-WhiskerLag*u+side*WhiskerPhase);
+            float back=WhiskerLength*u*u-WhiskerBend*Sin(PI*u);
+            float reach=MathHelper.Lerp(c.WhiskerRoot,WhiskerSpan+wave,u);
+            V offset=c.Across*(side*reach)-c.Aim*back;
+            V p=c.Nose+offset*c.Scale;
+            DrawDot(p,C.Lerp(Silk,side>0 ? Amber : Sky,u)*((1-WhiskerFade*u)*c.Opacity));
+        }
+    }
+}

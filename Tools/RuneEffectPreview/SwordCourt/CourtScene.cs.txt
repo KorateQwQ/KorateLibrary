@@ -168,7 +168,7 @@ sealed class CourtScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem bl
             ink.Back(dance);
             ink.Paint(view.World);
             Target(tick,view);
-            batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.PointClamp,DepthStencilState.None,RasterizerState.CullNone);
+            batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearWrap,DepthStencilState.None,RasterizerState.CullNone);
         }
         else Target(tick,view);
         RequestBloom("SwordCourt",DrawTargetLayer.Projectiles,DrawTiming.After,()=> {

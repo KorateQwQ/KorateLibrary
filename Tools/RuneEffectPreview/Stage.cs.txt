@@ -17,7 +17,7 @@ sealed class Stage
     public static Target[] Targets => [new("fishron", "猪鲨", 4, false), new("golem", "石巨人", 5, true), new("destroyer", "毁灭者", 25, false)];
     static float DestroyerScale => 1.25f;
     static float SegmentStride => 44 * DestroyerScale;
-    static float MotionPeriod => Stage.Fps * 6.4f;
+    internal static float MotionPeriod => Stage.Fps * 6.4f;
     static int LiftTicks => 3;
     static int HoldUntil => 19;
     static int RestAt => 25;
@@ -110,15 +110,20 @@ sealed class Stage
         Part(armor, 0, 1);
     }
 
+    public void DrawFishron(int tick, Vector2 center, Color light)
+    {
+        int height = fish.Height / 8;
+        batch.Draw(fish, center, new Rectangle(0, tick / 6 % 6 * height, fish.Width, height), light,
+            0, new Vector2(fish.Width / 2, height / 2), 1, SpriteEffects.FlipHorizontally, 0);
+    }
+
     public void DrawTarget(string target, int tick, float impact)
     {
         Vector2 center = At(target, tick).Center;
         Color light = Color.Lerp(Shade, Color.White, impact);
         if (target == "fishron")
         {
-            int height = fish.Height / 8;
-            batch.Draw(fish, center, new Rectangle(0, tick / 6 % 6 * height, fish.Width, height), light,
-                0, new Vector2(fish.Width / 2, height / 2), 1, SpriteEffects.FlipHorizontally, 0);
+            DrawFishron(tick, center, light);
         }
         else if (target == "golem")
         {

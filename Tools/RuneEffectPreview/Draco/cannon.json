@@ -1,0 +1,218 @@
+{
+  "crown": [
+    "..j...........................j",
+    "..jj.........................jj",
+    "...jy.......................yj",
+    "...jy.......................yj",
+    "...yy.......a.......a.......yy",
+    "...gyj.....ac.......ca.....jyg",
+    "....jy.....cs.......sc.....yj",
+    "..j.jyg...acb.......bca...gyj.j",
+    "..y..yj...csp.......psc...jy..y",
+    "..y..jy...csp..a.a..psc...yj..y",
+    "..yj..jy..cbi.ac.ca.ibc..yj..jy",
+    "...y..jy.jcbl.cs.sc.lbcj.yj..y",
+    "...yj.jyyjbsicsbabscisbjyyj.jy",
+    "a..gy..jyj.bicpbsbpcib.jyj..yg..a",
+    "c...yy.jyggbiiipcpiiibggyj.yy...c",
+    "ca..gyyyjygiliipbpiiligyjyyyg..ac",
+    "cs...oyyjywliivpppviilwyjyyo...sc",
+    ".ca...oggjywwiplplpiwwyjggo...ac",
+    ".csa..jgoyywwiiibiiiwwyyogj..asc",
+    ".csbp..ygoyyiwwiliwwiyyogy..pbsc",
+    "acsbpigvgoyyiwwiiiwwiyyogvgipbsca",
+    ".cspigygvooyyiwwwwwiyyoovgygipsc",
+    ".cspgywygvgoyywwiwwyyogvgywygpsc",
+    "..abigygpvggyyiwiwiyyggvpgygiba",
+    "caaiiigllpvgoywiiiwyogvpllgiiiaac",
+    ".caiivwwilvvgoywlwyogvvliwwviiac",
+    ".cbpvliiipvvvgliwilgvvvpiiilvpbc",
+    ".sppbliwwvjyvviiwiivvyjvwwilbpps",
+    "..bpccaiwvyjjgviiivgjjyvwiaccpb",
+    "...pbcaaiivgyjyiiiyjygviiaacbp",
+    "...csbiaiwpvyjyiliyjyvpwiaibsc",
+    "....acbilwwpvgjwlwjgvpwwlibca"
+  ],
+  "frames": [
+    {
+      "name": "rest",
+      "rows": [
+        ".....vbcailliwiwwwiwilliacbv",
+        ".......bscaiilliwilliiacsb",
+        ".........bpliwiiwiiwilpb",
+        "..........bpiwwiwiwwipb",
+        "...........vliwwwwwilv",
+        "............piwwiwwip",
+        "............vliwiwilv",
+        "............wiviliviw",
+        "............wwiimiiww",
+        ".............iiwlwii"
+      ]
+    },
+    {
+      "name": "inhale",
+      "rows": [
+        ".....vbcailliwiwwwiwilliacbv",
+        ".......bscaiilliwilliiacsb",
+        "........vbpliwiiwiiwilpbv",
+        "..........bpiwwiwiwwipb",
+        "...........vliwwwwwilv",
+        "............plwwiwwlp",
+        "............vliwiwilv",
+        "............wiviliviw",
+        "............iwiimiiwi",
+        ".............liwlwil"
+      ]
+    },
+    {
+      "name": "part",
+      "rows": [
+        ".....vbcailliwiwwwiwilliacbv",
+        ".......bscaiilliwilliiacsb",
+        "........vbpliwiiwiiwilpbv",
+        ".........vbliwwiwiwwilbv",
+        "..........vpliwwwwwilpv",
+        "...........vliwwiwwilv",
+        "............piwiliwip",
+        "............wiviliviw",
+        "............wwiimiiww",
+        ".............il...li"
+      ]
+    },
+    {
+      "name": "lift",
+      "rows": [
+        ".....vbcailliwiwwwiwilliacbv",
+        "......bpscaiilliwilliiacspb",
+        "........vbpliwiiwiiwilpbv",
+        ".........vbliwwiwiwwilbv",
+        "..........vpliwwwwwilpv",
+        "...........bliwwiwwilb",
+        "...........vliwiliwilv",
+        "............wiviiiviw",
+        "............wiilmliiw",
+        "............li.....il"
+      ]
+    },
+    {
+      "name": "lock",
+      "rows": [
+        ".....vbcailliwiwwwiwilliacbv",
+        "......bscaiiilliwilliiiacsb",
+        ".......vbpiliwiiwiiwilipbv",
+        ".........blilwwiwiwwlilb",
+        "..........pliwwwiwwwilp",
+        "..........vliiwwlwwiilv",
+        "...........pwiiviviiwp",
+        "...........iwliiliilwi",
+        "...........vwl.....lwv",
+        "............i.......i"
+      ]
+    },
+    {
+      "name": "flare",
+      "rows": [
+        ".....vbcailliwiwwwiwilliacbv",
+        "......bscaiiilliwilliiiacsb",
+        ".......bpliliwiiwiiwililpb",
+        "........vblilwwiwiwwlilbv",
+        ".........vliiwwwiwwwiilv",
+        "..........pliwiiliiwilp",
+        "..........viiwvilivwiiv",
+        "...........iwla...alwi",
+        "...........iwv.....vwi",
+        "...........vl.......lv"
+      ]
+    },
+    {
+      "name": "wide",
+      "rows": [
+        ".....vbcailliwiwwwiwilliacbv",
+        "......bscaiilliwwwilliiacsb",
+        ".......bpilliwiiwiiwillipb",
+        "........vliliwwiwiwwililv",
+        ".........pliwwwiliwwwilp",
+        ".........vliwiwiiiwiwilv",
+        "..........iwililaliliwi",
+        "..........lwjv.....vjwl",
+        "..........via.......aiv",
+        "...........l.........l"
+      ]
+    },
+    {
+      "name": "release",
+      "rows": [
+        ".....vbcailliwiwwwiwilliacbv",
+        "......bscaiilliwwwilliiacsb",
+        ".......bpilliwiwwwiwillipb",
+        ".......vbliliwwiwiwwililbv",
+        "........vliiwwwiliwwwiilv",
+        ".........pliwiviaiviwilp",
+        ".........viwiac...caiwiv",
+        ".........liwj.......jwil",
+        "..........iw.........wi",
+        "...........a.........a"
+      ]
+    },
+    {
+      "name": "sustain",
+      "rows": [
+        ".....vbcailliwiwwwiwilliacbv",
+        "......bscaiilliwwwilliiacsb",
+        ".......bpilliwiiwiiwillipb",
+        "........vliliwwiwiwwililv",
+        ".........pliwwwiliwwwilp",
+        ".........vliwiviaiviwilv",
+        "..........iwila...aliwi",
+        "..........lwjv.....vjwl",
+        "..........via.......aiv",
+        "...........l.........l"
+      ]
+    },
+    {
+      "name": "settle",
+      "rows": [
+        ".....vbcailliwiwwwiwilliacbv",
+        "......bscaiiilliwilliiiacsb",
+        ".......bpliliwiiwiiwililpb",
+        "........vblilwwiwiwwlilbv",
+        ".........vliiwwwiwwwiilv",
+        "..........pliwiiliiwilp",
+        "..........viiwviiivwiiv",
+        "...........wliililiilw",
+        "...........iip.....pii",
+        "............l.......l"
+      ]
+    },
+    {
+      "name": "fold",
+      "rows": [
+        ".....vbcailliwiwwwiwilliacbv",
+        ".......bscaiilliwilliiacsb",
+        "........bplliwiiwiiwillpb",
+        ".........blilwwiwiwwlilb",
+        "..........pliwwwiwwwilp",
+        "...........liiwwlwwiil",
+        "...........pliiviviilp",
+        "...........vwiililiiwv",
+        "............wil...liw",
+        "............li.....il"
+      ]
+    },
+    {
+      "name": "relax",
+      "rows": [
+        ".....vbcailliwiwwwiwilliacbv",
+        ".......bscaiilliwilliiacsb",
+        "........vbpliwiiwiiwilpbv",
+        ".........vbliwwiwiwwilbv",
+        "..........vpliwwwwwilpv",
+        "...........vliwwiwwilv",
+        "............liwiliwil",
+        "............wiviiiviw",
+        "............wiilmliiw",
+        ".............ilp.pli"
+      ]
+    }
+  ]
+}

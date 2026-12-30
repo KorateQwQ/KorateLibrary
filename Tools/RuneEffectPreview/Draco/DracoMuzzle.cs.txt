@@ -1,121 +1,34 @@
-// 同一张 520.G 图集按单刺排程。每帧补一支长刺和两支短刺，上一帧的根部独立蚀开。
-sealed class DracoImpact(Texture2D streaks,Effect material)
+using EffectLab;
+
+// 实验室的喷口前射，固定用 ImpactStreaks 的 520.G 行。展开侧刺，让它们从宽白芯两侧露出。
+sealed class DracoMuzzle(Texture2D streaks, Effect material, BlendState blend)
 {
-    // ImpactStreaks 的四行均为 320×96 设计单位，左右各留 10。
     const int Row520G = 3;
-    int RowHeight => streaks.Height/4;
-    Rectangle Tile => new(0,Row520G*RowHeight,streaks.Width,RowHeight);
-    V Pivot => new(streaks.Width*(10f/320),RowHeight*.5f);
-    static C Shell => new(255,82,8);
-    static float Life => 8;
-    static float ShortLife => .73f;
-    static float BreakAt => .24f;
-    static float Drag => .79f;
-    static float Coast => 2.7f;
-    static float FadeAt => .72f;
-    static float Jitter => .19f;
-    static float Light => .89f;
-    static float MinPower => .54f;
-    static float CoreAngle => .16f;
-    static float SideAngle => .24f;
-    static float OuterAngle => .67f;
-    static V MainSize => new(155,32);
-    static V SideSize => new(105,19);
-    static float Stagger => .58f;
-
-    void Spike(SpriteBatch batch,FireSeed jet,V origin,int age,int side)
-    {
-        int key=jet.Tick*64+(side+1)*16;
-        float t=age+1-Stagger*PrismLight.Rand(key);
-        float life=Life*MathHelper.Lerp(ShortLife,1,PrismLight.Rand(key+1));
-        if(t>=life) return;
-        float lane=PrismLight.Rand(key+2);
-        float angle=Atan2(jet.Axis.Y,jet.Axis.X)+(side==0 ? CoreAngle*(2*lane-1)
-            : side*MathHelper.Lerp(SideAngle,OuterAngle,lane));
-        V dir=new(Cos(angle),Sin(angle));
-        V size=(side==0 ? MainSize : SideSize)*(1+Jitter*(2*PrismLight.Rand(key+3)-1));
-        float extension=1-Exp(-Drag*t);
-        float length=size.X*extension;
-        float u=t/life;
-        float cut=Math.Clamp((u-BreakAt)/(1-BreakAt),0,1);
-        float power=Light*MathHelper.Lerp(MinPower,1,Min(1,jet.Power));
-        float fade=1-MathHelper.SmoothStep(0,1,(u-FadeAt)/(1-FadeAt));
-        C data=new(cut,PrismLight.Rand(key+4),power*fade);
-        var flip=PrismLight.Rand(key+5)<.5f ? SpriteEffects.None : SpriteEffects.FlipVertically;
-        V scale=new(length/(streaks.Width-2*Pivot.X),size.Y*Sqrt(extension)/RowHeight);
-        batch.Draw(streaks,origin+dir*(Coast*t),Tile,data,angle,Pivot,scale,flip,0);
-    }
-
-    public void Draw(SpriteBatch batch,ReadOnlySpan<FireSeed> jets,V view,float lip)
-    {
-        bool active=false;
-        for(int age=Math.Min(jets.Length,(int)Ceiling(Life))-1;age>=0;age--) {
-            var jet=jets[age];
-            if(jet.Power<=0) continue;
-            if(!active) {
-                material.CurrentTechnique=material.Techniques["ImpactSpikes"];
-                material.Parameters["ShellTint"].SetValue(Shell.ToVector3());
-                batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearClamp,
-                    DepthStencilState.None,RasterizerState.CullNone,material);
-                active=true;
-            }
-            V origin=jet.Mouth-view+jet.Axis*lip+jet.Drift*age;
-            for(int side=-1;side<=1;side++) Spike(batch,jet,origin,age,side);
+    static V Scale => new(.48f,1.58f);
+    static float AgeRate => 2.1f;
+    static C Shell => new(40,54,255);
+    static int Seed => 37;
+    (int Seed, ImpactSpikes? Burst) cached;
+    ImpactSpikes Burst {
+        get {
+            if(cached.Burst==null || cached.Seed!=Seed)
+                cached=(Seed,new ImpactSpikes(V.Zero,V.UnitX,muzzle:true,Seed));
+            return cached.Burst;
         }
-        if(active) batch.End();
     }
-}
+    public int Life => (int)Ceiling(Burst.LifetimeTicks/AgeRate);
 
-sealed partial class DracoInk
-{
-    static float LipDistance => 12;
-    static C HotOrange => new(255,107,24);
-
-    // 三组点缀独立错开，避免定期同时爆亮。
-    readonly record struct JetFan(int Period,int Phase,float Inner,float Outer,float Range,float Drag,
-        float Glide,float Rate,float Stretch,float Size,float Power,C TintA,C TintB);
-    static JetFan Spray => new(Period:3,Phase:1,Inner:.46f,Outer:.81f,Range:182,Drag:.24f,Glide:1.8f,
-        Rate:1.6f,Stretch:.93f,Size:.87f,Power:.81f,TintA:HotOrange,TintB:Amber);
-    static JetFan Recoil => new(Period:4,Phase:2,Inner:1.94f,Outer:2.45f,Range:90,Drag:.28f,Glide:1.1f,
-        Rate:1.85f,Stretch:.78f,Size:.96f,Power:.95f,TintA:Sea,TintB:Sky);
-    static JetFan Cinders => new(Period:1,Phase:0,Inner:.07f,Outer:.39f,Range:720,Drag:.043f,Glide:2.5f,
-        Rate:.75f,Stretch:.78f,Size:.78f,Power:.84f,TintA:Sky,TintB:Amber);
-    static float MinRange => .58f;
-    static float DriftDecay => .065f;
-
-    static void Spark(PrismLight light,FireSeed jet,int age,JetFan fan,int group)
+    public void Draw(SpriteBatch batch, DragonJet birth, V view, int age)
     {
-        if(jet.BurnTick%fan.Period!=fan.Phase || age*fan.Rate>=SwayParticle.MaxJetLife) return;
-        int key=jet.Tick*512+group*128;
-        var mote=new SwayParticle(key,Pierce:true);
-        float t=age+1-Random01(key), clock=t*fan.Rate;
-        if(clock>=mote.Life) return;
-        float side=((jet.BurnTick/fan.Period+group)&1)==0 ? 1 : -1;
-        float angle=MathHelper.Lerp(fan.Inner,fan.Outer,Random01(key+10));
-        V dir=jet.Axis*Cos(angle)+jet.Normal*(side*Sin(angle));
-        float range=fan.Range*MathHelper.Lerp(MinRange,1,Random01(key+11));
-        float drag=Exp(-fan.Drag*t), drift=Exp(-DriftDecay*t);
-        float distance=range*(1-drag)+fan.Glide*t;
-        V origin=jet.Mouth+jet.Axis*LipDistance;
-        V center=origin+dir*distance+jet.Drift*((1-drift)/DriftDecay);
-        V velocity=dir*(range*fan.Drag*drag+fan.Glide)+jet.Drift*drift;
-        var (length,core,radius)=PrismLight.JetSize(mote,clock);
-        core*=fan.Size;
-        length=Min(length*fan.Stretch,Max(0,V.Distance(origin,center)-core));
-        C hue=Random01(key+12)<.5f ? fan.TintA : fan.TintB;
-        light.JetLight(center,V.Normalize(velocity),(length,core,radius*fan.Size),hue,jet.Power*fan.Power);
-    }
-
-    public void Muzzle(ReadOnlySpan<FireSeed> jets,V view,PrismLight light,DracoImpact muzzle)
-    {
-        muzzle.Draw(batch,jets,view,LipDistance);
-        for(int age=0;age<jets.Length;age++) {
-            var jet=jets[age];
-            if(jet.Power<=0) continue;
-            Spark(light,jet,age,Spray,0);
-            Spark(light,jet,age,Recoil,1);
-            Spark(light,jet,age,Cinders,2);
-        }
-        light.Paint(Matrix.CreateTranslation(-view.X,-view.Y,0));
+        V origin=birth.Origin-view;
+        var transform=Matrix.CreateScale(Scale.X,Scale.Y,1)
+            *Matrix.CreateRotationZ(Atan2(birth.Axis.Y,birth.Axis.X))
+            *Matrix.CreateTranslation(origin.X,origin.Y,0);
+        material.CurrentTechnique=material.Techniques["ImpactSpikes"];
+        material.Parameters["ShellTint"].SetValue(Shell.ToVector3());
+        batch.Begin(SpriteSortMode.Deferred,blend,SamplerState.LinearWrap,
+            DepthStencilState.None,RasterizerState.CullNone,material,transform);
+        Burst.Draw(batch,streaks,age*AgeRate,single:false,fixedRow:Row520G);
+        batch.End();
     }
 }

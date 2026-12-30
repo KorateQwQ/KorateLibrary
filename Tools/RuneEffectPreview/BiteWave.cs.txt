@@ -58,7 +58,7 @@ sealed class BiteWave
         using var target = new RenderTarget2D(device, source.Width, source.Height);
         device.SetRenderTarget(target);
         device.Clear(Color.Transparent);
-        batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone);
+        batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.LinearWrap, DepthStencilState.None, RasterizerState.CullNone);
         effect.CurrentTechnique.Passes["Grayscale"].Apply();
         batch.Draw(source, Vector2.Zero, Color.White);
         batch.End();
