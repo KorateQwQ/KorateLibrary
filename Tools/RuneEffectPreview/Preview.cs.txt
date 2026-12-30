@@ -215,6 +215,15 @@ sealed class Preview : Game
         }
         using var cannonHead = Load("Tools/RuneEffectPreview/Draco/Cannon.png");
         using var cross = Load("Effects/Tex/Sparkle/Cross.png");
+        using var clawSheet = Load("Tools/RuneEffectPreview/Draco/Claw.png");
+        var glints = new CannonStars(batch,cross);
+        var clawScenes = ClawScene.Modes.Select(mode =>
+            new ClawScene(batch,stage,bloom,dragon,light,clawSheet,glints,Content,mode)).ToArray();
+        foreach(var claw in clawScenes) {
+            claw.Check();
+            Register($"dracoClaw/{claw.Id}",ClawScene.Width,ClawScene.Height,ClawScene.Length,
+                claw.Draw,ClawScene.Samples,additive:true,pageColumns:1);
+        }
         var pulse = shaders.Load<Effect>("Draco/CannonPulse");
         // 光刺 RGB 已包含覆盖率和消融强度。按 One + One 加光，保留目标 Alpha 供网页合成背景。
         using var sparkAdditive = new BlendState {
@@ -222,7 +231,7 @@ sealed class Preview : Game
             AlphaSourceBlend = Blend.Zero, AlphaDestinationBlend = Blend.One
         };
         var cannon = new CannonScene(batch,stage,bloom,dragon,cannonHead,light,
-            new CannonBeam(flow,ribbon,pulse),new DracoMuzzle(streaks,impactMaterial,sparkAdditive),new CannonStars(batch,cross));
+            new CannonBeam(flow,ribbon,pulse),new DracoMuzzle(streaks,impactMaterial,sparkAdditive),glints);
         cannon.Check();
         Register("dracoCannon/idle",CannonScene.Width,CannonScene.Height,CannonScene.Length,
             cannon.Draw,CannonScene.Samples,additive:true,pageColumns:1);
@@ -252,7 +261,8 @@ sealed class Preview : Game
                         width = w, height = h, length, additive = true },
                     chase.Catalog, PatrolFlight.Catalog, CrownScene.Catalog(crowns), CourtScene.Catalog,
                     new { id="draco",title="天龙座",group="棱彩",icon="棱彩铭牌",
-                        acts=new object[] { DracoFlight.Catalog, DracoFlight.TurnCatalog, BreathScene.Catalog(breaths), CannonScene.Catalog } }
+                        acts=new object[] { DracoFlight.Catalog, DracoFlight.TurnCatalog, ClawScene.Catalog(clawScenes),
+                            BreathScene.Catalog(breaths), CannonScene.Catalog } }
                 }
             };
             File.WriteAllText(Path.Combine(output, "catalog.js"), "window.previewCatalog = " + JsonSerializer.Serialize(catalog) + ";\n");

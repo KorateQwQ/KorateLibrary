@@ -22,7 +22,7 @@ fs.mkdirSync(dir,{recursive:true});
   await wait(0);
   assert.equal(await menu.inputValue(),'draco');
   assert.deepEqual(await menu.locator('option').allTextContents().then(list=>list.filter(s=>s.includes('天龙座'))),['棱彩 · 天龙座']);
-  assert.deepEqual(await page.locator('#acts button').allTextContents(),['飞行','转向','星辰龙炎','星骸龙炮']);
+  assert.deepEqual(await page.locator('#acts button').allTextContents(),['飞行','转向','裂空龙爪','星辰龙炎','星骸龙炮']);
   assert.deepEqual(await page.evaluate(()=>[zoom,background,end(),activeMarks()]),[2,'深色',360,[48,142,166,190,288]]);
   await click('shots','连射');
   await wait(100);

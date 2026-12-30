@@ -1,0 +1,176 @@
+using Microsoft.Xna.Framework.Content;
+using Terraria.ID;
+using static KL.Drawing.LayerDrawRequestSystem;
+using static PrismLight;
+
+// 只有演示宿主知道靶、镜头和排程。快进和倒放都只取当前或更早的目标位置。
+sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom,DracoInk ink,
+    PrismLight light,Texture2D sheet,CannonStars stars,ContentManager content,string mode)
+{
+    static int Half => Stage.Fps*5;
+    static int First => 18;
+    static int Interval => 47;
+    static int Count => 6;
+    static int Turn => Half-DracoPose.TurnTicks;
+    static int DashCenter => First+2*Interval+ClawStrike.Contact;
+    static int DashSpan => 26;
+    static float Gain => .44f;
+    static int Levels => 5;
+    static float Framing => .60f;
+    static V CloseLead => new(124,64);
+    static V CloseFall => new(11,18);
+    static int ClosePan => 2;
+    static int CameraLead => 5;
+    static int CameraRelease => ClawStrike.Contact+7;
+    float OuterLimit => Group ? 43 : 107;
+    static float Overhead => 29;
+    static float PackFollow => .37f;
+    static float PassLift => 46;
+    static V StageCenter => new(Width/2,Height/2);
+    public static int Width => Stage.Width*2;
+    public static int Height => Stage.Height*2;
+    public static int Length => Half*2;
+    public static string[] Modes => ["fishron","pass","group"];
+    public string Id => mode;
+    bool Group => Id=="group";
+    bool Pass => Id=="pass";
+    int Targets => Group ? 5 : 1;
+    float TargetRadius => Group ? 19 : 41;
+    readonly Texture2D fish=content.Load<Texture2D>($"Images/NPC_{NPCID.DukeFishron}");
+    readonly Texture2D eater=content.Load<Texture2D>($"Images/NPC_{NPCID.EaterofSouls}");
+    readonly Texture2D corruptor=content.Load<Texture2D>($"Images/NPC_{NPCID.Corruptor}");
+    readonly DracoPose pose=new();
+    static int Phase(int t) => (t%Half+Half)%Half;
+    static int Side(int t) => (t%Length+Length)%Length<Half ? 1 : -1;
+    static float Crossing(int t) => Ease(Turn,Half,Phase(t));
+    static V Pilot(int t)
+    {
+        float a=Tau*t/Half;
+        return new(-Side(t)*196*Cos(PI*Crossing(t))+39*Sin(2*a),
+            16+31*Sin(3*a)+65*Sin(PI*Crossing(t)));
+    }
+    V Target(int t,int i)
+    {
+        float a=Tau*t/Half,turn=Crossing(t);
+        float dash=Pass ? Ease(DashCenter-DashSpan,DashCenter+DashSpan,Phase(t)) : turn;
+        float range=218+29*Cos(3*a-.6f);
+        float y=Group ? 0 : 46*Sin(3*a+1.1f);
+        if(Pass) range+=201*dash*(1-turn);
+        V p=new(Side(t)*range*Cos(PI*dash),y-111*Sin(PI*dash));
+        if(i>0) p+=new V((i<=2 ? -61 : 66)+17*Cos(3*a+i),(i%2==0 ? 1 : -1)*88+16*Sin(4*a+i));
+        return p;
+    }
+    static int Birth(int i) => i/Count*Half+First+i%Count*Interval;
+    static int Index(int t) => t/Half*Count+Math.Clamp((Phase(t)-First)/Interval,0,Count-1);
+    ClawStrike Sample(int t,int i)
+    {
+        int birth=Birth(i),at=Math.Min(t,birth+ClawStrike.Contact);
+        return new(Target(at,i%Targets),i%2==0 ? 1 : -1,31*birth+17*i,t-birth);
+    }
+    ClawStrike Sample(int t) => Sample(t,Index(t));
+    // 特写需要在开隙前就开始让出上方空间。只预读排程，不读下一帧的靶位。
+    static int Focus(int t) => Index(Math.Min(t+CameraLead,t-Phase(t)+Half-1));
+    static float Follow(int age) => Ease(-CameraLead,ClawStrike.Appear,age)*
+        (1-Ease(CameraRelease,Interval-CameraLead,age));
+    V Camera(int t)
+    {
+        V center=Target(t,0),p=V.Lerp(Pilot(t),center,Framing)-V.UnitY*Overhead;
+        int i=Focus(t);
+        float focus=Follow(t-Birth(i));
+        if(Group) p.Y+=(Target(t,i%Targets).Y-center.Y)*(PackFollow*focus);
+        // 左右两次挥击使用相同的中景，避免出手时镜头追手、收尾时反向急甩。
+        p.X=center.X-Math.Clamp(center.X-p.X,-OuterLimit,OuterLimit);
+        if(Pass) p.Y-=PassLift*Sin(PI*Ease(DashCenter-DashSpan,DashCenter+DashSpan,Phase(t)));
+        return p;
+    }
+    float[] Track(int t)
+    {
+        var claw=Sample(t,Focus(t));
+        float pan=Ease(-ClosePan,ClosePan-1,claw.HitAge);
+        V offset=V.Lerp(-CloseLead,CloseFall,pan)*new V(claw.Side,1);
+        V p=V.Lerp(Target(t,0),claw.Target+offset,Follow(claw.Age))-Camera(t)+StageCenter;
+        return [p.X,p.Y];
+    }
+    float[] Scroll(int t) { V p=Camera(t);return [p.X,p.Y-204,1,1]; }
+    object Option => new { id=Id,name=Pass ? "猪鲨穿身" : Group ? "群怪" : "猪鲨",
+        track=Enumerable.Range(0,Length).Select(Track),scroll=Enumerable.Range(0,Length).Select(Scroll) };
+
+    void Enemy(int t,int i,V view,ClawStrike claw)
+    {
+        var tex=!Group ? fish : i==0 ? corruptor : eater;
+        int frames=!Group ? 8 : i==0 ? 3 : 2,height=tex.Height/frames;
+        var frame=new Rectangle(0,(t/5+i)%(Group ? frames : 6)*height,tex.Width,height);
+        V p=Target(t,i),v=p-Target(t-1,i);
+        int face=p.X>Pilot(t).X ? -1 : 1;
+        float tilt=face*(Group ? -PI/2+Sin(t*.08f+i)*.12f : Math.Clamp(v.Y*.021f,-.55f,.55f));
+        bool hit=claw.Flash>0 && V.Distance(claw.Target,p)<TargetRadius;
+        batch.Draw(tex,p-view,frame,hit ? C.White : new C(211,221,254),tilt,new V(tex.Width*.5f,height*.5f),1,
+            Group ? SpriteEffects.None : FishronPursuit.Flip(face),0);
+    }
+
+    public void Draw(int t)
+    {
+        var claw=Sample(t);
+        V view=Camera(t)-StageCenter;
+        int turning=(Phase(t)+Half-Turn)%Half;
+        pose.Set(Pilot(t)-view,t,Pilot(t)-Pilot(t-1),Phase(t)<Turn ? Side(t) : -Side(t),turning);
+        for(int i=0;i<Targets;i++) Enemy(t,i,view,claw);
+        ink.Body(pose);
+        RequestBloom("Draco.Claw",DrawTargetLayer.Projectiles,DrawTiming.After,()=> {
+            batch.End();
+            ink.BeginLights(pose);
+            if(claw.Visible) light.RakeLight(claw,view,stars);
+            batch.End();
+            light.Paint(Matrix.Identity);
+        });
+        bloom.Flush(Gain,Levels);
+        if(claw.Visible) {
+            ink.Claw(sheet,claw,view,stars);
+            if(claw.Sparks) {
+                light.RakeSparks(claw,view,stars);
+                batch.End();
+                light.Paint(Matrix.Identity);
+                batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearWrap,
+                    DepthStencilState.None,RasterizerState.CullNone);
+            }
+        }
+        stage.DrawPlayer(pose.Root,1,2,false,showFace:true,facing:FishronPursuit.Flip(pose.Facing));
+    }
+
+    public void Check()
+    {
+        if(sheet.Width!=ClawPose.TileWidth*ClawPose.Layers || sheet.Height!=ClawPose.TileHeight)
+            throw new InvalidDataException("裂空龙爪原画与图集尺寸不符");
+        if(ClawStrike.Life>Interval || Birth(Count-1)+ClawStrike.Life>Half)
+            throw new InvalidDataException("裂空龙爪未收尾就进入下一轮演示");
+        for(int i=0;i<Count*2;i++) {
+            int birth=Birth(i),hit=birth+ClawStrike.Contact;
+            var contact=Sample(hit);
+            var ready=Sample(hit-1);
+            if(ready.Slashing || ready.Hand!=ready.Raised || contact.Hand!=contact.Landed ||
+                !contact.Slashing || contact.Trim!=0 || contact.Flash!=1 ||
+                V.Distance(contact.Hand.Palm,ready.Hand.Palm)<240 ||
+                V.Distance(contact.Blade(ClawPose.Part.Middle).Point(.5f),Target(hit,i%Targets))>.01f)
+                throw new InvalidDataException($"裂空龙爪 {Id} 第 {hit} 帧没有瞬间劈穿目标");
+            float trim=0,travel=0;
+            for(int age=ClawStrike.Contact;age<ClawStrike.Life;age++) {
+                var c=Sample(birth+age);
+                float distance=V.Dot(c.Hand.Palm-contact.Hand.Palm,c.Direction);
+                if(!c.Visible || c.Target!=contact.Target || c.Side!=contact.Side || distance<travel-.01f ||
+                    c.HitAge==1 && distance<=0 || c.HitAge>0 && c.Slashing && c.Trim<=trim ||
+                    c.HitAge>=ClawStrike.BladeTicks && (c.Slashing || c.Trim!=1))
+                    throw new InvalidDataException($"裂空龙爪 {Id} 第 {birth+age} 帧收刀或惯性异常");
+                travel=distance;trim=c.Trim;
+            }
+            if(Sample(birth+ClawStrike.Life).Visible) throw new InvalidDataException("裂空龙爪残光未退出");
+        }
+        Console.WriteLine($"裂空龙爪 {Id}：{Count*2} 次交替落爪，已检查接触、锁点与退场");
+    }
+    public static int[] Samples => [0,18,23,28,32,37,39,41,42,43,45,47,51,53,55,58,62,80,89,128,136,154,185,279,333,342,599];
+    public static object Catalog(ClawScene[] scenes) => new {
+        id="dracoClaw",name="裂空龙爪",targets=true,width=Width,height=Height,length=Length,columns=1,
+        additive=true,initialZoom=2,backdrop=1,enemies=scenes.Select(s=>s.Option),markName="落爪",
+        marks=Enumerable.Range(0,Count*2).Select(i=>Birth(i)+ClawStrike.Contact),
+        shots=new[]{new {name="单侧连落",start=0,end=Half},new {name="反向连落",start=Half,end=Length}}
+    };
+}

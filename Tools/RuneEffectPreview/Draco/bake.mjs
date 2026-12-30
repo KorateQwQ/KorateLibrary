@@ -65,3 +65,14 @@ for(const [i,frame] of frames.entries()) {
   heads[frame.name]={at:[1+i*37,1],rows};
 }
 bake('Cannon.png',heads,74*frames.length,92,false);
+
+// 指根压在掌甲下面，绘制时绕各自的关节屈伸。腕节单独转动。
+const pieces=JSON.parse(readFileSync(file('claw.json'),'utf8'));
+const order=['wrist','far','thumb','middle','near','palm'];
+const hand={};
+for(const [i,name] of order.entries()) {
+  const {at:[x,y],rows}=pieces[name];
+  assert(x>=2 && y>=2 && x+Math.max(...rows.map(r=>r.length))<=66 && y+rows.length<=58);
+  hand[name]={at:[68*i+x-1,y-1],rows};
+}
+bake('Claw.png',hand,136*order.length,120,false);

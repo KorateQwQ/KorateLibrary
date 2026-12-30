@@ -1,0 +1,211 @@
+using Finger = ClawPose.Part;
+using Vertex = Microsoft.Xna.Framework.Graphics.VertexPositionColorTexture;
+
+// 背面的星隙与三道残光共用一次 Bloom。实体在合成后绘制，掌甲的暗面不参与加光。
+sealed partial class PrismLight
+{
+    static int RakeSteps => 88;
+    static float RakeWidth => 34;
+    static float OuterNail => .86f;
+    static float InnerNail => .77f;
+    static float FaceLife => 10;
+    static float TrimFeather => .16f;
+    static float EdgeLife => 13;
+    static float ScarfGain => .44f;
+    static float ArcGain => .58f;
+    static float BrushBias => .34f;
+    static float FeatherWidth => 1.5f;
+    static C RakeShadow => new(27,21,87);
+    static C RakeFire => new(42,162,255);
+    static C RakeGold => new(255,187,77);
+    // 预乘混合：热刃挡住部分靶色，薄的橙色背光只加色。横截面向内侧拖开，不做对称光管。
+    static C BladeLip => new(255,253,197,228);
+    static C BladeSun => new(255,202,12,218);
+    static C BladeEmber => new(240,66,4,166);
+    static C BladeFlame => new(255,126,19);
+    static C BladeVeil => new(255,108,30);
+    static C BladeAfter => new(255,225,140,95);
+    static C BladeSpark => new(255,252,224);
+    static float GateSpan => 78;
+    static float GateWidth => 11;
+    static float GateAngle => -1.12f;
+    static int GateSteps => 32;
+    static float GateStar => 35;
+    static float HitFlare => 47;
+    static int SpikeTicks => 11;
+    static float SpikeLength => 135;
+    static float SpikeWidth => 13;
+    static float SpikeTilt => -1.18f;
+    static int SpikeSections => 15;
+    static float SpikeAura => 2.9f;
+    static float CrossRatio => .56f;
+    static float OffsetBarb => .21f;
+    static int Splinters => 15;
+    static float Throw => 127;
+    static float SplinterLength => 24;
+    static float SplinterWidth => 3.8f;
+    static float SparkDrop => 32;
+
+    readonly record struct Band(V Point,V Width,C Tint);
+    void Connect(Band a,Band b) => Strip(Profile,a.Point-a.Width,b.Point-b.Width,b.Point+b.Width,
+        a.Point+a.Width,a.Tint,b.Tint,0,1);
+
+    void StarRift(ClawStrike strike,V view,CannonStars stars)
+    {
+        float open=strike.Gate;
+        if(open<=0) return;
+        V anchor=strike.Portal-view, axis=Dir(GateAngle);
+        axis.X*=strike.Side;
+        V along=axis*(GateSpan*Sqrt(open)),across=Normal(axis)*strike.Side;
+        Glow(anchor,GateSpan,RakeFire,open*.34f);
+        Band dark=default,blue=default,edge=default;
+        for(int i=0;i<=GateSteps;i++) {
+            float t=2f*i/GateSteps-1,shape=1-t*t;
+            V p=anchor+along*t, width=across*(GateWidth*shape*open);
+            Band shadow=new(p,width*2,RakeShadow*open);
+            Band glow=new(p-width,width*1.6f,Shine(RakeFire,.87f*open));
+            Band rim=new(p+width*.67f,width*.31f,Shine(Ice,open));
+            if(i>0) { Connect(dark,shadow); Connect(blue,glow); Connect(edge,rim); }
+            dark=shadow;blue=glow;edge=rim;
+        }
+        float flash=1-Ease(ClawStrike.Appear,ClawStrike.Open,strike.Age);
+        stars.Draw(anchor,new V(GateSpan,GateStar)*open,flash,GateAngle*strike.Side);
+        for(int side=-1;side<=1;side+=2)
+            stars.Draw(anchor+along*(.84f*side),new V(GateStar*.44f*open),open,0);
+    }
+
+    // 采已有光学图集横截面的白芯。相邻截面共享顶点，刃口、厚刃腹、背面的薄火可分别收细。
+    void Facets(ReadOnlySpan<Vertex> a,ReadOnlySpan<Vertex> b)
+    {
+        for(int j=1;j<a.Length;j++) {
+            vertices[count++]=a[j-1];vertices[count++]=b[j-1];vertices[count++]=b[j];
+            vertices[count++]=a[j-1];vertices[count++]=b[j];vertices[count++]=a[j];
+        }
+    }
+
+    void Scratch(ClawStrike strike,V view,Finger finger)
+    {
+        var path=strike.Blade(finger);
+        V drift=strike.Hand.Tip(finger)-path.End;
+        float size=finger==Finger.Middle ? 1 : finger==Finger.Near ? InnerNail : OuterNail;
+        float age=strike.HitAge,trim=strike.Trim,face=1-Ease(1,FaceLife,age);
+        float edge=1-Ease(2,EdgeLife,age),power=1-Ease(EdgeLife*.5f,ClawStrike.BladeTicks,age);
+        V uv=new V(Profile.Center.X+.5f,Profile.Center.Y+.5f)*texel;
+        Span<Vertex> rows=stackalloc Vertex[2*8];
+        Band heat=default,brush=default,thread=default;
+        for(int i=0;i<=RakeSteps;i++) {
+            float u=i/(float)RakeSteps,t=trim+(1-trim)*u;
+            V n=V.Normalize(Normal(path.Tangent(t)))*strike.Side;
+            V p=path.Point(t)-view+drift*Ease(.68f,1,t);
+            float tail=Ease(0,TrimFeather,u),tip=1-Ease(.73f,1,t);
+            float taper=Pow(Max(0,4*u*(1-u)),.54f)*(1-BrushBias+BrushBias*u);
+            float width=RakeWidth*size*taper;
+            float hot=power*Ease(0,.08f,u)*(1-Ease(.94f,1,u));
+            float belly=width*face*(.42f+.58f*tail);
+            float lip=width*(.04f+.31f*edge);
+            float gain=hot*(.59f+.41f*tail);
+            V line=p-n*(lip*.54f+belly*.19f);
+            Vertex At(float y,C color) => new(new Vector3(line+n*y,0),color,uv);
+            var row=rows.Slice((i%2)*8,8);
+            row[0]=At(-FeatherWidth,C.Transparent);
+            row[1]=At(0,C.Lerp(BladeAfter,BladeLip,edge)*gain);
+            row[2]=At(lip*.63f,BladeLip*gain);
+            row[3]=At(lip,C.Lerp(BladeAfter,BladeSun,face)*gain);
+            row[4]=At(lip+belly*.38f,BladeSun*(gain*face));
+            row[5]=At(lip+belly*.69f,BladeEmber*(gain*face));
+            row[6]=At(lip+belly*.72f,Shine(BladeFlame,gain*face*.46f));
+            row[7]=At(lip+belly*1.48f+FeatherWidth,C.Transparent);
+            // 一笔宽而淡的拖色，外加两条长短错开的飞白，随刃腹先于白边退出。
+            float split=Sin(PI*Ease(.04f,.87f,u));
+            Band wash=new(p+n*(belly*.12f),n*(width*(.72f+face*1.5f)),Shine(BladeVeil,gain*ArcGain*(.23f+.77f*face)));
+            Band fringe=new(line+n*(lip+belly*(.8f+.19f*split)),n*(width*.17f*split),Shine(RakeGold,face*ScarfGain*split));
+            Band hair=new(line-n*(width*.26f*split),n*(FeatherWidth*split),Shine(StarWhite,hot*edge*tip*split));
+            if(i>0) {
+                Connect(heat,wash);Connect(brush,fringe);Connect(thread,hair);
+                Facets(rows.Slice((1-i%2)*8,8),row);
+            }
+            heat=wash;brush=fringe;thread=hair;
+        }
+    }
+
+    // 不能把整段渐变直接挤到零宽的尖端，退化四边形会沿对角线多出一块三角亮斑。
+    void TaperedSpike(V p,V extent,float width,float power)
+    {
+        V n=V.Normalize(Normal(extent));
+        Band aura=default,face=default,edge=default;
+        for(int i=0;i<=SpikeSections;i++) {
+            float t=i/(float)SpikeSections,fade=power*(1-Ease(.62f,1,t));
+            V q=p+extent*t,w=n*(width*(1-t));
+            Band glow=new(q,w*SpikeAura,Shine(BladeFlame,fade*.76f));
+            Band fire=new(q,w,Shine(BladeSun,fade));
+            Band white=new(q,w*.47f,Shine(Pearl,fade*(1-t)));
+            if(i>0) {Connect(aura,glow);Connect(face,fire);Connect(edge,white);}
+            aura=glow;face=fire;edge=white;
+        }
+    }
+
+    // 命中的斜长芒与刀弧不一起回收。交点留在世界命中坐标，白芯先爆开，外沿稍后退亮。
+    void RakeImpact(ClawStrike strike,V p,CannonStars stars)
+    {
+        float flash=strike.Flash,line=1-Ease(0,SpikeTicks,strike.HitAge);
+        V axis=Dir(SpikeTilt*strike.Side),n=Normal(axis);
+        Glow(p,HitFlare*2.1f,BladeFlame,line*.63f);
+        Glow(p,HitFlare,BladeSpark,flash);
+        V length=axis*(SpikeLength*(.8f+.2f*line));
+        foreach(int side in (ReadOnlySpan<int>)[-1,1]) {
+            TaperedSpike(p,length*side,SpikeWidth*line,line);
+            if(flash>0) TaperedSpike(p,(n*side-axis*OffsetBarb)*(SpikeLength*CrossRatio),SpikeWidth*flash,flash);
+        }
+        stars.Draw(p,new V(HitFlare*2,HitFlare)*line,flash,SpikeTilt*strike.Side);
+    }
+
+    internal void RakeLight(ClawStrike strike,V view,CannonStars stars)
+    {
+        StarRift(strike,view,stars);
+        if(!strike.Slashing) return;
+        Scratch(strike,view,Finger.Far);
+        Scratch(strike,view,Finger.Middle);
+        Scratch(strike,view,Finger.Near);
+        if(strike.HitAge<SpikeTicks) RakeImpact(strike,strike.Target-view,stars);
+    }
+
+    // 碎芒只从命中点飞出，不跟着移动靶或收刀位置漂移。
+    internal void RakeSparks(ClawStrike strike,V view,CannonStars stars)
+    {
+        if(!strike.Sparks) return;
+        float time=strike.HitAge/(float)ClawStrike.SparkLife;
+        for(int i=0;i<Splinters;i++) {
+            int key=strike.Seed+i*37;
+            float t=Sat(time*(1+.54f*Rand(key))),fade=1-t;
+            V dir=Dir(.47f+(Rand(key+1)-.5f)*3.8f);
+            dir.X*=strike.Side;
+            if(i%4==0) dir=-dir;
+            V p=strike.Target-view+dir*(Throw*(.45f+.76f*Rand(key+2))*(1-fade*fade*fade))+V.UnitY*(SparkDrop*t*t);
+            V x=dir*(SplinterLength*(.39f+Rand(key+3))*fade),y=Normal(dir)*(SplinterWidth*fade);
+            Stamp(Haze,p,x,y*3,Shine(BladeFlame,fade));
+            Stamp(Needle,p,x,y*1.8f,Shine(StarWhite,fade));
+            if(i%5==0) stars.Draw(p,new V(SplinterLength*.47f*fade),fade,.31f*t);
+        }
+    }
+}
+
+sealed partial class DracoInk
+{
+    static C ClawShade => new(92,136,244);
+    static float StarReach => 20;
+    static float NailGlint => 14;
+    internal void Claw(Texture2D sheet,ClawStrike strike,V view,CannonStars stars)
+    {
+        float alpha=strike.Opacity;
+        if(alpha<=0) return;
+        var hand=strike.Hand;
+        hand.Draw(batch,sheet,view,C.Lerp(ClawShade,C.White,alpha)*alpha);
+        float spark=alpha*(.35f+.65f*strike.Flash);
+        stars.Draw(hand.Palm-view,new V(StarReach),spark,hand.Side*hand.Roll);
+        foreach(Finger finger in (ReadOnlySpan<Finger>)[Finger.Far,Finger.Middle,Finger.Near]) {
+            V p=hand.Tip(finger)-view;
+            Halo(p,NailGlint,Amber,spark*.48f);
+            stars.Draw(p,new V(NailGlint),spark,hand.Roll);
+        }
+    }
+}

@@ -12,7 +12,7 @@
 
 [棱彩 · 万仞](http://127.0.0.1:53174/#swordCourt) 是战士毕业棱彩的御剑设计稿。直达链接以 2× 开场；4× 跟随角色与锁定点，适合看护手、上下穿刺和终斩错位。[节奏与检查方法](#棱彩--万仞)
 
-「棱彩 · 天龙座」只有一个下拉项。在右侧「演出」切换[飞行](http://127.0.0.1:53174/#draco)、[转向](http://127.0.0.1:53174/#dracoTurn)、[星辰龙炎](http://127.0.0.1:53174/?target=pass#dracoFlame)和[星骸龙炮](http://127.0.0.1:53174/#dracoCannon)。前两段以 4× 看坐骑，后两段以 2× 看战斗。切换演出时重置片段和取景，背景、播放速度和龙炎选过的目标保留。
+「棱彩 · 天龙座」只有一个下拉项。在右侧「演出」切换[飞行](http://127.0.0.1:53174/#draco)、[转向](http://127.0.0.1:53174/#dracoTurn)、[裂空龙爪](http://127.0.0.1:53174/#dracoClaw)、[星辰龙炎](http://127.0.0.1:53174/?target=pass#dracoFlame)和[星骸龙炮](http://127.0.0.1:53174/#dracoCannon)。前两段以 4× 看坐骑，后三段以 2× 看战斗。切换演出时重置片段和取景，背景、播放速度和龙爪、龙炎选过的目标保留。
 
 ## 实时预览
 
@@ -65,6 +65,16 @@ node Tools/RuneEffectPreview/check.cjs
 
 在 KL 根目录运行 `node Tools/RuneEffectPreview/Draco/bake.mjs --check` 比对像素源稿。修图后去掉 `--check` 重建。按上文启动实时预览后，用 `node Tools/RuneEffectPreview/Draco/check.cjs` 检查全程主体取景、倒序跳转、三种背景和原速播放。脚本需要 sharp、Playwright 和 Chrome，可追加本机端口号。对照图与两段 30 帧每秒的 `Draco.webp`、`Turn.webp` 保存到 `.vissandbox/draco/`，只用于离线分享。
 
+## 天龙座 · 裂空龙爪
+
+[猪鲨](http://127.0.0.1:53174/#dracoClaw) · [穿身](http://127.0.0.1:53174/?target=pass#dracoClaw) · [群怪](http://127.0.0.1:53174/?target=group#dracoClaw)。2× 看双向连击，4× 近看指节。按 Shift 加左右键跳到落爪，再退一帧对比蓄势与落点。只在 FNA 预览器中演示，不接游戏伤害或铭牌触发。
+
+![首击抬腕、出刃、收势，原生像素分帧取景](Examples/claw-strike.png)
+
+- [原画](Draco/claw.json)与坐骑共用色板，腕、远指、反爪、中指、近指、掌甲分六层烘焙为 [Claw.png](Draco/Claw.png)，每层 136×120。改图后运行 `node Tools/RuneEffectPreview/Draco/bake.mjs`，同时核对[关节与爪尖](Draco/ClawStrike.cs.txt)的原画格坐标。
+- 第一击 F18 开隙，F30 展指，F39–41 抬腕到位。F42 直接切到落腕，三道刀光和命中长芒同时出现。F43 起沿末端切线再送出 23 像素，手腕减速、指节晚一拍收紧。[刀光](Draco/ClawInk.cs.txt)用两端爪尖限定弧线，白刃、金色刃腹和橙色背光从起点向爪尖收，按本招的收刀动作退场，不在弧中打洞。F58 刀光消失，F61 清场。第二击 F89 反向，F136 检查穿身时命中点是否留在世界原位。
+- [演示靶与取景](Draco/ClawScene.cs.txt)只读当前及此前的位置。启动实时服务后运行 `node Tools/RuneEffectPreview/Draco/check-claw.cjs`，验证首击前后、三刃截面、定向收刀、三种靶的逆序跳转与原速播放。截图在 `.vissandbox/draco/claw/`。
+
 ## 天龙座 · 星辰龙炎
 
 [猪鲨穿身](http://127.0.0.1:53174/?target=pass#dracoFlame)看敌人冲到背后时，龙向原方向喷完最后一口火。[猪鲨](http://127.0.0.1:53174/#dracoFlame)看逆向飞行，[群怪](http://127.0.0.1:53174/?target=group#dracoFlame)看五个高度的扫掠。2× 同看角色和目标，1× 看整片火浪，4× 跟随龙口。每段 10 秒，前半向右，后半向左。
@@ -95,7 +105,7 @@ node Tools/RuneEffectPreview/check.cjs
 
 第 25 帧用 2× 同看本体和龙首。俯视稿沿用[本体](Draco/pixels.json)的后掠金角、鬓边星纹、青蓝鬃鳍和双色龙须，金白眼纹保持连贯，不加黑色瞳孔。角尖至吻端约 42 格，和侧面稿共用 `DracoInk.HeadScale`，每格两像素。龙首直接在世界坐标中旋转绘制，单发、连射与齐射的口径差异不改变龙首大小。
 
-[俯视龙首原画](Draco/cannon.json)与坐骑共用色板，独立烘焙为 [Cannon.png](Draco/Cannon.png)。运行 `node Tools/RuneEffectPreview/Draco/bake.mjs --check` 核对两张图集，去掉 `--check` 重建。[张口动画](Draco/DracoCannon.cs.txt)用 12 张 74×92 的完整原画。前 32 行原画格共用额角和双眼，最后 10 行逐张画吻部、嘴角和受光。运行时按炮龄取整帧，锚点固定在 (37, 61)。龙须根部和束根跟随当帧的嘴角和鼻尖。张口到收口用同一倍率，整头随瞄准旋转、随后坐移动。
+[俯视龙首原画](Draco/cannon.json)与坐骑共用色板，独立烘焙为 [Cannon.png](Draco/Cannon.png)。运行 `node Tools/RuneEffectPreview/Draco/bake.mjs --check` 核对坐骑、龙首和龙爪图集，去掉 `--check` 重建。[张口动画](Draco/DracoCannon.cs.txt)用 12 张 74×92 的完整原画。前 32 行原画格共用额角和双眼，最后 10 行逐张画吻部、嘴角和受光。运行时按炮龄取整帧，锚点固定在 (37, 61)。龙须根部和束根跟随当帧的嘴角和鼻尖。张口到收口用同一倍率，整头随瞄准旋转、随后坐移动。
 
 单发从第 0 帧起算，每帧约 16.67 毫秒。第 27、31、34、37、40、44 帧依次切到原画 1–6，第 48 帧换击发稿 7，第 53 帧换持续稿 8，第 66、69、72 帧用收口稿 9–11，第 76 帧回到原画 0。连射、齐射按各自开火帧平移。修改帧序时同步检查 `Frame`、`TipRow`、`WhiskerRoot` 和 [浏览器回归](Draco/check-cannon.cjs)，用第 38、48 帧相同朝向和位置的金角检查是否误缩放。
 

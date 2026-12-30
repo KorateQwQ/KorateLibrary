@@ -1,0 +1,126 @@
+using static PrismLight;
+
+// 原画坐标按格计。腕节、四指和掌甲各占一格图集；关节和爪尖同时驱动精灵与留痕。
+readonly record struct ClawPose(V Palm,int Side,float Roll,float Curl,float WristAngle)
+{
+    internal enum Part { Wrist, Far, Thumb, Middle, Near, Palm }
+    internal static int TileWidth => 136;
+    internal static int TileHeight => 120;
+    internal static int Layers => (int)Part.Palm+1;
+    internal static float Scale => DracoInk.HeadScale;
+    static float Pitch => 2*Scale;
+    static V Star => new(22.5f,21.5f);
+    static V WristPin => new(26,22);
+    static V Joint(Part part) => part switch {
+        Part.Wrist => new(13,13), Part.Far => new(35,15), Part.Thumb => new(15,23),
+        Part.Middle => new(34,25), Part.Near => new(24,28), Part.Palm => Star,
+        _ => throw new ArgumentOutOfRangeException(nameof(part))
+    };
+    static V Nail(Part part) => part switch {
+        Part.Far => new(57.5f,29.5f), Part.Middle => new(38.5f,57.5f), Part.Near => new(14.5f,55.5f),
+        _ => throw new ArgumentOutOfRangeException(nameof(part))
+    };
+    float Angle(Part part) => Roll+(part switch {
+        Part.Far => .30f*Curl, Part.Thumb => -.59f*Curl, Part.Middle => -.14f+.19f*Curl,
+        Part.Near => .05f-.22f*Curl, Part.Wrist => WristAngle, Part.Palm => 0,
+        _ => throw new ArgumentOutOfRangeException(nameof(part))
+    });
+    V Offset(V cells,float angle)
+    {
+        float c=Cos(angle),s=Sin(angle);
+        return new V(Side*(cells.X*c-cells.Y*s),cells.X*s+cells.Y*c)*Pitch;
+    }
+    V Pin(Part part) => Palm+Offset(Joint(part)-Star,Roll);
+    public V Tip(Part part) => Pin(part)+Offset(Nail(part)-Joint(part),Angle(part));
+    public V Cuff => Pin(Part.Wrist)+Offset(new V(10,9)-WristPin,Angle(Part.Wrist));
+
+    public void Draw(SpriteBatch batch,Texture2D sheet,V view,C tint)
+    {
+        for(int i=0;i<Layers;i++) {
+            Part part=(Part)i;
+            V pivot=(part==Part.Wrist ? WristPin : Joint(part))*2;
+            if(Side<0) pivot.X=TileWidth-pivot.X;
+            batch.Draw(sheet,Pin(part)-view,new Rectangle(i*TileWidth,0,TileWidth,TileHeight),tint,
+                Side*Angle(part),pivot,Scale,Side<0 ? SpriteEffects.FlipHorizontally : SpriteEffects.None,0);
+        }
+    }
+}
+
+// 真正挥过的部分不逐帧播放。用两端的指尖确定各自的弧，中爪在半程穿过命中点。
+readonly record struct ClawBlade(V Start,V End,V Bend)
+{
+    public V Point(float t) => V.Lerp(Start,End,t)-Bend*(4*t*(1-t));
+    public V Tangent(float t) => End-Start+Bend*(8*t-4);
+}
+
+readonly record struct ClawStrike(V Target,int Side,int Seed,int Age)
+{
+    internal static int Appear => 4;
+    internal static int Open => 12;
+    internal static int Contact => 24;
+    internal static int Brace => Contact-3;
+    internal static int ImpactTicks => 5;
+    internal static int BladeTicks => 16;
+    internal static int SparkLife => 19;
+    internal static int Gone => Contact+15;
+    internal static int Life => Math.Max(Gone,Contact+Math.Max(BladeTicks,SparkLife));
+    static float ReadyRoll => -.46f;
+    static float EndRoll => .30f;
+    static float Splay => -.26f;
+    static float Clench => .29f;
+    static V Reach => new(146,68);
+    static V Bow => new(-26,43);
+    static V PullBack => new(37,24);
+    static V Entry => new(-50,-42);
+    static float Carry => 23;
+    static float Settle => 10;
+    static float WristFlex => .17f;
+    static float RollThrough => .11f;
+    static float CloseGrip => .58f;
+    static float CuffLag => .46f;
+    static V InsideBend => new(6,-24);
+    static float TrimEase => .68f;
+    static float LiftTurn => .24f;
+    static float Fold => 1.02f;
+    public bool Visible => Age>=0 && Age<Life;
+    public float Opacity => Ease(Appear,Open,Age)*(1-Ease(Contact+ImpactTicks,Gone,Age));
+    public float Gate => Ease(0,Appear+1,Age)*(1-Ease(Open,Brace,Age));
+    public int HitAge => Age-Contact;
+    public bool Slashing => HitAge>=0 && HitAge<BladeTicks;
+    public bool Sparks => HitAge>=0 && HitAge<SparkLife;
+    public float Flash => HitAge<0 ? 0 : 1-Ease(0,ImpactTicks,HitAge);
+    public float Trim => MathHelper.Lerp(Sat(HitAge/(float)BladeTicks),Ease(0,BladeTicks,HitAge),TrimEase);
+    V Mirror(V p) => new(p.X*Side,p.Y);
+
+    ClawPose Key(V offset,float roll,float curl)
+    {
+        var hand=new ClawPose(V.Zero,Side,roll,curl,-roll*CuffLag);
+        return hand with { Palm=Target+Mirror(offset)-hand.Tip(ClawPose.Part.Middle) };
+    }
+    public ClawPose Raised => Key(Bow-Reach,ReadyRoll,Splay);
+    public ClawPose Landed => Key(Bow+Reach,EndRoll,Clench);
+    public V Portal => Raised.Cuff;
+    public ClawBlade Blade(ClawPose.Part finger) => new(Raised.Tip(finger),Landed.Tip(finger),
+        Mirror(finger==ClawPose.Part.Near ? Bow+InsideBend : Bow));
+    public V Direction => V.Normalize(Mirror(Reach+2*Bow));
+    public ClawPose Hand {
+        get {
+            if(HitAge<0) {
+                var hand=Raised;
+                float arrive=1-Ease(Appear,Open,Age),lift=1-Ease(Open,Brace,Age);
+                return hand with {
+                    Palm=hand.Palm+Mirror(PullBack*lift+Entry*arrive),
+                    Roll=hand.Roll+LiftTurn*lift, Curl=hand.Curl+Fold*arrive
+                };
+            }
+            // 落腕后沿末端切线缓出，手掌先刹住、指节随后扣紧；不把整只爪倒放回星隙。
+            var end=Landed;
+            float remaining=1-Sat(HitAge/Settle),slide=1-remaining*remaining*remaining;
+            float grip=Ease(1,Settle,HitAge);
+            return end with {
+                Palm=end.Palm+Direction*(Carry*slide), Roll=end.Roll+RollThrough*slide,
+                Curl=end.Curl+CloseGrip*grip, WristAngle=end.WristAngle-WristFlex*grip
+            };
+        }
+    }
+}
