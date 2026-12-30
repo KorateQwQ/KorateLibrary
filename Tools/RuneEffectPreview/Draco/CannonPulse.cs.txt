@@ -1,0 +1,104 @@
+using static PrismLight;
+
+// 贯穿和膨胀有各自的速度。光先走完整条射程，随后一轮压力峰由近及远通过，
+// 近处已经回缩时，远处仍在变宽。命中与绘制都取同一位置的截面。
+readonly record struct CannonPulse(int Age,float Size)
+{
+    static float Speed => 568;
+    static float SwellSpeed => 78;
+    static float AccelerationSpan => 1850;
+    static float Lead => 2.6f;
+    static float Rise => 4.1f;
+    static float Fall => 8.2f;
+    static float Pressure => 55;
+    static float Bore => 37;
+    static float InitialFeed => .42f;
+    static float Filament => 2.55f;
+    static float Neck => 172;
+    static float Nose => 180;
+    static float Throat => .14f;
+    static int Release => DracoCannon.FireTicks+2;
+    internal static int End => Release+LightFracture.BeamTicks;
+    public float MaxRadius => Size*(Filament+Bore+Pressure);
+    public float Reach => Min(DracoCannon.Range,(Age+1)*Speed);
+    public LightFracture Fracture(int seed) => LightFracture.Beam(seed,Age-Release);
+
+    static float Peak(float x) => Min(DracoCannon.FireTicks-1,
+        DracoCannon.RecoilPeak-Lead+x/(SwellSpeed*(1+x/AccelerationSpan)));
+    static float Round(float x) => Sqrt(Sat(x)*(2-Sat(x)));
+
+    public float Radius(float x,out float phase,out float swell)
+    {
+        float delay=Peak(x);
+        float t=Age-delay;
+        phase=Math.Clamp(t/(t<0 ? Rise : Min(Fall,Release+1-delay)),-1,1);
+        swell=1-Ease(0,1,Abs(phase));
+        float feed=Ease(-1,DracoCannon.RecoilPeak,Age);
+        float exhaust=1-Ease(delay,Release+1,Age);
+        float baseWidth=Bore*MathHelper.Lerp(InitialFeed,1,feed)*exhaust;
+        float root=Throat+(1-Throat)*Round(x/(Neck*Size));
+        return Size*root*Round((Reach-x)/Nose)*(Filament+baseWidth+Pressure*swell);
+    }
+    public bool Touches(V delta,V axis,float radius)
+    {
+        float x=V.Dot(delta,axis);
+        return x>=0 && x<=Reach+radius &&
+            Abs(delta.X*axis.Y-delta.Y*axis.X)<=radius+Radius(x,out _,out _);
+    }
+}
+
+sealed class CannonBeam(Texture2D flow,Texture2D silk,Effect material)
+{
+    // SpriteBatch 的顶点着色器仍接收 POSITION / COLOR / TEXCOORD。
+    // 颜色通道以浮点数保存截面，避免连续弧光因 8 位的相位量化产生台阶。
+    readonly struct SectionVertex(Vector3 position,Vector4 data,V local) : IVertexType
+    {
+        public readonly Vector3 Position=position;
+        public readonly Vector4 Data=data;
+        public readonly V Local=local;
+        static readonly VertexDeclaration Layout=new(
+            new VertexElement(0,VertexElementFormat.Vector3,VertexElementUsage.Position,0),
+            new VertexElement(12,VertexElementFormat.Vector4,VertexElementUsage.Color,0),
+            new VertexElement(28,VertexElementFormat.Vector2,VertexElementUsage.TextureCoordinate,0));
+        VertexDeclaration IVertexType.VertexDeclaration => Layout;
+    }
+    static float Step => 3;
+    static float Overscan => 1.64f;
+    SectionVertex[] strip=[];
+
+    public void Draw(SpriteBatch batch,DracoCannon c)
+    {
+        if(c.Age<0 || c.Age>=CannonPulse.End) return;
+        var pulse=c.Beam;
+        var fracture=pulse.Fracture(c.Seed);
+        V normal=new(-c.Aim.Y,c.Aim.X), origin=c.Source;
+        int count=(int)Ceiling(pulse.Reach/Step);
+        if(strip.Length<2*(count+1)) strip=new SectionVertex[2*(count+1)];
+        for(int i=0;i<=count;i++) {
+            float x=pulse.Reach*i/count;
+            float cover=fracture.Cover(x);
+            float radius=pulse.Radius(x,out float phase,out float swell)*LightFracture.Width(cover);
+            V at=origin+c.Aim*x;
+            float half=radius*Overscan;
+            // UV 用世界像素，避免变截面处对角插值把彩边扯成锯齿。
+            Vector4 data=new(radius/pulse.MaxRadius,(phase+1)*.5f,swell,cover);
+            strip[2*i]=new(new Vector3(at-normal*half,0),data,new V(x,-half));
+            strip[2*i+1]=new(new Vector3(at+normal*half,0),data,new V(x,half));
+        }
+        batch.Begin(SpriteSortMode.Immediate,BlendState.AlphaBlend,SamplerState.LinearWrap,
+            DepthStencilState.None,RasterizerState.CullNone);
+        material.CurrentTechnique=material.Techniques["Pulse"];
+        material.Parameters["Shot"].SetValue(new Vector3(c.Age,Rand(c.Seed),pulse.MaxRadius));
+        material.CurrentTechnique.Passes[0].Apply();
+        var device=batch.GraphicsDevice;
+        var previous=device.Textures[1];
+        var sampler=device.SamplerStates[1];
+        device.Textures[0]=flow;
+        device.Textures[1]=silk;
+        device.SamplerStates[1]=SamplerState.LinearWrap;
+        device.DrawUserPrimitives(PrimitiveType.TriangleStrip,strip,0,2*count);
+        device.Textures[1]=previous;
+        device.SamplerStates[1]=sampler;
+        batch.End();
+    }
+}

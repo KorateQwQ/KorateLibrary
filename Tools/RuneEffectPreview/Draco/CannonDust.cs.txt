@@ -1,0 +1,70 @@
+// 粒子的时钟只看出生后的游戏帧。跳帧和倒放也按同一个出生序列还原。
+sealed partial class PrismLight
+{
+    static int FirstMote => DracoCannon.FlashPeak+5;
+    static int MoteInterval => 3;
+    static int MoteLife => 14;
+    static int LastMote => DracoCannon.Summon-MoteLife;
+    static float MoteRange => 110;
+    static float MoteLength => 24;
+    static float MoteWidth => 1.4f;
+    static float MoteFeather => 2.6f;
+    static float MoteGlow => 10;
+    static float GlowGain => .33f;
+    static float FeatherGain => .56f;
+    static float WhiteGain => .52f;
+    static float TurnStep => 2.4f;
+    static int HitCount => 11;
+    static float HitRadius => 122;
+    static float HitLength => 22;
+    static float HitWidth => 2.3f;
+    static C DustEdge => new(72,117,245);
+    static C DustGold => new(255,175,74);
+
+    // Profile 只有横截面渐变，首尾和中间保持等宽。白芯、彩光与柔晕均只加光。
+    void GatherLine(V at,V axis,float alpha,bool warm)
+    {
+        V half=axis*(MoteLength*.5f);
+        V a=at-half,b=at+half;
+        C color=warm?DustGold:Blue;
+        Stamp(Haze,at,half*2,Normal(axis)*MoteGlow,Shine(color,GlowGain*alpha));
+        Ray(a,b,MoteFeather,Shine(color,FeatherGain*alpha));
+        Ray(a,b,MoteWidth,Shine(warm?StarWhite:Ice,alpha));
+        Ray(a,b,MoteWidth,Shine(Pearl,WhiteGain*alpha));
+    }
+
+    internal void GatherDust(DracoCannon c)
+    {
+        if(c.Birth<=FirstMote || c.Birth>=LastMote+MoteLife) return;
+        V origin=c.Ignition;
+        for(int birth=FirstMote,i=0;birth<=LastMote;birth+=MoteInterval,i++) {
+            int age=c.Birth-birth;
+            if(age<=0 || age>=MoteLife) continue;
+            float t=age/(float)MoteLife;
+            V dir=Dir(c.Seed+i*TurnStep);
+            float distance=MoteRange*(.84f+.28f*Rand(c.Seed+i*23));
+            float alpha=Ease(0,.21f,t)*(1-Ease(.69f,1,t));
+            V at=origin+dir*(distance*(1-t))+(c.Core-origin)*(t*t);
+            GatherLine(at,dir,alpha,i%3==0);
+        }
+    }
+
+    internal void CannonHit(V point,DracoCannon c,CannonStars stars)
+    {
+        float t=c.Age/(float)DracoInk.SparkLife;
+        float fade=1-t,power=fade*fade;
+        Glow(point,56,Iris,power*.32f);
+        float turn=BurstAngle(c.Age);
+        stars.Draw(point,new V(31*fade),power,turn);
+        for(int i=0;i<HitCount;i++) {
+            int id=c.Seed+i*37;
+            V dir=Dir(i*TurnStep+c.Seed+Rand(id)*.7f);
+            V p=point+dir*((.43f+Rand(id+1))*HitRadius*(1-power))-V.UnitY*(t*t*37);
+            V along=dir*(HitLength*(.6f+Rand(id+2))*fade);
+            V across=Normal(dir)*HitWidth;
+            Stamp(Haze,p,along,across*2.6f,Shine(i%3==0?DustGold:DustEdge,.63f*fade));
+            Stamp(Haze,p,along,across,Shine(Pearl,fade));
+            if(i%4==0) stars.Draw(p,new V(10*fade),fade,turn);
+        }
+    }
+}
