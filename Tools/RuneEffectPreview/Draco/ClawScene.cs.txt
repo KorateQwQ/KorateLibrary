@@ -36,7 +36,7 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
     public static int Height => Stage.Height*2;
     public static int Length => Half*2;
     // 出屏版作为裂空龙爪的默认演示。其他三种仍可从「敌人」中切回。
-    public static string[] Modes => ["outward","fishron","pass","group"];
+    public static string[] Modes => ["outward"];
     public string Id => mode;
     bool Outward => Id=="outward";
     static float OutwardPitch => MathHelper.Pi;
@@ -209,7 +209,7 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
             }
             var front=sweep.Sample(nail,(1+ClawSweep.Contact)*.5f);
             if(!(first.Z<bend.Z && bend.Z<hit.Z && hit.Z<front.Z && front.Z<last.Z && front.Point.Y>previousY))
-                throw new InvalidDataException($"裂空龙爪 {Id} 第 {tick} 帧 {finger} 的入屏方向或刃序异常");
+                throw new InvalidDataException($"裂空龙爪 {Id} 第 {tick} 帧 {finger} 的深度方向或刃序异常");
             previousY=front.Point.Y;
             if(V.Distance(first.Point,ready.Tip(finger))>.01f || finger==ClawPose.Part.Middle && V.Distance(last.Point,claw.Landed.CutPoint(finger))>.01f ||
                 finger==ClawPose.Part.Middle && V.Distance(hit.Point,claw.Target)>.01f ||

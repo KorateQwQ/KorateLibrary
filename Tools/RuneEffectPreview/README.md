@@ -67,7 +67,7 @@ node Tools/RuneEffectPreview/check.cjs
 
 ## 天龙座 · 裂空龙爪
 
-[出屏版（默认）](http://127.0.0.1:53174/#dracoClaw) · [入屏版](http://127.0.0.1:53174/?target=fishron#dracoClaw) · [穿身](http://127.0.0.1:53174/?target=pass#dracoClaw) · [群怪](http://127.0.0.1:53174/?target=group#dracoClaw)。2× 看双向连击，4× 近看指节。按 Shift 加左右键跳到落爪，再退一帧对比蓄势与落点。只在 FNA 预览器中演示，不接游戏伤害或铭牌触发。
+[出屏版](http://127.0.0.1:53174/#dracoClaw)。裂空龙爪预览只保留这一种定稿动作。2× 看双向连击，4× 近看指节。按 Shift 加左右键跳到落爪，再退一帧对比蓄势与落点。只在 FNA 预览器中演示，不接游戏伤害或铭牌触发。
 
 出屏版主体已确认。后续细调和点缀以[当前收势](Draco/Reference/Claw/upstroke.webp)为准，保留三道爪痕的弧度、掌背角度和向斜上方收势的动作。
 
@@ -78,7 +78,7 @@ node Tools/RuneEffectPreview/check.cjs
 - [起手](Draco/claw.json)时爪尖迎向镜头，[收势](Draco/claw-palm.json)时掌背在前，爪尖朝上伸向屏幕深处。[Claw.png](Draco/Claw.png) 上下各一张姿势，每格 136×120。前六列为腕、远指、反爪、中指、近指和掌，指名按起手时的远近固定。下排后三列依次为远指、中指和近指的金爪。近指的金爪只从指节侧边露出一小截，拇指只画藏在掌后的蓝色指节。改图后运行 `node Tools/RuneEffectPreview/Draco/bake.mjs`，核对[指节、爪根和爪尖](Draco/ClawStrike.cs.txt)的原画格坐标。
 - 第一击 F18 开隙，F30 展指，F39–41 抬腕到位。F42 翻腕，三爪往屏幕内抓。[ClawSweep](Draco/ClawStrike.cs.txt) 从上一帧的爪尖出发，从下方绕过外侧弯道，在 `Contact` 穿过命中平面，中爪穿过靶心。F43 起手腕沿上弧继续前送，指节扣紧，爪尖星芒随 `Tip` 移动。已划过的轨迹固定在世界中。
 - [刀光](Draco/ClawInk.cs.txt)先铺刃间透光的橙色拖影，再画三道金刃和白色亮边。F42 弯道亮起，细尾从起手端收短，F45 宽刃掠过手背，F49 露出掌甲，F58 刀光消失，F61 清场。`RakeWidth` 控制刃宽，`UpperExit` 和 `LowerExit` 控制两侧爪痕的末端位置。
-- 入屏版 F89 看最下面一道爪痕的左缘。旧版弯点两侧的控制柄都竖直，但入弯过急、出弯近乎笔直，白边像被削平。现在用 `TurnRadius` 反求两侧柄长，保证投影后的曲率衔接，再沿投影切线的法向铺刃。启动时检查三爪弯点两侧的半径。实时页在 F42、F89 量外刃白边，中间一行应比上下各隔 24 像素的两行都向外凸出 3–9 像素。
+- F89 看最下面一道爪痕的左缘。旧版弯点两侧的控制柄都竖直，但入弯过急、出弯近乎笔直，白边像被削平。现在用 `TurnRadius` 反求两侧柄长，保证投影后的曲率衔接，再沿投影切线的法向铺刃。启动时检查三爪弯点两侧的半径。实时页在 F42、F89 量外刃白边，中间一行应比上下各隔 24 像素的两行都向外凸出 3–9 像素。
 - 出屏版的起手和三道刃绕命中点的水平轴转 180°。翻腕后只投影掌心，手掌保持原尺寸。用 `OutwardRoll` 调掌背倾角，`OutwardOffset` 调掌心相对位置。刃尖到位后，`OutwardHandle` 和 `OutwardFinish` 控制掌心向外上挑的二次曲线。F43 看掌背角度，F49、F96 看左右两击的掌甲宽度和上指位置。[第一击慢放](Draco/Reference/Claw/upstroke.webp)
 - F42、F89 看上方细尾，`OutwardSlope` 只调第一根控制柄的高度。实时回归在距靶心水平 0、65、109 像素处量白边，弧顶要高过两侧并向爪尖回落。[F89 修正前后](Examples/claw-outward.png)
 - [演示靶与取景](Draco/ClawScene.cs.txt)只读当前及此前的位置。F89 看反向翻腕，F136 看穿身时命中点是否留在世界原位，F277 看龙首与落爪的间距。启动时检查四种演示共 48 次落爪的手腕朝向、指尖深度、三道刃的顺序、锁点与收势。`node Tools/RuneEffectPreview/Draco/bake.mjs --check` 校验图集和收势指甲。`node Tools/RuneEffectPreview/Draco/check-claw.cjs` 在 F42、F89 数远端细痕，在 F45、F92 量掌前刃宽，在 F49、F96 查三道回扫，另查清场、逆序跳转与原速播放。截图在 `.vissandbox/draco/claw/`。
