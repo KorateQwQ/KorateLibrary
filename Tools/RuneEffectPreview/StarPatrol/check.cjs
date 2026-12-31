@@ -19,6 +19,7 @@ fs.mkdirSync(out,{recursive:true});
    ['prismCrown','群怪',[0,123,266,313,320,329,369,525,564,605,770,842,1154]],['swordCourt',null,[197,210,225,300,390]]]){
   await p.goto('http://127.0.0.1:53174/?target=fishron&test='+id+'#'+id);await wait(0);
   if(alt) assert.equal(await p.evaluate(()=>enemy.id),'fishron');
+  assert.equal(await p.evaluate(()=>zoom),1);
   await p.evaluate(()=>setView(2));await wait(0);
   if(id==='starPatrol' && !process.argv.includes('--frames')){
    const stats=await p.evaluate(async()=>{

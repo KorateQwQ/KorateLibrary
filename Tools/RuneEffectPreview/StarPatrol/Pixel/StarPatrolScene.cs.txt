@@ -41,7 +41,7 @@ sealed class StarPatrolScene(Scene scene, KL.Drawing.DrawSystem bloom, PatrolRig
         211, 214, 226, 244, 271, 302, 330, 384, 410, 436, 442, 445, 460, 468, 469, 488, 510, 522, 552, 583, 600, 606, 607, 639, 659];
     public object Catalog => new
     {
-        id = "starPatrol", title = "巡星", group = "棱彩", icon = "棱彩铭牌", targets = true, initialZoom = 2,
+        id = "starPatrol", title = "巡星", group = "棱彩", icon = "棱彩铭牌", targets = true,
         enemies = new object[] {
             new { id="fishron", name="猪鲨", dashCooldown=PatrolMotion.Cooldown, demoDashes=PatrolRoute.DemoDashes,
                 scroll=Enumerable.Range(0,Length).Select(Scroll),track=Enumerable.Range(0,Length).Select(Track) },

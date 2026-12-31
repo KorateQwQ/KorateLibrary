@@ -18,7 +18,7 @@ mkdirSync(dir,{recursive:true});
     `dracoClaw/${id}/${t}`);
   await wait('fishron',0);
   assert.deepEqual(await page.evaluate(()=>[zoom,end(),activeMarks()]),
-    [2,600,[42,89,136,183,230,277,342,389,436,483,530,577]]);
+    [1,600,[42,89,136,183,230,277,342,389,436,483,530,577]]);
   await page.keyboard.press('Shift+ArrowRight');
   await wait('fishron',42);
   async function seekFrame(id,t,z,bg){

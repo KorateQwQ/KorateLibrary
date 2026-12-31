@@ -132,10 +132,7 @@ function selectAct(item, targetId = enemy?.id) {
   $('dash').hidden = true;
   effect = item;
   const acts = catalog.effects[$('effect').selectedIndex].acts;
-  if (acts) {
-    press('acts',acts.indexOf(item));
-    zoom = item.initialZoom ?? 1;
-  }
+  if (acts) press('acts',acts.indexOf(item));
   canvas.style.imageRendering = effect.smooth ? 'auto' : '';
   $('enemies').hidden = !effect.targets;
   if (effect.targets) {
@@ -423,11 +420,9 @@ function configure() {
   const params = new URLSearchParams(location.search);
   reset(Math.max(0,selected),params.get('target') ?? undefined,id);
   if (legacyFan && selected>=0) selectShot(effect.shots.find(s=>s.name==='折射'));
-  // 片段直达先看完整取景；一般演出链接保留各自的初始镜头。
   const requestedShot = params.get('shot');
   const clip = selected>=0 && effect.shots?.find(s=>s.name===requestedShot);
-  if (clip) { zoom = 1; selectShot(clip); }
-  else if (effect.initialZoom) setView(effect.initialZoom);
+  if (clip) selectShot(clip);
   if (live) live.connect();
   requestAnimationFrame(animate);
 }

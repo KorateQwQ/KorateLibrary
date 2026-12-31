@@ -103,7 +103,7 @@ async function player(id) {
   await page.goto(url+'/#'+id);
   const wait=t=>page.waitForFunction(([id,t])=>typeof previousFrame!=='undefined' && previousFrame===id+'/idle/'+t,[id,t]);
   await wait(0);
-  assert.equal(await page.evaluate(()=>zoom),4);
+  assert.equal(await page.evaluate(()=>zoom),1);
   for (const [t,z,bg] of [[12,1,'深色'],[122,4,'浅色'],[242,4,'腐化']]) {
     await page.evaluate(([t,z,bg])=>{setView(z); setBackground(bg); seek(t);},[t,z,bg]);
     await wait(t);

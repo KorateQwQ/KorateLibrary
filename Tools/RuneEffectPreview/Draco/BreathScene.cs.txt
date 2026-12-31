@@ -265,7 +265,7 @@ sealed class BreathScene(SpriteBatch batch, Stage stage, KL.Drawing.DrawSystem b
     };
     public static object Catalog(BreathScene[] scenes) => new {
         id="dracoFlame",name="星辰龙炎",targets=true,
-        width=Width,height=Height,length=Length,columns=1,additive=true,initialZoom=2,
+        width=Width,height=Height,length=Length,columns=1,additive=true,
         enemies=scenes.Select(scene=>scene.Option),
         shots=new[]{new {name="引星",start=0,end=Ignite},new {name="喷吐",start=Ignite,end=Stop},
             new {name="收势",start=Stop,end=Half},new {name="向右扫掠",start=0,end=Half},new {name="向左扫掠",start=Half,end=Length}}

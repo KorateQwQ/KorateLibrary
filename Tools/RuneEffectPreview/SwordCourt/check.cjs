@@ -77,7 +77,7 @@ async function checkEdges(origin,{width,height,length,id,shots,courtDrop,courtPl
   console.log('首帧',Math.round(performance.now()-start),'ms');
   assert.deepEqual(sent,['swordCourt/idle/0']);
   assert.equal(await page.locator('#title').innerText(),'万仞');
-  assert.equal(await page.evaluate(()=>zoom),2);
+  assert.equal(await page.evaluate(()=>zoom),1);
   await page.evaluate(bg=>{setView(1); setBackground(bg);},background);
   await wait(0);
   async function image(t) {

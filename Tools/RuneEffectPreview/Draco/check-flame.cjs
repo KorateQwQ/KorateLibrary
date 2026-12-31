@@ -16,7 +16,7 @@ fs.mkdirSync(out,{recursive:true});
   const wait=(name,t)=>page.waitForFunction(([name,t])=>typeof previousFrame!=='undefined'&&
     previousFrame==='dracoFlame/'+name+'/'+t,[name,t]);
   await wait('pass',0);
-  assert.equal(await page.evaluate(()=>zoom),2);
+  assert.equal(await page.evaluate(()=>zoom),1);
   const draw=async (t,z,bg,name)=>{
     await page.evaluate(([t,z,bg,name])=>{
       if(enemy.id!==name) selectEnemy(effect.enemies.find(e=>e.id===name));

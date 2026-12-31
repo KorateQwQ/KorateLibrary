@@ -20,7 +20,7 @@ sealed partial class DracoFlight(Stage stage, KL.Drawing.DrawSystem bloom, Draco
     public static int[] Samples => [0,40,80,100,117,130,153,180,195,213,239,268,285,305,320,359];
     public static object Catalog => new {
         id="draco",name="飞行",targets=false,
-        width=Stage.Width,height=Stage.Height,length=Length,additive=true,initialZoom=4,backdrop=1,
+        width=Stage.Width,height=Stage.Height,length=Length,additive=true,backdrop=1,
         shots=new[]{new {name="悬停",start=0,end=Depart},new {name="加速",start=Depart,end=Coast},
             new {name="横飞",start=Coast,end=Brake},new {name="减速",start=Brake,end=Return}}
     };

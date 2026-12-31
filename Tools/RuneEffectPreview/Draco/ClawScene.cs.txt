@@ -258,7 +258,7 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
     public static int[] Samples => [0,18,23,28,32,37,39,41,42,43,45,47,51,53,55,58,62,80,89,128,136,154,185,279,333,342,599];
     public static object Catalog(ClawScene[] scenes) => new {
         id="dracoClaw",name="裂空龙爪",targets=true,width=Width,height=Height,length=Length,columns=1,
-        additive=true,initialZoom=2,backdrop=1,enemies=scenes.Select(s=>s.Option),markName="落爪",
+        additive=true,backdrop=1,enemies=scenes.Select(s=>s.Option),markName="落爪",
         marks=Enumerable.Range(0,Count*2).Select(i=>Birth(i)+ClawStrike.Contact),
         shots=new[]{new {name="单侧连落",start=0,end=Half},new {name="反向连落",start=Half,end=Length}}
     };
