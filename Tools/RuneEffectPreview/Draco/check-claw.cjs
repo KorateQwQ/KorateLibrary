@@ -90,7 +90,43 @@ mkdirSync(dir,{recursive:true});
     assert(clear.head===0 && clear.bend===0 && !clear.outward.length && !clear.returning.length && !clear.hand.length,
       '收刀后仍有热刃残留');
   }
-  for(const id of ['fishron','pass','group']) {
+  // 出屏版上缘跨过弧顶后应向爪尖回落。避开靶心向上的斜长芒，三处各看 5 列。
+  for(const [t,side] of [[42,1],[89,-1]]) {
+    await seekFrame('outward',t,1,'腐化');
+    const arc=await page.evaluate(side=>{
+      const {data,width}=ctx.getImageData(480,256,960,512);
+      const origin=side>0 ? 194 : 226;
+      return [0,65,109].map(dx=>{
+        for(let dy=170;dy>=90;dy--) for(let offset=-2;offset<=2;offset++) {
+          const i=((origin-dy)*width+602-(dx+offset)*side)*4;
+          if(data[i]>161 && data[i+1]>115 && data[i]>data[i+2]+14) return dy;
+        }
+        return null;
+      });
+    },side);
+    console.log('F'+t+' 出屏上缘',arc);
+    const [start,crest,tip]=arc;
+    assert(arc.every(Number.isFinite) && crest-start>=6 && crest-tip>=3,
+      '出屏爪痕上缘过平，或细尾未回落');
+    await seekFrame('outward',t+7,1,'深色');
+    const hand=await page.evaluate(side=>{
+      // 从上往下量蓝色掌甲，避开下方的龙身。翻腕后最上方应是靠靶心的腕甲尖。
+      const {data,width}=ctx.getImageData(480,256,1120,512);
+      const origin=side>0 ? 194 : 226;
+      let left=Infinity,right=-Infinity,top=Infinity,sum=0,count=0;
+      for(let dy=-180;dy<0;dy++) for(let dx=230;dx<=500;dx++) {
+        const i=((origin+dy)*width+602-dx*side)*4,r=data[i],g=data[i+1],b=data[i+2];
+        if(b<=105 || b<=r+40 || b<=g+10) continue;
+        left=Math.min(left,dx);right=Math.max(right,dx);top=Math.min(top,dy);
+        if(dy<top+20) {sum+=dx;count++;}
+      }
+      return {span:right-left+1,cuff:sum/count-left};
+    },side);
+    console.log('F'+(t+7)+' 出屏收势',hand);
+    assert(hand.span>=115 && hand.span<=145,'出屏收势手掌尺寸异常');
+    assert(hand.cuff<hand.span*.35,'出屏收势手掌上下颠倒');
+  }
+  for(const id of ['fishron','pass','group','outward']) {
     const samples=[[41,2,'深色'],[42,2,'深色'],[43,2,'腐化'],[48,4,'浅色'],[51,4,'深色'],
       [88,4,'深色'],[89,4,'深色'],[135,2,'腐化'],[136,2,'腐化'],[183,1,'深色'],[342,2,'浅色'],[577,2,'深色']];
     const images=new Map();

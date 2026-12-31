@@ -35,8 +35,11 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
     public static int Width => Stage.Width*2;
     public static int Height => Stage.Height*2;
     public static int Length => Half*2;
-    public static string[] Modes => ["fishron","pass","group"];
+    public static string[] Modes => ["fishron","pass","group","outward"];
     public string Id => mode;
+    bool Outward => Id=="outward";
+    static float OutwardPitch => MathHelper.Pi;
+    static float PalmFocus => .48f;
     bool Group => Id=="group";
     bool Pass => Id=="pass";
     int Targets => Group ? 5 : 1;
@@ -74,7 +77,8 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
     {
         int birth=Birth(i),at=Math.Min(t,birth+ClawStrike.Contact);
         int aim=Aim(i),origin=Math.Min(t,birth+ClawStrike.Contact-1);
-        return new(Target(origin,aim),Target(at,aim),i%2==0 ? 1 : -1,31*birth+17*i,t-birth);
+        Matrix rotation=Outward ? Matrix.CreateRotationX(OutwardPitch) : Matrix.Identity;
+        return new(Target(origin,aim),Target(at,aim),i%2==0 ? 1 : -1,31*birth+17*i,t-birth,rotation);
     }
     ClawStrike Sample(int t) => Sample(t,Index(t));
     // 特写需要在开隙前就开始让出上方空间。只预读排程，不读下一帧的靶位。
@@ -97,14 +101,24 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
     }
     float[] Track(int t)
     {
+        if(Outward) return OutwardTrack(t,true);
         var claw=Sample(t,Focus(t));
         float pan=Ease(-ClosePan,ClosePan-1,claw.HitAge);
         V offset=V.Lerp(CloseLead,CloseFall,pan)*new V(claw.Side,1);
         V p=V.Lerp(Target(t,0),claw.Target+offset,Follow(claw.Age))-Camera(t)+StageCenter;
         return [p.X,p.Y];
     }
+    float[] OutwardTrack(int t,bool close)
+    {
+        var claw=Sample(t,Focus(t));
+        // 出屏后掌面在三帧内前送数百像素。中景固定看命中点，只有特写跟手。
+        V focus=close ? V.Lerp(claw.Target,claw.PalmCenter,PalmFocus) : claw.Target;
+        V p=V.Lerp(close ? Target(t,0) : Camera(t),focus,Follow(claw.Age))-Camera(t)+StageCenter;
+        return [p.X,p.Y];
+    }
     float[] Scroll(int t) { V p=Camera(t);return [p.X,p.Y-204,1,1]; }
-    object Option => new { id=Id,name=Pass ? "猪鲨穿身" : Group ? "群怪" : "猪鲨",
+    object Option => new { id=Id,name=Pass ? "猪鲨穿身" : Group ? "群怪" : Outward ? "猪鲨 · 出屏" : "猪鲨",
+        midTrack=Outward ? Enumerable.Range(0,Length).Select(t=>OutwardTrack(t,false)) : null,
         track=Enumerable.Range(0,Length).Select(Track),scroll=Enumerable.Range(0,Length).Select(Scroll) };
 
     void Enemy(int t,int i,V view,ClawStrike claw)
@@ -120,6 +134,18 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
             Group ? SpriteEffects.None : FishronPursuit.Flip(face),0);
     }
 
+    void DrawHand(ClawStrike claw,V view)
+    {
+        if(!Outward || claw.HitAge>=0) { ink.Claw(sheet,claw,view,stars); return; }
+        batch.End();
+        batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearWrap,
+            DepthStencilState.None,RasterizerState.CullNone,null,claw.RaisedProjection(view));
+        ink.Claw(sheet,claw,view,stars);
+        batch.End();
+        batch.Begin(SpriteSortMode.Deferred,BlendState.AlphaBlend,SamplerState.LinearWrap,
+            DepthStencilState.None,RasterizerState.CullNone);
+    }
+
     public void Draw(int t)
     {
         var claw=Sample(t);
@@ -128,8 +154,8 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
         pose.Set(Pilot(t)-view,t,Pilot(t)-Pilot(t-1),Phase(t)<Turn ? Side(t) : -Side(t),turning);
         for(int i=0;i<Targets;i++) Enemy(t,i,view,claw);
         ink.Body(pose);
-        // 翻腕后手已扣向远景，近景的三道爪光应从掌背前扫过。
-        if(claw.Visible && claw.Slashing) ink.Claw(sheet,claw,view,stars);
+        // 两个方向的三道爪光都从掌背前扫过。
+        if(claw.Visible && claw.Slashing) DrawHand(claw,view);
         RequestBloom("Draco.Claw",DrawTargetLayer.Projectiles,DrawTiming.After,()=> {
             batch.End();
             ink.BeginLights(pose);
@@ -139,7 +165,7 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
         });
         bloom.Flush(Gain,Levels);
         if(claw.Visible) {
-            if(!claw.Slashing) ink.Claw(sheet,claw,view,stars);
+            if(!claw.Slashing) DrawHand(claw,view);
             if(claw.Sparks) {
                 light.RakeSparks(claw,view,stars);
                 batch.End();

@@ -107,11 +107,12 @@ sealed partial class PrismLight
         for(int i=0;i<=RakeSteps;i++) {
             float t=MathHelper.Lerp(first,stop,i/(float)RakeSteps);
             float alpha=life*VeilGain*Ease(first,first+FadeIn,t)*(1-Ease(stop-Pinch,stop,t));
-            Vertex At(V p,float gain) => new(new Vector3(p-view,0),BladeVeil*(alpha*gain),uv);
+            Vertex At((V Point,float Scale,float Z,V Tangent) q,float gain) =>
+                new(new Vector3(strike.Project(q.Point,q.Z)-view,0),BladeVeil*(alpha*gain),uv);
             var row=rows.Slice(i%2*3,3);
-            row[0]=At(sweep.Sample(a,t).Point,.67f);
-            row[1]=At(sweep.Sample(b,t).Point,1);
-            row[2]=At(sweep.Sample(c,t).Point,.76f);
+            row[0]=At(sweep.Sample(a,t),.67f);
+            row[1]=At(sweep.Sample(b,t),1);
+            row[2]=At(sweep.Sample(c,t),.76f);
             if(i>0) Facets(rows.Slice((1-i%2)*3,3),row);
         }
     }
@@ -127,6 +128,7 @@ sealed partial class PrismLight
         float step=(stop-trim)/RakeSteps;
         V uv=new V(Profile.Center.X+.5f,Profile.Center.Y+.5f)*texel;
         Span<Vertex> rows=stackalloc Vertex[2*9];
+        bool rotate=strike.Rotation!=Matrix.Identity;
         Band heat=default,brush=default;
         for(int i=0;i<=RakeSteps;i++) {
             float t=trim+i*step;
@@ -150,7 +152,13 @@ sealed partial class PrismLight
             float belly=width*body;
             float inset=lip*.54f+belly*.38f;
             V line=p-n*inset;
-            Vertex At(float y,C color) => new(new Vector3(line+n*y,0),color,uv);
+            // 同一截面的亮边、刃腹和背光使用相同的深度。
+            V RotatePoint(V q) => rotate ? strike.Project(q+view,sample.Z)-view : q;
+            Band Turn(Band band) {
+                V a=RotatePoint(band.Point-band.Width),b=RotatePoint(band.Point+band.Width);
+                return new Band((a+b)*.5f,(b-a)*.5f,band.Tint);
+            }
+            Vertex At(float y,C color) => new(new Vector3(RotatePoint(line+n*y),0),color,uv);
             var row=rows.Slice((i%2)*9,9);
             row[0]=At(-FeatherWidth,C.Transparent);
             row[1]=At(0,BladeLip*gain);
@@ -164,6 +172,7 @@ sealed partial class PrismLight
             Band wash=new(p+n*(belly*.18f),n*(width*(.68f+.60f*body)),Shine(BladeFlame,gain*ArcGain*(.36f+.64f*body)));
             float split=Sin(PI*Ease(ClawSweep.Contact,stop,t));
             Band fringe=new(line+n*(lip+belly*(.8f+.25f*split)),n*(width*.17f*split),Shine(RakeGold,body*split*gain));
+            if(rotate) { wash=Turn(wash);fringe=Turn(fringe); }
             if(i>0) {
                 Connect(heat,wash);Connect(brush,fringe);
                 Facets(rows.Slice((1-i%2)*9,9),row);

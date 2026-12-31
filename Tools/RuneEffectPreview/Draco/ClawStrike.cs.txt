@@ -109,10 +109,12 @@ readonly struct ClawSweep
         Vector3 Rise,Vector3 Approach,Vector3 Hit,Vector3 Lift,Vector3 Crest,Vector3 End);
     internal static float TurnAt => .29f;
     internal static float Contact => .52f;
-    static float Lens => 920;
+    internal static float Lens => 920;
     static float Depth => 210;
+    internal static float RaisedDepth => -Depth;
     static float SwingDepth => -135;
     static float TailSlope => .16f;
+    static float OutwardSlope => .41f;
     static float LeadFraction => .52f;
     internal static float TurnRadius => 56;
     static float ApproachFraction => .60f;
@@ -132,10 +134,12 @@ readonly struct ClawSweep
     static V UpperFall => new(175,-43);
     static V MidFall => new(155,-16);
     static V LowerFall => new(170,16);
+    readonly float outward;
     readonly ClawPose raised,landed;
     readonly V target;
-    public ClawSweep(ClawPose raised,ClawPose landed,V target)
+    public ClawSweep(ClawPose raised,ClawPose landed,V target,float outward)
     {
+        this.outward=outward;
         this.raised=raised;
         this.landed=landed;
         this.target=target;
@@ -157,10 +161,12 @@ readonly struct ClawSweep
         V tail=Mirror(raised.Tip(part)-target),end=Mirror(landed.CutPoint(part)-target);
         end+=part==ClawPose.Part.Near ? LowerExit : part==ClawPose.Part.Far ? UpperExit : V.Zero;
         V lead=tail-new V(LeadFraction,TailSlope)*(tail-bend);
+        // 出屏时让细尾先越过弧顶再入弯。只改第一根柄的纵坐标，爪尖和弯点曲率都不动。
+        lead.Y=MathHelper.Lerp(lead.Y,tail.Y+OutwardSlope*(tail.X-lead.X),outward);
         V approach=hit-(lift-hit)*(ApproachFraction*(hit.X-bend.X)/(lift.X-hit.X));
-        V lower=bend+V.UnitY*Handle(lead.X-bend.X,-Depth);
+        V lower=bend+V.UnitY*Handle(lead.X-bend.X,RaisedDepth);
         V rise=bend-V.UnitY*Handle(approach.X-bend.X,0);
-        return new(At(tail,-Depth),At(lead,-Depth),At(lower,SwingDepth),At(bend,SwingDepth),
+        return new(At(tail,RaisedDepth),At(lead,RaisedDepth),At(lower,SwingDepth),At(bend,SwingDepth),
             At(rise,SwingDepth),At(approach,0),At(hit,0),
             At(lift,Depth*ArchDepth),At(fall,Depth*FallDepth),At(end,Depth));
     }
@@ -183,7 +189,7 @@ readonly struct ClawSweep
     }
 }
 
-readonly record struct ClawStrike(V Origin,V Target,int Side,int Seed,int Age)
+readonly record struct ClawStrike(V Origin,V Target,int Side,int Seed,int Age,Matrix Rotation)
 {
     internal static int Appear => 4;
     internal static int Open => 12;
@@ -237,8 +243,25 @@ readonly record struct ClawStrike(V Origin,V Target,int Side,int Seed,int Age)
     }
     public ClawPose Raised => Key(Windup,false,ReadyRoll,Splay);
     public ClawPose Landed => Key(Hook,true,EndRoll,0);
-    public V Portal => Raised.Cuff;
-    public ClawSweep Sweep => new(Raised,Landed,Target);
+    public V Portal => Project(Raised.Cuff,ClawSweep.RaisedDepth);
+    public V PalmCenter => HitAge<0 ? Project(Hand.Palm,ClawSweep.RaisedDepth) : Hand.Palm;
+    // 将原取景中的点还原到对应深度，在命中点周围旋转，再投回同一镜头。
+    public V Project(V point,float depth) {
+        if(Rotation==Matrix.Identity) return point;
+        float lens=ClawSweep.Lens;
+        var p=Vector3.Transform(new Vector3((point-Target)*(1+depth/lens),depth),Rotation);
+        return Target+new V(p.X,p.Y)*(lens/(lens+p.Z));
+    }
+    public Matrix RaisedProjection(V view) {
+        float z=ClawSweep.RaisedDepth,lens=ClawSweep.Lens;
+        var pivot=new Vector3(Target-view,0);
+        // 起手与细尾一起旋转，三枚指尖仍要对齐留痕起点。
+        Matrix project=Matrix.Identity;
+        project.M33=0;project.M34=1/lens;
+        return Matrix.CreateTranslation(-pivot)*Matrix.CreateScale(1+z/lens)*
+            Matrix.CreateTranslation(0,0,z)*Rotation*project*Matrix.CreateTranslation(pivot);
+    }
+    public ClawSweep Sweep => new(Raised,Landed,Target,(1-Rotation.M33)*.5f);
     public V Direction => V.Normalize(Mirror(Hook));
     public ClawPose Hand {
         get {
@@ -254,11 +277,13 @@ readonly record struct ClawStrike(V Origin,V Target,int Side,int Seed,int Age)
             var end=Landed;
             var sweep=Sweep;
             var middle=sweep.Finger(ClawPose.Part.Middle);
-            V edge=sweep.Sample(middle,MathHelper.Lerp(ClawSweep.Contact,1,Reach)).Point;
+            var edge=sweep.Sample(middle,Head);
             float remaining=1-Sat((HitAge-SpreadTicks)/Settle),slide=1-remaining*remaining*remaining;
             float grip=Ease(1,Settle,HitAge);
+            // 收势原画已经画好了翻腕。只投影掌心，指节、金爪和腕甲保持原画比例与朝向。
+            V palm=end.Palm+edge.Point-end.CutPoint(ClawPose.Part.Middle)+Mirror(FirstPalm)*(1-Reach)+Direction*(Carry*slide);
             return end with {
-                Palm=end.Palm+edge-end.CutPoint(ClawPose.Part.Middle)+Mirror(FirstPalm)*(1-Reach)+Direction*(Carry*slide), Roll=end.Roll+RollThrough*slide,
+                Palm=Project(palm,edge.Z), Roll=end.Roll+RollThrough*slide,
                 Curl=end.Curl+CloseGrip*grip, WristAngle=end.WristAngle-WristFlex*grip
             };
         }
