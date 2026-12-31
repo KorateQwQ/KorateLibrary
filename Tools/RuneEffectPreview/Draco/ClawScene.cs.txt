@@ -35,7 +35,8 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
     public static int Width => Stage.Width*2;
     public static int Height => Stage.Height*2;
     public static int Length => Half*2;
-    public static string[] Modes => ["fishron","pass","group","outward"];
+    // 出屏版作为裂空龙爪的默认演示。其他三种仍可从「敌人」中切回。
+    public static string[] Modes => ["outward","fishron","pass","group"];
     public string Id => mode;
     bool Outward => Id=="outward";
     static float OutwardPitch => MathHelper.Pi;

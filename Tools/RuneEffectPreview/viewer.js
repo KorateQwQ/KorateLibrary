@@ -122,11 +122,11 @@ function selectEffect(index, targetId = enemy?.id, actId) {
   $('icon').src = media('../../RoguelikeSystem/RunePlaques/Assets/'+entry.icon+'.png');
   $('performances').hidden = !entry.acts;
   if (entry.acts) {
-    choices('acts',entry.acts,item => item.name,item => selectAct(item));
+    choices('acts',entry.acts,item => item.name,item => selectAct(item,enemy?.id));
     selectAct(entry.acts.find(item => item.id === actId) ?? entry.acts[0],targetId);
   } else selectAct(entry,targetId);
 }
-function selectAct(item, targetId = enemy?.id) {
+function selectAct(item, targetId) {
   releaseBuffer();
   dashFrames = [];
   $('dash').hidden = true;
@@ -138,7 +138,8 @@ function selectAct(item, targetId = enemy?.id) {
   if (effect.targets) {
     const options = enemyOptions(effect);
     choices('targets',options,t => t.name,selectEnemy,effect.enemies ? null : t => media(root+t.id+'.png'));
-    selectEnemy(options.find(t => t.id === targetId) ?? options[0]);
+    const preferred = targetId ?? (item.id === 'dracoClaw' ? 'outward' : undefined);
+    selectEnemy(options.find(t => t.id === preferred) ?? options[0]);
   } else camera = effect;
   $('options').hidden = !effect.variants;
   $('cuts').hidden = !effect.shots;
@@ -154,7 +155,7 @@ function selectAct(item, targetId = enemy?.id) {
   selectShot(null);
   setPlaying(!reduced);
 }
-function reset(index = 0, targetId = catalog.targets[0].id, actId) {
+function reset(index = 0, targetId, actId) {
   zoom = lenses[0];
   $('speed').value = '1';
   setLoop(true);

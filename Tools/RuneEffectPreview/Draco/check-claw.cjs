@@ -16,11 +16,12 @@ mkdirSync(dir,{recursive:true});
   await page.goto(url);
   const wait=(id,t)=>page.waitForFunction(key=>typeof previousFrame!=='undefined' && previousFrame===key,
     `dracoClaw/${id}/${t}`);
-  await wait('fishron',0);
+  await wait('outward',0);
   assert.deepEqual(await page.evaluate(()=>[zoom,end(),activeMarks()]),
     [1,600,[42,89,136,183,230,277,342,389,436,483,530,577]]);
+  assert.equal(await page.evaluate(()=>enemy.id),'outward');
   await page.keyboard.press('Shift+ArrowRight');
-  await wait('fishron',42);
+  await wait('outward',42);
   async function seekFrame(id,t,z,bg){
     await page.evaluate(([id,t,z,bg])=>{
       if(id!==enemy.id) selectEnemy(effect.enemies.find(e=>e.id===id));

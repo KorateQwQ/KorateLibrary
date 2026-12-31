@@ -67,7 +67,7 @@ node Tools/RuneEffectPreview/check.cjs
 
 ## 天龙座 · 裂空龙爪
 
-[猪鲨](http://127.0.0.1:53174/#dracoClaw) · [猪鲨 · 出屏](http://127.0.0.1:53174/?target=outward#dracoClaw) · [穿身](http://127.0.0.1:53174/?target=pass#dracoClaw) · [群怪](http://127.0.0.1:53174/?target=group#dracoClaw)。2× 看双向连击，4× 近看指节。按 Shift 加左右键跳到落爪，再退一帧对比蓄势与落点。只在 FNA 预览器中演示，不接游戏伤害或铭牌触发。
+[出屏版（默认）](http://127.0.0.1:53174/#dracoClaw) · [入屏版](http://127.0.0.1:53174/?target=fishron#dracoClaw) · [穿身](http://127.0.0.1:53174/?target=pass#dracoClaw) · [群怪](http://127.0.0.1:53174/?target=group#dracoClaw)。2× 看双向连击，4× 近看指节。按 Shift 加左右键跳到落爪，再退一帧对比蓄势与落点。只在 FNA 预览器中演示，不接游戏伤害或铭牌触发。
 
 出屏版主体已确认。后续细调和点缀以[当前收势](Draco/Reference/Claw/upstroke.webp)为准，保留三道爪痕的弧度、掌背角度和向斜上方收势的动作。
 
