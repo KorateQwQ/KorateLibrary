@@ -211,6 +211,10 @@ readonly record struct ClawStrike(V Origin,V Target,int Side,int Seed,int Age,Ma
     static float Settle => 10;
     static float WristFlex => .17f;
     static float RollThrough => -.13f;
+    static float OutwardRoll => .25f;
+    static V OutwardOffset => new(-4,1);
+    static V OutwardHandle => new(-39,-10);
+    static V OutwardFinish => new(-52,-41);
     static float CloseGrip => .58f;
     static float CuffLag => .46f;
     internal static float SpreadTicks => 3;
@@ -261,7 +265,8 @@ readonly record struct ClawStrike(V Origin,V Target,int Side,int Seed,int Age,Ma
         return Matrix.CreateTranslation(-pivot)*Matrix.CreateScale(1+z/lens)*
             Matrix.CreateTranslation(0,0,z)*Rotation*project*Matrix.CreateTranslation(pivot);
     }
-    public ClawSweep Sweep => new(Raised,Landed,Target,(1-Rotation.M33)*.5f);
+    float Outward => (1-Rotation.M33)*.5f;
+    public ClawSweep Sweep => new(Raised,Landed,Target,Outward);
     public V Direction => V.Normalize(Mirror(Hook));
     public ClawPose Hand {
         get {
@@ -280,10 +285,13 @@ readonly record struct ClawStrike(V Origin,V Target,int Side,int Seed,int Age,Ma
             var edge=sweep.Sample(middle,Head);
             float remaining=1-Sat((HitAge-SpreadTicks)/Settle),slide=1-remaining*remaining*remaining;
             float grip=Ease(1,Settle,HitAge);
-            // 收势原画已经画好了翻腕。只投影掌心，指节、金爪和腕甲保持原画比例与朝向。
-            V palm=end.Palm+edge.Point-end.CutPoint(ClawPose.Part.Middle)+Mirror(FirstPalm)*(1-Reach)+Direction*(Carry*slide);
+            // 只投影掌心。出屏时将掌背转平，整只手随腕甲一起移到刃前，保持切面和三道刃不动。
+            V palm=end.Palm+edge.Point-end.CutPoint(ClawPose.Part.Middle)+Mirror(FirstPalm)*(1-Reach);
+            // 刃尖到位后，掌心沿屏幕上的二次曲线继续挥出，先向外送再上挑，末端减速。
+            V follow=OutwardOffset+2*(1-slide)*slide*OutwardHandle+slide*slide*OutwardFinish;
             return end with {
-                Palm=Project(palm,edge.Z), Roll=end.Roll+RollThrough*slide,
+                Palm=V.Lerp(palm+Direction*(Carry*slide),Project(palm,edge.Z)+Mirror(follow),Outward),
+                Roll=MathHelper.Lerp(end.Roll+RollThrough*slide,OutwardRoll,Outward),
                 Curl=end.Curl+CloseGrip*grip, WristAngle=end.WristAngle-WristFlex*grip
             };
         }

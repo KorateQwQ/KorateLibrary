@@ -185,6 +185,8 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
         if(!hand.Turned || claw.Direction.X*claw.Side>=0 || grip.X*claw.Side>=0 ||
             grip.Y<=0 || V.Dot(V.Normalize(grip),claw.Direction)<.65f)
             throw new InvalidDataException($"裂空龙爪 {Id} 第 {tick} 帧未沿回勾方向收腕");
+        if(Outward && grip.Y>MathF.Abs(grip.X)*.22f)
+            throw new InvalidDataException($"裂空龙爪 {Id} 第 {tick} 帧出屏掌背过斜");
         float previousY=float.NegativeInfinity;
         foreach(var finger in ClawPose.MainFingers) {
             if(hand.Tip(finger).Y>=hand.Root(finger).Y || hand.TipDepth(finger)<=0)
@@ -229,6 +231,15 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
                 !contact.Slashing || contact.Trim!=0 || contact.Flash!=1 ||
                 ready.Hand.Turned || contact.Raised!=ready.Hand || contact.Target!=Target(hit,Aim(i)))
                 throw new InvalidDataException($"裂空龙爪 {Id} 第 {hit} 帧没有瞬间劈穿目标");
+            if(Outward) {
+                // 刃到位后检查世界坐标，排除特写跟镜造成的假上挑。
+                var start=Sample(hit+(int)ClawStrike.SpreadTicks).Hand.Palm;
+                V mid=Sample(hit+(int)ClawStrike.SpreadTicks+2).Hand.Palm-start;
+                V end=Sample(hit+ClawStrike.Gone-ClawStrike.Contact-1).Hand.Palm-start;
+                float x=-mid.X*contact.Side,total=-end.X*contact.Side;
+                if(!(x>0 && total>x && end.Y<mid.Y && mid.Y<0 && mid.Y-end.Y*x/total>5))
+                    throw new InvalidDataException($"裂空龙爪 {Id} 第 {hit} 帧收势没有向外上挑成弧");
+            }
             float trim=0,travel=0;
             for(int age=ClawStrike.Contact;age<ClawStrike.Life;age++) {
                 var c=Sample(birth+age);

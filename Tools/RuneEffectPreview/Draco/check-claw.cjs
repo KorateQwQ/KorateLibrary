@@ -110,21 +110,22 @@ mkdirSync(dir,{recursive:true});
       '出屏爪痕上缘过平，或细尾未回落');
     await seekFrame('outward',t+7,1,'深色');
     const hand=await page.evaluate(side=>{
-      // 从上往下量蓝色掌甲，避开下方的龙身。翻腕后最上方应是靠靶心的腕甲尖。
+      // 分别量腕甲和最外侧指背的蓝色上缘，避开中间横穿掌背的刀光。
       const {data,width}=ctx.getImageData(480,256,1120,512);
       const origin=side>0 ? 194 : 226;
-      let left=Infinity,right=-Infinity,top=Infinity,sum=0,count=0;
+      const top=Array(width).fill(Infinity);
+      let left=Infinity,right=-Infinity;
       for(let dy=-180;dy<0;dy++) for(let dx=230;dx<=500;dx++) {
         const i=((origin+dy)*width+602-dx*side)*4,r=data[i],g=data[i+1],b=data[i+2];
         if(b<=105 || b<=r+40 || b<=g+10) continue;
-        left=Math.min(left,dx);right=Math.max(right,dx);top=Math.min(top,dy);
-        if(dy<top+20) {sum+=dx;count++;}
+        left=Math.min(left,dx);right=Math.max(right,dx);top[dx]=Math.min(top[dx],dy);
       }
-      return {span:right-left+1,cuff:sum/count-left};
+      const cuff=Math.min(...top.slice(left,left+36)),finger=Math.min(...top.slice(right-35,right+1));
+      return {span:right-left+1,tilt:finger-cuff};
     },side);
     console.log('F'+(t+7)+' 出屏收势',hand);
     assert(hand.span>=115 && hand.span<=145,'出屏收势手掌尺寸异常');
-    assert(hand.cuff<hand.span*.35,'出屏收势手掌上下颠倒');
+    assert(Math.abs(hand.tilt)<=12,'出屏收势掌背过斜或指背位置异常');
   }
   for(const id of ['fishron','pass','group','outward']) {
     const samples=[[41,2,'深色'],[42,2,'深色'],[43,2,'腐化'],[48,4,'浅色'],[51,4,'深色'],
