@@ -17,15 +17,20 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
     static float Gain => .44f;
     static int Levels => 5;
     static float Framing => .60f;
-    static V CloseLead => new(124,64);
-    static V CloseFall => new(11,18);
-    static int ClosePan => 2;
+    static V CloseLead => new(-155,126);
+    static V CloseFall => new(-97,45);
+    static float ClosePan => 1.35f;
     static int CameraLead => 5;
-    static int CameraRelease => ClawStrike.Contact+7;
-    float OuterLimit => Group ? 43 : 107;
-    static float Overhead => 29;
-    static float PackFollow => .37f;
-    static float PassLift => 46;
+    static int CameraRelease => ClawStrike.Gone-4;
+    float OuterLimit => Group ? 70 : 122;
+    static float PilotMargin => 25;
+    static float Overhead => -39;
+    static float PackFollow => .73f;
+    static float PassLift => 42;
+    static float PilotSway => 20;
+    static float TargetRange => 340;
+    static float Dive => 133;
+    float CrossRise => Pass ? 193 : Group ? 142 : 119;
     static V StageCenter => new(Width/2,Height/2);
     public static int Width => Stage.Width*2;
     public static int Height => Stage.Height*2;
@@ -43,20 +48,23 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
     static int Phase(int t) => (t%Half+Half)%Half;
     static int Side(int t) => (t%Length+Length)%Length<Half ? 1 : -1;
     static float Crossing(int t) => Ease(Turn,Half,Phase(t));
+    float Flyover(int t) => Pass ? Ease(DashCenter-DashSpan,DashCenter+DashSpan,Phase(t)) : Crossing(t);
+    // 每侧依次扫过五个目标，转向交会时回到中间一只，给上下两排都留出取景空间。
+    int Aim(int i) => i%Count%Targets;
     static V Pilot(int t)
     {
         float a=Tau*t/Half;
-        return new(-Side(t)*196*Cos(PI*Crossing(t))+39*Sin(2*a),
-            16+31*Sin(3*a)+65*Sin(PI*Crossing(t)));
+        return new(-Side(t)*196*Cos(PI*Crossing(t))+PilotSway*Sin(2*a),
+            16+31*Sin(3*a)+Dive*Sin(PI*Crossing(t)));
     }
     V Target(int t,int i)
     {
         float a=Tau*t/Half,turn=Crossing(t);
-        float dash=Pass ? Ease(DashCenter-DashSpan,DashCenter+DashSpan,Phase(t)) : turn;
-        float range=218+29*Cos(3*a-.6f);
+        float dash=Flyover(t);
+        float range=TargetRange+29*Cos(3*a-.6f);
         float y=Group ? 0 : 46*Sin(3*a+1.1f);
-        if(Pass) range+=201*dash*(1-turn);
-        V p=new(Side(t)*range*Cos(PI*dash),y-111*Sin(PI*dash));
+        if(Pass) range+=201*dash*(1-turn*turn*turn);
+        V p=new(Side(t)*range*Cos(PI*dash),y-CrossRise*Sin(PI*dash));
         if(i>0) p+=new V((i<=2 ? -61 : 66)+17*Cos(3*a+i),(i%2==0 ? 1 : -1)*88+16*Sin(4*a+i));
         return p;
     }
@@ -65,7 +73,8 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
     ClawStrike Sample(int t,int i)
     {
         int birth=Birth(i),at=Math.Min(t,birth+ClawStrike.Contact);
-        return new(Target(at,i%Targets),i%2==0 ? 1 : -1,31*birth+17*i,t-birth);
+        int aim=Aim(i),origin=Math.Min(t,birth+ClawStrike.Contact-1);
+        return new(Target(origin,aim),Target(at,aim),i%2==0 ? 1 : -1,31*birth+17*i,t-birth);
     }
     ClawStrike Sample(int t) => Sample(t,Index(t));
     // 特写需要在开隙前就开始让出上方空间。只预读排程，不读下一帧的靶位。
@@ -74,20 +83,23 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
         (1-Ease(CameraRelease,Interval-CameraLead,age));
     V Camera(int t)
     {
-        V center=Target(t,0),p=V.Lerp(Pilot(t),center,Framing)-V.UnitY*Overhead;
+        V center=Target(t,0),pilot=Pilot(t),p=V.Lerp(pilot,center,Framing)-V.UnitY*Overhead;
         int i=Focus(t);
         float focus=Follow(t-Birth(i));
-        if(Group) p.Y+=(Target(t,i%Targets).Y-center.Y)*(PackFollow*focus);
+        if(Group) p.Y+=(Target(t,Aim(i)).Y-center.Y)*(PackFollow*focus);
         // 左右两次挥击使用相同的中景，避免出手时镜头追手、收尾时反向急甩。
         p.X=center.X-Math.Clamp(center.X-p.X,-OuterLimit,OuterLimit);
-        if(Pass) p.Y-=PassLift*Sin(PI*Ease(DashCenter-DashSpan,DashCenter+DashSpan,Phase(t)));
+        p.Y-=PassLift*Sin(PI*Flyover(t));
+        // 中景只显示中央一半。靶群远离时同时给骑手留出边距。
+        float half=Width*.25f-PilotMargin;
+        p.X=Math.Clamp(p.X,pilot.X-half,pilot.X+half);
         return p;
     }
     float[] Track(int t)
     {
         var claw=Sample(t,Focus(t));
         float pan=Ease(-ClosePan,ClosePan-1,claw.HitAge);
-        V offset=V.Lerp(-CloseLead,CloseFall,pan)*new V(claw.Side,1);
+        V offset=V.Lerp(CloseLead,CloseFall,pan)*new V(claw.Side,1);
         V p=V.Lerp(Target(t,0),claw.Target+offset,Follow(claw.Age))-Camera(t)+StageCenter;
         return [p.X,p.Y];
     }
@@ -116,6 +128,8 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
         pose.Set(Pilot(t)-view,t,Pilot(t)-Pilot(t-1),Phase(t)<Turn ? Side(t) : -Side(t),turning);
         for(int i=0;i<Targets;i++) Enemy(t,i,view,claw);
         ink.Body(pose);
+        // 翻腕后手已扣向远景，近景的三道爪光应从掌背前扫过。
+        if(claw.Visible && claw.Slashing) ink.Claw(sheet,claw,view,stars);
         RequestBloom("Draco.Claw",DrawTargetLayer.Projectiles,DrawTiming.After,()=> {
             batch.End();
             ink.BeginLights(pose);
@@ -125,7 +139,7 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
         });
         bloom.Flush(Gain,Levels);
         if(claw.Visible) {
-            ink.Claw(sheet,claw,view,stars);
+            if(!claw.Slashing) ink.Claw(sheet,claw,view,stars);
             if(claw.Sparks) {
                 light.RakeSparks(claw,view,stars);
                 batch.End();
@@ -137,9 +151,47 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
         stage.DrawPlayer(pose.Root,1,2,false,showFace:true,facing:FishronPursuit.Flip(pose.Facing));
     }
 
+    void CheckHook(ClawStrike claw,ClawPose ready,int tick)
+    {
+        var hand=claw.Hand;
+        var sweep=claw.Sweep;
+        V grip=hand.Tip(ClawPose.Part.Middle)-hand.Cuff;
+        if(!hand.Turned || claw.Direction.X*claw.Side>=0 || grip.X*claw.Side>=0 ||
+            grip.Y<=0 || V.Dot(V.Normalize(grip),claw.Direction)<.65f)
+            throw new InvalidDataException($"裂空龙爪 {Id} 第 {tick} 帧未沿回勾方向收腕");
+        float previousY=float.NegativeInfinity;
+        foreach(var finger in ClawPose.MainFingers) {
+            if(hand.Tip(finger).Y>=hand.Root(finger).Y || hand.TipDepth(finger)<=0)
+                throw new InvalidDataException($"裂空龙爪 {Id} 第 {tick} 帧 {finger} 的爪尖没有朝上伸向远景");
+            var nail=sweep.Finger(finger);
+            var first=sweep.Sample(nail,0);
+            var hit=sweep.Sample(nail,ClawSweep.Contact);
+            var last=sweep.Sample(nail,1);
+            var bend=sweep.Sample(nail,ClawSweep.TurnAt);
+            if(claw.HitAge==0) {
+                // 以弦长和单位切向的变化量估算两侧曲率半径，直边、反折及急角都应报错。
+                V tangent=V.Normalize(bend.Tangent);
+                foreach(int side in (ReadOnlySpan<int>)[-1,1]) {
+                    var sample=sweep.Sample(nail,ClawSweep.TurnAt+side*.008f);
+                    float radius=V.Distance(bend.Point,sample.Point)/V.Distance(tangent,V.Normalize(sample.Tangent));
+                    if(!((sample.Point.X-bend.Point.X)*claw.Side<0 && MathF.Abs(radius/ClawSweep.TurnRadius-1)<.15f))
+                        throw new InvalidDataException($"裂空龙爪 {Id} 第 {tick} 帧 {finger} 弯道半径异常 {radius:F1}");
+                }
+            }
+            var front=sweep.Sample(nail,(1+ClawSweep.Contact)*.5f);
+            if(!(first.Z<bend.Z && bend.Z<hit.Z && hit.Z<front.Z && front.Z<last.Z && front.Point.Y>previousY))
+                throw new InvalidDataException($"裂空龙爪 {Id} 第 {tick} 帧 {finger} 的入屏方向或刃序异常");
+            previousY=front.Point.Y;
+            if(V.Distance(first.Point,ready.Tip(finger))>.01f || finger==ClawPose.Part.Middle && V.Distance(last.Point,claw.Landed.CutPoint(finger))>.01f ||
+                finger==ClawPose.Part.Middle && V.Distance(hit.Point,claw.Target)>.01f ||
+                first.Scale<=1 || last.Scale>=1 || hit.Z!=0 || (hit.Point.X-last.Point.X)*claw.Side<100)
+                throw new InvalidDataException($"裂空龙爪 {Id} 第 {tick} 帧 {finger} 的去程、命中或回勾异常");
+        }
+    }
+
     public void Check()
     {
-        if(sheet.Width!=ClawPose.TileWidth*ClawPose.Layers || sheet.Height!=ClawPose.TileHeight)
+        if(sheet.Width!=ClawPose.TileWidth*ClawPose.Layers || sheet.Height!=ClawPose.TileHeight*ClawPose.Rows)
             throw new InvalidDataException("裂空龙爪原画与图集尺寸不符");
         if(ClawStrike.Life>Interval || Birth(Count-1)+ClawStrike.Life>Half)
             throw new InvalidDataException("裂空龙爪未收尾就进入下一轮演示");
@@ -147,24 +199,24 @@ sealed class ClawScene(SpriteBatch batch,Stage stage,KL.Drawing.DrawSystem bloom
             int birth=Birth(i),hit=birth+ClawStrike.Contact;
             var contact=Sample(hit);
             var ready=Sample(hit-1);
-            if(ready.Slashing || ready.Hand!=ready.Raised || contact.Hand!=contact.Landed ||
+            if(ready.Slashing || ready.Hand!=ready.Raised || !contact.Hand.Turned ||
                 !contact.Slashing || contact.Trim!=0 || contact.Flash!=1 ||
-                V.Distance(contact.Hand.Palm,ready.Hand.Palm)<240 ||
-                V.Distance(contact.Blade(ClawPose.Part.Middle).Point(.5f),Target(hit,i%Targets))>.01f)
+                ready.Hand.Turned || contact.Raised!=ready.Hand || contact.Target!=Target(hit,Aim(i)))
                 throw new InvalidDataException($"裂空龙爪 {Id} 第 {hit} 帧没有瞬间劈穿目标");
             float trim=0,travel=0;
             for(int age=ClawStrike.Contact;age<ClawStrike.Life;age++) {
                 var c=Sample(birth+age);
+                if(c.Slashing) CheckHook(c,ready.Hand,birth+age);
                 float distance=V.Dot(c.Hand.Palm-contact.Hand.Palm,c.Direction);
                 if(!c.Visible || c.Target!=contact.Target || c.Side!=contact.Side || distance<travel-.01f ||
-                    c.HitAge==1 && distance<=0 || c.HitAge>0 && c.Slashing && c.Trim<=trim ||
+                    c.HitAge==1 && distance<=0 || c.Slashing && (c.Head<=c.Trim || c.HitAge>0 && c.Trim<=trim) ||
                     c.HitAge>=ClawStrike.BladeTicks && (c.Slashing || c.Trim!=1))
                     throw new InvalidDataException($"裂空龙爪 {Id} 第 {birth+age} 帧收刀或惯性异常");
                 travel=distance;trim=c.Trim;
             }
             if(Sample(birth+ClawStrike.Life).Visible) throw new InvalidDataException("裂空龙爪残光未退出");
         }
-        Console.WriteLine($"裂空龙爪 {Id}：{Count*2} 次交替落爪，已检查接触、锁点与退场");
+        Console.WriteLine($"裂空龙爪 {Id}：{Count*2} 次交替落爪，已检查翻腕、三道回勾、锁点与退场");
     }
     public static int[] Samples => [0,18,23,28,32,37,39,41,42,43,45,47,51,53,55,58,62,80,89,128,136,154,185,279,333,342,599];
     public static object Catalog(ClawScene[] scenes) => new {

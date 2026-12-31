@@ -1,46 +1,55 @@
 using Finger = ClawPose.Part;
 using Vertex = Microsoft.Xna.Framework.Graphics.VertexPositionColorTexture;
 
-// 背面的星隙与三道残光共用一次 Bloom。实体在合成后绘制，掌甲的暗面不参与加光。
+// 星隙和抓痕共用一次 Bloom。收势掌先落在场景上，近景宽刃再扫过它。
 sealed partial class PrismLight
 {
-    static int RakeSteps => 88;
-    static float RakeWidth => 34;
-    static float OuterNail => .86f;
-    static float InnerNail => .77f;
-    static float FaceLife => 10;
-    static float TrimFeather => .16f;
-    static float EdgeLife => 13;
-    static float ScarfGain => .44f;
-    static float ArcGain => .58f;
-    static float BrushBias => .34f;
-    static float FeatherWidth => 1.5f;
+    static int RakeSteps => 176;
+    static float RakeWidth => 30;
+    static float RiseWidth => .22f;
+    static float StartWidth => .13f;
+    static float ArcGain => .34f;
+    static float TurnPressure => .89f;
+    static float FaceLife => 7.1f;
+    static float EdgeLife => 12;
+    static float VeilGain => .82f;
+    static float VeilStart => ClawSweep.Contact-.09f;
+    static float FeatherWidth => 1.65f;
+    static float DelayedTip => .056f;
+    static float Pinch => .081f;
+    static float FadeIn => .058f;
+    static float VeilLife => 9;
+    static float ArcPressure => 1.33f;
+    static float EdgePressure => .277f;
+    static float ImpactHold => 1;
+    static float BendFade => 2.7f;
+    static float BendToArc => ClawSweep.Contact-.045f;
     static C RakeShadow => new(27,21,87);
     static C RakeFire => new(42,162,255);
     static C RakeGold => new(255,187,77);
     // 预乘混合：热刃挡住部分靶色，薄的橙色背光只加色。横截面向内侧拖开，不做对称光管。
-    static C BladeLip => new(255,253,197,228);
-    static C BladeSun => new(255,202,12,218);
-    static C BladeEmber => new(240,66,4,166);
+    static C BladeLip => new(255,247,173,242);
+    static C BladeSun => new(255,211,12,250);
+    static C BladeEmber => new(255,102,3,247);
     static C BladeFlame => new(255,126,19);
-    static C BladeVeil => new(255,108,30);
-    static C BladeAfter => new(255,225,140,95);
+    static C BladeVeil => new(255,106,38,205);
+    static C BladeShade => new(190,46,3,212);
     static C BladeSpark => new(255,252,224);
     static float GateSpan => 78;
     static float GateWidth => 11;
     static float GateAngle => -1.12f;
     static int GateSteps => 32;
     static float GateStar => 35;
-    static float HitFlare => 47;
-    static int SpikeTicks => 11;
-    static float SpikeLength => 135;
-    static float SpikeWidth => 13;
-    static float SpikeTilt => -1.18f;
+    static float HitFlare => 55;
+    static int SpikeTicks => 10;
+    static float SpikeLength => 149;
+    static float SpikeWidth => 17;
+    static float SpikeTilt => -1.96f;
     static int SpikeSections => 15;
     static float SpikeAura => 2.9f;
     static float CrossRatio => .56f;
     static float OffsetBarb => .21f;
-    static int Splinters => 15;
+    static int Splinters => 5;
     static float Throw => 127;
     static float SplinterLength => 24;
     static float SplinterWidth => 3.8f;
@@ -83,48 +92,83 @@ sealed partial class PrismLight
         }
     }
 
-    void Scratch(ClawStrike strike,V view,Finger finger)
+    // 下半圈只留下细尾。橙色半透明拖影在三条上弧之间展开，先于亮边退去。
+    void RakeVeil(ClawStrike strike,in ClawSweep sweep,V view)
     {
-        var path=strike.Blade(finger);
-        V drift=strike.Hand.Tip(finger)-path.End;
-        float size=finger==Finger.Middle ? 1 : finger==Finger.Near ? InnerNail : OuterNail;
-        float age=strike.HitAge,trim=strike.Trim,face=1-Ease(1,FaceLife,age);
-        float edge=1-Ease(2,EdgeLife,age),power=1-Ease(EdgeLife*.5f,ClawStrike.BladeTicks,age);
+        float age=strike.HitAge,first=Max(VeilStart,strike.Trim);
+        float stop=strike.Head;
+        float life=Ease(0,1,age)*(1-Ease(2,VeilLife,age));
+        if(life<=0) return;
+        var a=sweep.Finger(Finger.Far);
+        var b=sweep.Finger(Finger.Middle);
+        var c=sweep.Finger(Finger.Near);
         V uv=new V(Profile.Center.X+.5f,Profile.Center.Y+.5f)*texel;
-        Span<Vertex> rows=stackalloc Vertex[2*8];
-        Band heat=default,brush=default,thread=default;
+        Span<Vertex> rows=stackalloc Vertex[6];
         for(int i=0;i<=RakeSteps;i++) {
-            float u=i/(float)RakeSteps,t=trim+(1-trim)*u;
-            V n=V.Normalize(Normal(path.Tangent(t)))*strike.Side;
-            V p=path.Point(t)-view+drift*Ease(.68f,1,t);
-            float tail=Ease(0,TrimFeather,u),tip=1-Ease(.73f,1,t);
-            float taper=Pow(Max(0,4*u*(1-u)),.54f)*(1-BrushBias+BrushBias*u);
-            float width=RakeWidth*size*taper;
-            float hot=power*Ease(0,.08f,u)*(1-Ease(.94f,1,u));
-            float belly=width*face*(.42f+.58f*tail);
-            float lip=width*(.04f+.31f*edge);
-            float gain=hot*(.59f+.41f*tail);
-            V line=p-n*(lip*.54f+belly*.19f);
+            float t=MathHelper.Lerp(first,stop,i/(float)RakeSteps);
+            float alpha=life*VeilGain*Ease(first,first+FadeIn,t)*(1-Ease(stop-Pinch,stop,t));
+            Vertex At(V p,float gain) => new(new Vector3(p-view,0),BladeVeil*(alpha*gain),uv);
+            var row=rows.Slice(i%2*3,3);
+            row[0]=At(sweep.Sample(a,t).Point,.67f);
+            row[1]=At(sweep.Sample(b,t).Point,1);
+            row[2]=At(sweep.Sample(c,t).Point,.76f);
+            if(i>0) Facets(rows.Slice((1-i%2)*3,3),row);
+        }
+    }
+
+    void Scratch(ClawStrike strike,in ClawSweep sweep,V view,Finger finger)
+    {
+        var nail=sweep.Finger(finger);
+        float age=strike.HitAge,trim=strike.Trim;
+        float lift=Ease(1,ClawStrike.SpreadTicks,age);
+        float face=1-Ease(1,FaceLife,age),edge=1-Ease(4,EdgeLife,age);
+        float power=1-Ease(EdgeLife*.5f,ClawStrike.BladeTicks,age);
+        float stop=strike.Head;
+        float step=(stop-trim)/RakeSteps;
+        V uv=new V(Profile.Center.X+.5f,Profile.Center.Y+.5f)*texel;
+        Span<Vertex> rows=stackalloc Vertex[2*9];
+        Band heat=default,brush=default;
+        for(int i=0;i<=RakeSteps;i++) {
+            float t=trim+i*step;
+            var sample=sweep.Sample(nail,t);
+            V n=-Normal(V.Normalize(sample.Tangent))*strike.Side,p=sample.Point-view;
+            // 转弯瞬间宽度集中在左缘；铺开后压力沿长弧移向远端，手前仍有完整的金色刃腹。
+            float turn=Ease(ClawSweep.TurnAt-RiseWidth,ClawSweep.TurnAt+.012f,t);
+            float arc=Ease(ClawSweep.Contact-.08f,ClawSweep.Contact+.13f,t);
+            float atHand=Ease(ClawSweep.Contact,1,t);
+            float pressure=MathHelper.Lerp(StartWidth,1,turn);
+            pressure*=MathHelper.Lerp(1,MathHelper.Lerp(.61f,ArcPressure,atHand),lift);
+            float start=Ease(trim,trim+MathHelper.Lerp(Pinch,FadeIn,turn),t);
+            float tip=1-Ease(stop-Pinch,stop,t);
+            float width=RakeWidth*sample.Scale*pressure*Sqrt(start*tip);
+            width*=MathHelper.Lerp(TurnPressure,1,arc);
+            float gain=power*Ease(0,FadeIn,t-trim)*(1-Ease(stop-DelayedTip,stop,t));
+            float body=face*MathHelper.Lerp(.06f,1,turn)*MathHelper.Lerp(1,.53f+.47f*atHand,lift*arc);
+            float hold=Ease(BendToArc,ClawSweep.Contact+.12f,t);
+            gain*=MathHelper.Lerp(1-Ease(.4f,BendFade,age),1,hold);
+            float lip=width*EdgePressure*(.2f+.8f*edge);
+            float belly=width*body;
+            float inset=lip*.54f+belly*.38f;
+            V line=p-n*inset;
             Vertex At(float y,C color) => new(new Vector3(line+n*y,0),color,uv);
-            var row=rows.Slice((i%2)*8,8);
+            var row=rows.Slice((i%2)*9,9);
             row[0]=At(-FeatherWidth,C.Transparent);
-            row[1]=At(0,C.Lerp(BladeAfter,BladeLip,edge)*gain);
-            row[2]=At(lip*.63f,BladeLip*gain);
-            row[3]=At(lip,C.Lerp(BladeAfter,BladeSun,face)*gain);
-            row[4]=At(lip+belly*.38f,BladeSun*(gain*face));
-            row[5]=At(lip+belly*.69f,BladeEmber*(gain*face));
-            row[6]=At(lip+belly*.72f,Shine(BladeFlame,gain*face*.46f));
-            row[7]=At(lip+belly*1.48f+FeatherWidth,C.Transparent);
-            // 一笔宽而淡的拖色，外加两条长短错开的飞白，随刃腹先于白边退出。
-            float split=Sin(PI*Ease(.04f,.87f,u));
-            Band wash=new(p+n*(belly*.12f),n*(width*(.72f+face*1.5f)),Shine(BladeVeil,gain*ArcGain*(.23f+.77f*face)));
-            Band fringe=new(line+n*(lip+belly*(.8f+.19f*split)),n*(width*.17f*split),Shine(RakeGold,face*ScarfGain*split));
-            Band hair=new(line-n*(width*.26f*split),n*(FeatherWidth*split),Shine(StarWhite,hot*edge*tip*split));
+            row[1]=At(0,BladeLip*gain);
+            row[2]=At(lip*.75f,BladeLip*gain);
+            row[3]=At(lip,C.Lerp(BladeLip,BladeSun,body)*gain);
+            row[4]=At(lip+belly*.35f,BladeSun*(gain*Sqrt(body)));
+            row[5]=At(lip+belly*.63f,BladeEmber*(gain*Sqrt(body)));
+            row[6]=At(lip+belly*.73f,BladeShade*(gain*body));
+            row[7]=At(lip+belly*.78f,Shine(BladeFlame,gain*body*.56f));
+            row[8]=At(lip+belly*1.18f+FeatherWidth,C.Transparent);
+            Band wash=new(p+n*(belly*.18f),n*(width*(.68f+.60f*body)),Shine(BladeFlame,gain*ArcGain*(.36f+.64f*body)));
+            float split=Sin(PI*Ease(ClawSweep.Contact,stop,t));
+            Band fringe=new(line+n*(lip+belly*(.8f+.25f*split)),n*(width*.17f*split),Shine(RakeGold,body*split*gain));
             if(i>0) {
-                Connect(heat,wash);Connect(brush,fringe);Connect(thread,hair);
-                Facets(rows.Slice((1-i%2)*8,8),row);
+                Connect(heat,wash);Connect(brush,fringe);
+                Facets(rows.Slice((1-i%2)*9,9),row);
             }
-            heat=wash;brush=fringe;thread=hair;
+            heat=wash;brush=fringe;
         }
     }
 
@@ -147,9 +191,9 @@ sealed partial class PrismLight
     // 命中的斜长芒与刀弧不一起回收。交点留在世界命中坐标，白芯先爆开，外沿稍后退亮。
     void RakeImpact(ClawStrike strike,V p,CannonStars stars)
     {
-        float flash=strike.Flash,line=1-Ease(0,SpikeTicks,strike.HitAge);
+        float flash=1-Ease(ImpactHold,ClawStrike.ImpactTicks,strike.HitAge),line=1-Ease(3,SpikeTicks,strike.HitAge);
         V axis=Dir(SpikeTilt*strike.Side),n=Normal(axis);
-        Glow(p,HitFlare*2.1f,BladeFlame,line*.63f);
+        Glow(p,HitFlare*2.2f,BladeFlame,line*.91f);
         Glow(p,HitFlare,BladeSpark,flash);
         V length=axis*(SpikeLength*(.8f+.2f*line));
         foreach(int side in (ReadOnlySpan<int>)[-1,1]) {
@@ -163,9 +207,11 @@ sealed partial class PrismLight
     {
         StarRift(strike,view,stars);
         if(!strike.Slashing) return;
-        Scratch(strike,view,Finger.Far);
-        Scratch(strike,view,Finger.Middle);
-        Scratch(strike,view,Finger.Near);
+        var sweep=strike.Sweep;
+        RakeVeil(strike,sweep,view);
+        Scratch(strike,sweep,view,Finger.Near);
+        Scratch(strike,sweep,view,Finger.Middle);
+        Scratch(strike,sweep,view,Finger.Far);
         if(strike.HitAge<SpikeTicks) RakeImpact(strike,strike.Target-view,stars);
     }
 
@@ -201,8 +247,8 @@ sealed partial class DracoInk
         var hand=strike.Hand;
         hand.Draw(batch,sheet,view,C.Lerp(ClawShade,C.White,alpha)*alpha);
         float spark=alpha*(.35f+.65f*strike.Flash);
-        stars.Draw(hand.Palm-view,new V(StarReach),spark,hand.Side*hand.Roll);
-        foreach(Finger finger in (ReadOnlySpan<Finger>)[Finger.Far,Finger.Middle,Finger.Near]) {
+        stars.Draw(hand.Star-view,new V(StarReach),spark,hand.Side*hand.Roll);
+        foreach(Finger finger in ClawPose.MainFingers) {
             V p=hand.Tip(finger)-view;
             Halo(p,NailGlint,Amber,spark*.48f);
             stars.Draw(p,new V(NailGlint),spark,hand.Roll);
